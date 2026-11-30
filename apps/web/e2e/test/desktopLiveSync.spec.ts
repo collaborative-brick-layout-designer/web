@@ -14,6 +14,7 @@ import { createInterface } from 'node:readline';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as Y from 'yjs';
 import { mapMenu, makeModule, signIn } from '../helpers';
 import { engineIo } from '../stockModel';
 
@@ -1125,6 +1126,116 @@ test.describe('desktop and web live editing', () => {
         )
         .toBe(1);
       expect((await driver.trains())!.rollingStock.map((s) => s.id)).toContain(deskId);
+    } finally {
+      await driver.close();
+    }
+  });
+  test('an operating session: the desktop as a viewer crew moves its job’s car, a move outside its role is refused with why, the server refuses one sent anyway, and the track stays locked', async ({ page, request, browser }) => {
+    test.setTimeout(180_000);
+    const stamp = Date.now();
+    await page.setViewportSize({ width: 1400, height: 900 });
+    await signIn(page, `ops-session-web-${stamp}@example.com`, 'Web Host');
+    const place = (id: string, name: string, brick: string) => ({ id, name, kind: 'industry', spots: [{ id: 's1', name: 'Dock', track: { brick, from: 0, to: 1 }, capacity: 2 }], accepts: [], ships: [], tags: [], notes: '' });
+    const car = (id: string, number: string) => ({ id, number, name: '', kind: 'car', type: 'boxcar', trackKind: 'rail', length: 20, width: 6, bodyLength: 18, trucks: [{ at: 5, swivelMax: 30 }, { at: -5, swivelMax: 30 }], opsCut: `cut-${id}` });
+    const cut = (id: string, brick: string) => ({ id: `cut-${id}`, name: '', cut: true, units: [{ stock: id, reversed: false }], position: { brick, from: 0, to: 1, s: 8, facing: 'to' }, over: {}, color: '#B40000', speed: 40, trackKind: 'rail' });
+    const sidecar = JSON.stringify({
+      schemaVersion: 1,
+      bbmHashSha256: '',
+      layoutPlaces: [place('cannery', 'Acme Cannery', '1372'), place('mill', 'Mill', '1339')],
+      rollingStock: [car('c1', '101'), car('c2', '102')],
+      trains: [cut('c1', '1372'), cut('c2', '1339')],
+      opsJobs: [
+        { id: 'j1', name: 'Cannery Turn', kind: 'turn', train: '', order: 1, stop_a: { place: 'cannery', at: 1 } },
+        { id: 'j2', name: 'Mill Job', kind: 'local', train: '', order: 2, stop_a: { place: 'mill', at: 1 } },
+      ],
+    });
+    const { id } = (await (await page.request.post('/api/layouts', { data: { title: 'Ops session, web and desktop', bbm: TIGHT_CORNER_BBM, sidecar } })).json()) as { id: string };
+    // The desktop's person only views the layout: a session's crew moves what their role reaches all the same.
+    const deskEmail = `ops-session-driver-${stamp}@example.com`;
+    const desk = await browser.newContext();
+    await signIn(desk, deskEmail, 'Desktop Crew');
+    const deskPage = await desk.newPage();
+    const invite = await page.request.post(`/api/layouts/${id}/invites`, { data: { email: deskEmail, role: 'viewer' } });
+    expect((await deskPage.request.post(`/api/invites/${((await invite.json()) as { token: string }).token}`)).ok()).toBe(true);
+    const token = await desktopToken(deskPage, request);
+    await desk.close();
+    /** Where each cut's head stands on the server, by its brick and distance; and the session log's entries. */
+    const onServer = async () => {
+      const res = await page.request.get(`/api/layouts/${id}/snapshot`);
+      const doc = new Y.Doc();
+      if (res.ok()) Y.applyUpdate(doc, new Uint8Array(await res.body()));
+      const meta = doc.getMap('meta');
+      const trains = ((meta.get('trains') as Y.Map<unknown> | undefined)?.toJSON() ?? {}) as Record<string, { position: { brick: string; s: number } | null }>;
+      const log = Object.values(((meta.get('opsLog') as Y.Map<unknown> | undefined)?.toJSON() ?? {}) as Record<string, { by: string; kind: string; what: string }>);
+      return { cuts: Object.fromEntries(Object.entries(trains).map(([k, t]) => [k, t.position ? `${t.position.brick}@${Math.round(t.position.s)}` : 'off'])), log };
+    };
+    type N = { name: () => string; id: () => string; x: () => number; y: () => number; find: (f: (n: N) => boolean) => N[] };
+    const webCars = () =>
+      page.evaluate(() => {
+        const st = (window as unknown as { Konva?: { stages: N[] } }).Konva?.stages[0];
+        return st ? Object.fromEntries(st.find((n) => n.name() === 'car-hit').map((n) => [n.id(), { x: n.x() / 8, y: n.y() / 8 }])) : {};
+      });
+    const driver = new Driver(DRIVER!, token);
+    try {
+      // The driver from desktop d28b5e4 (#370, operating sessions) or later; asked
+      // before opening, since an older one doesn't know `open <id> view` either.
+      const has = await driver.run('features');
+      test.skip(!has.split(' ').includes('opsSessions'), 'this bld_sync_driver has no operating sessions yet (desktop main is older)');
+      await driver.run(`open ${id} view`);
+      await driver.run('wait-synced');
+      const me = (JSON.parse(await driver.run('session')) as { me: string }).me;
+      expect(me).not.toBe('');
+
+      // The web's owner sets the session up with the desktop's person as the Cannery Turn's crew, starts it and sends the job out.
+      await page.goto(`/editor/${id}`);
+      await expect(page.locator('canvas').first()).toBeVisible({ timeout: 20000 });
+      await page.waitForTimeout(1000);
+      await page.keyboard.press('f');
+      await expect.poll(async () => Object.keys(await webCars()).sort(), { timeout: 30000 }).toEqual(['c1', 'c2']);
+      await mapMenu(page, 'Modules & sets', 'Live Ops');
+      const panel = page.getByTestId('ops-panel');
+      await panel.getByTestId('ops-tab-session').click();
+      await panel.getByTestId('ops-session-new').click();
+      await panel.getByTestId('ops-crew-pick').selectOption({ label: 'Desktop Crew' });
+      await panel.getByTestId('ops-crew-add').click();
+      await panel.getByLabel('Desktop Crew’s job').selectOption({ label: 'Cannery Turn' });
+      await panel.getByTestId('ops-session-start').click();
+      await expect(page.getByTestId('ops-session-banner')).toContainText('you’re the Host');
+      await page.getByTestId('ops-session-banner').getByRole('button', { name: 'Session' }).click();
+      await panel.locator('[data-board-job="j1"]').getByRole('button', { name: 'Send out' }).click();
+      await expect(panel.locator('[data-board-job="j1"]').getByTestId('ops-board-status')).toHaveText('Out');
+
+      // The desktop sees the session: it is the crew, and its job's place is what it reaches.
+      await expect
+        .poll(async () => (JSON.parse(await driver.run('session')) as { reach: { role: string; bricks: string[] }; locked: boolean }), { timeout: 15000 })
+        .toMatchObject({ reach: { role: 'crew', bricks: ['1372'] }, locked: true });
+      const before = (await onServer()).cuts;
+      const at = await webCars();
+
+      // Its job's car: it moves, on the server and on the web, logged as the desktop's.
+      await driver.run(`car-drag c1 ${at.c1!.x + 4} ${at.c1!.y + 4}`);
+      await expect.poll(async () => (await onServer()).cuts['cut-c1'], { timeout: 15000 }).not.toBe(before['cut-c1']);
+      await expect.poll(async () => Math.round(Math.hypot((await webCars()).c1!.x - at.c1!.x, (await webCars()).c1!.y - at.c1!.y)), { timeout: 15000 }).not.toBe(0);
+      await expect.poll(async () => (await onServer()).log.filter((e) => e.kind === 'move' && e.by === me && e.what === 'cut-c1').length, { timeout: 15000 }).toBe(1);
+
+      // The mill's car is another job's: the desktop says why and sends nothing.
+      await expect(driver.run(`car-drag c2 ${at.c2!.x + 4} ${at.c2!.y + 4}`)).rejects.toThrow(/refused .*outside your role’s reach/);
+      // Sent anyway, the server refuses it: the desktop loads the layout again (and says why), the car stays put.
+      await driver.run(`car-drag-anyway c2 ${at.c2!.x + 4} ${at.c2!.y + 4}`);
+      await expect.poll(async () => (JSON.parse(await driver.run('ops-events')) as { refused: number }).refused, { timeout: 15000 }).toBe(1);
+      await driver.run('wait-synced 20000');
+      expect((await onServer()).cuts['cut-c2']).toBe(before['cut-c2']);
+
+      // The track stays locked: a part moved on the desktop is put back, and nothing reaches the server.
+      const parts = await serverPoses(page.request, id);
+      const mine = await driver.poses();
+      const brick = [...parts.keys()][0]!;
+      await driver.run(`move ${brick} 8 0`);
+      await expect.poll(async () => (JSON.parse(await driver.run('ops-events')) as { locked: number }).locked, { timeout: 15000 }).toBe(1);
+      expect((await serverPoses(page.request, id)).get(brick)).toEqual(parts.get(brick));
+      await expect.poll(async () => (await driver.poses()).get(brick), { timeout: 10000 }).toEqual(mine.get(brick));
+      // Its car is still where it moved it, after the reload.
+      expect((await onServer()).cuts['cut-c1']).not.toBe(before['cut-c1']);
     } finally {
       await driver.close();
     }

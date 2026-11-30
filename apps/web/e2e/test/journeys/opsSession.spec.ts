@@ -5,6 +5,7 @@
 // and is told why he can't move the mill's car, which stays where it is.
 // The board shows the job out; while the session runs Ada can't change
 // the track, and when she ends it every car goes back where it started.
+// The next session starts from it, with Ben as its crew again.
 
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -148,5 +149,11 @@ test('a session with a viewer as crew: their car moves, another job’s doesn’
   await expect(page.getByTestId('ops-session-banner')).toHaveCount(0);
   await expect.poll(async () => (await cutsOnServer(page, layout.id!))['cut-c1'], { timeout: 15000 }).toBe('1372@8');
   await expect(ben.getByTestId('ops-session-banner')).toHaveCount(0, { timeout: 15000 });
+  // The next session, from the one that ended: Ben is its crew again.
+  // (The banner opened the panel over the map; it is still the one in front.)
+  const front = page.getByRole('dialog', { name: 'Live Ops' });
+  await front.getByTestId('ops-session-next').click();
+  await expect(front.getByTestId('ops-session-status')).toHaveText('Being set up: give people their roles, then start.');
+  await expect(front.getByLabel('Ben Crew’s job')).toHaveValue('j1');
   await benContext.close();
 });
