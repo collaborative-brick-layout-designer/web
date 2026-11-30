@@ -1177,7 +1177,8 @@ test.describe('desktop and web live editing', () => {
       });
     const driver = new Driver(DRIVER!, token);
     try {
-      // (Asked before opening: an older driver doesn't know `open <id> view` either.)
+      // The driver from desktop d28b5e4 (#370, operating sessions) or later; asked
+      // before opening, since an older one doesn't know `open <id> view` either.
       const has = await driver.run('features');
       test.skip(!has.split(' ').includes('opsSessions'), 'this bld_sync_driver has no operating sessions yet (desktop main is older)');
       await driver.run(`open ${id} view`);
