@@ -1177,10 +1177,11 @@ test.describe('desktop and web live editing', () => {
       });
     const driver = new Driver(DRIVER!, token);
     try {
-      await driver.run(`open ${id} view`);
-      await driver.run('wait-synced');
+      // (Asked before opening: an older driver doesn't know `open <id> view` either.)
       const has = await driver.run('features');
       test.skip(!has.split(' ').includes('opsSessions'), 'this bld_sync_driver has no operating sessions yet (desktop main is older)');
+      await driver.run(`open ${id} view`);
+      await driver.run('wait-synced');
       const me = (JSON.parse(await driver.run('session')) as { me: string }).me;
       expect(me).not.toBe('');
 
