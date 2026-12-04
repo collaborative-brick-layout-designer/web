@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { deflateRawSync } from 'node:zlib';
 import {
-  mineByNumber, readZipDirectory, safeEntryName, scanPartsZip, sourceFromBytes, uploadParts, ZIP_LIMITS, ZipRefused,
+  looksLikeSet, mineByNumber, readZipDirectory, safeEntryName, scanPartsZip, sourceFromBytes, uploadParts, ZIP_LIMITS, ZipRefused,
   type ExistingPart, type UploadApi, type ZipPart,
 } from '../partsZip';
 
@@ -257,5 +257,14 @@ describe('uploadParts', () => {
     const r2 = await uploadParts(items, new Map(), api2, undefined, () => true);
     expect(api2.create).not.toHaveBeenCalled();
     expect(r2.skipped).toHaveLength(8);
+  });
+});
+
+describe('looksLikeSet', () => {
+  it('finds the root past declarations and comments, even nested ones', () => {
+    expect(looksLikeSet('<?xml version="1.0"?><!-- a --><group><SubPart id="x"/></group>')).toBe(true);
+    expect(looksLikeSet('<!-<!-- x -->- y --><group><SubPart id="x"/></group>')).toBe(true);
+    expect(looksLikeSet('<!-<!-- x -->- <part> --><part><SubPart id="x"/></part>')).toBe(false);
+    expect(looksLikeSet('<group></group>')).toBe(false);
   });
 });

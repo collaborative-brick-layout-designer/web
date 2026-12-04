@@ -228,7 +228,14 @@ export function englishDescription(xml: string): string {
 
 /** A `<group>` root with at least one `<SubPart>`: what the server takes as a set. */
 export function looksLikeSet(xml: string): boolean {
-  const root = /<([A-Za-z_][\w.-]*)[\s>/]/.exec(xml.replace(/<\?[\s\S]*?\?>/g, '').replace(/<!--[\s\S]*?-->/g, ''));
+  // Strip declarations and comments until nothing changes, so a nested or
+  // overlapping "<!-<!---->-" can't leave a new one behind.
+  let body = xml;
+  for (let prev = ''; body !== prev; ) {
+    prev = body;
+    body = body.replace(/<\?[\s\S]*?\?>/g, '').replace(/<!--[\s\S]*?-->/g, '');
+  }
+  const root = /<([A-Za-z_][\w.-]*)[\s>/]/.exec(body);
   return root?.[1] === 'group' && /<SubPart[\s>]/.test(xml);
 }
 
