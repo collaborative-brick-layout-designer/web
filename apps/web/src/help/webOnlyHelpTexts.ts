@@ -71,6 +71,11 @@ export const WEB_ONLY_HELP_TEXTS = {
     short: 'How big a file can be, how often each person can import, and how much the server works on at once.',
     more: 'Each preview and each import counts toward the hourly limit. Imports beyond the ones running wait in line, and people see their place. An import that takes longer than the time limit is stopped and the person is told.',
   },
+  'parts.zipUpload': {
+    title: 'A zip of parts',
+    short: 'Add many custom parts at once from one zip, such as a Brick Track Designer export.',
+    more: 'Each .xml file with a .gif or .png picture of the same name becomes one of your parts, and a .set.xml file becomes a set. Upload a re-exported zip again and the parts and sets you already have under the same numbers are updated, not copied. Your browser unpacks the zip, and the site checks every part the same way as a single upload.',
+  },
   'import.asPart': {
     title: 'A custom part from a model',
     short: 'Turn an LDraw, BrickLink Studio or LDD model into one custom part, read by the desktop app’s own importer.',
@@ -129,6 +134,11 @@ export const WEB_ONLY_HELP_TEXTS = {
     title: 'Read-only accounts and clubs',
     short: 'A read-only account or club can open, download and delete its things, but can’t add or change anything.',
     more: 'Read-only always holds, even while “Enforce usage limits” is off, so it’s safe to use while you look into something. Open live editors drop to view-only at once. Lifting it gives everything back; nothing is deleted.',
+  },
+  'admin.viewAsAdmin': {
+    title: 'Viewing as site admin',
+    short: 'You can look at this layout, but not change it, and nobody here sees you.',
+    more: 'As a site admin you can open any layout to look into a problem. It is read only, you don’t show up in the list of people here, and the owner isn’t told. Each time you open one, it is recorded in Admin › Audit with who, which layout and when.',
   },
   'admin.inviteEmails': {
     title: 'Invite emails a day',

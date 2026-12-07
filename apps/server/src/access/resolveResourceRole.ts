@@ -257,3 +257,30 @@ export function hasAtLeast(actual: Role | null, required: Role): boolean {
   if (actual === null) return false;
   return ROLE_RANK[actual] >= ROLE_RANK[required];
 }
+
+export interface LayoutView {
+  role: Role | null;
+  /**
+   * True only when a site admin looks at a layout they have no role on:
+   * `role` is then 'viewer' and nothing else is granted. A normal role
+   * always wins (an admin who owns or is shared on a layout gets that).
+   */
+  adminView: boolean;
+}
+
+/**
+ * Who may LOOK at a layout, for the read paths the editor opens a layout
+ * with (the layout's details, its snapshot, the live connection): the normal
+ * role, or else, for a site admin, read-only access to any layout (personal or
+ * a club's, including one whose owner is waiting to be deleted). Everything
+ * that changes something keeps using resolveResourceRole, which gives an
+ * admin nothing, so an admin's view can't be turned into an edit.
+ */
+export async function resolveLayoutView(userId: string, layoutId: string): Promise<LayoutView> {
+  const { role } = await resolveResourceRole(userId, 'layout', layoutId);
+  if (role !== null) return { role, adminView: false };
+  const me = await db.select({ admin: schema.users.isGlobalAdmin }).from(schema.users).where(eq(schema.users.id, userId)).get();
+  if (!me?.admin) return { role: null, adminView: false };
+  const exists = await db.select({ id: schema.layouts.id }).from(schema.layouts).where(eq(schema.layouts.id, layoutId)).get();
+  return exists ? { role: 'viewer', adminView: true } : { role: null, adminView: false };
+}

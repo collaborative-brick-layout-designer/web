@@ -25,7 +25,8 @@ import type { FastifyInstance } from 'fastify';
 import websocket from '@fastify/websocket';
 import { docHub } from '../ws/docHub.js';
 import { attachWsHandlers, earlyMessages } from '../ws/handler.js';
-import { hasAtLeast, resolveResourceRole } from '../access/resolveResourceRole.js';
+import { hasAtLeast, resolveLayoutView } from '../access/resolveResourceRole.js';
+import { noteAdminView } from '../audit/adminView.js';
 import { SESSION_COOKIE, sessionIdForToken } from '../auth/session.js';
 import { onCredentialRevoked } from '../auth/revocation.js';
 import { isRevokedBy, revokedReason, type Credential } from '../auth/credentials.js';
@@ -59,13 +60,13 @@ export const WS_MAX_PAYLOAD = 16 * 1024 * 1024;
 /** Open sockets and the credential/user they authenticated as. */
 const openSockets = new Map<
   { close(code?: number, reason?: string): void },
-  { userId: string; credential: Credential; layoutId: string }
+  { userId: string; credential: Credential; layoutId: string; adminView: boolean }
 >();
 
-/** Live connections to one layout right now. */
+/** Live connections to one layout right now (a site admin looking in doesn't count: they take no editor's place). */
 function connectionsTo(layoutId: string): number {
   let n = 0;
-  for (const s of openSockets.values()) if (s.layoutId === layoutId) n += 1;
+  for (const s of openSockets.values()) if (s.layoutId === layoutId && !s.adminView) n += 1;
   return n;
 }
 
@@ -159,7 +160,7 @@ export async function wsRoutes(app: FastifyInstance): Promise<void> {
           return;
         }
         const layoutId = req.params.id;
-        const role = await resolveResourceRole(req.user.id, 'layout', layoutId);
+        const role = await resolveLayoutView(req.user.id, layoutId);
         if (!hasAtLeast(role.role, 'viewer')) {
           // 4404 = our convention for "no such layout". Real WS close
           // codes 4000-4999 are reserved for app use.
@@ -178,7 +179,7 @@ export async function wsRoutes(app: FastifyInstance): Promise<void> {
         const enforce = await limitsEnforced();
         const ownerOv = owner?.ownerOrgId ? overrideFor('org', owner.ownerOrgId) : owner?.ownerUserId ? overrideFor('user', owner.ownerUserId) : null;
         const maxLive = ownerOv?.limits.liveEditorsPerLayout ?? values.liveEditorsPerLayout;
-        if (enforce && connectionsTo(layoutId) >= maxLive) {
+        if (enforce && !role.adminView && connectionsTo(layoutId) >= maxLive) {
           ws.close(4429, 'limit_reached');
           return;
         }
@@ -197,10 +198,10 @@ export async function wsRoutes(app: FastifyInstance): Promise<void> {
           : { kind: 'session', id: sessionIdForToken(req.cookies[SESSION_COOKIE] ?? '') };
         // A restricted account (privacy) only looks; its own layouts are already viewer-only (resolveResourceRole).
         // (A suspended person, or a suspended owner's layout, is held to viewer by the handler, which checks it again live.)
-        const readOnly = !!req.user.restrictedAt || (token !== null && !hasScope(token.scopes, 'layouts:write'));
+        const readOnly = role.adminView || !!req.user.restrictedAt || (token !== null && !hasScope(token.scopes, 'layouts:write'));
         let detach: () => Promise<void>;
         try {
-          detach = await attachWsHandlers(ws, layoutId, userId, role.role!, { credential, readOnly, client: req.headers['user-agent'], early });
+          detach = await attachWsHandlers(ws, layoutId, userId, role.role!, { credential, readOnly, adminView: role.adminView, client: req.headers['user-agent'], early });
         } catch (err) {
           const n = (userConnections.get(userId) ?? 1) - 1;
           if (n <= 0) userConnections.delete(userId);
@@ -213,11 +214,13 @@ export async function wsRoutes(app: FastifyInstance): Promise<void> {
         // while we were hydrating. Run the cleanup exactly once either way:
         // a double detach used to double-decrement the connection count and
         // arm a second idle timer that destroyed the doc under a live client.
-        openSockets.set(ws, { userId, credential, layoutId });
+        openSockets.set(ws, { userId, credential, layoutId, adminView: role.adminView });
         const openedAt = Date.now();
         rollup.count('live_sessions', '', 1, openedAt);
         rollup.peak('live_peak', '', openSockets.size, openedAt);
-        touchLayoutOpened(layoutId, openedAt);
+        // A site admin's look leaves one audit event (throttled) and no mark on the layout.
+        if (role.adminView) await noteAdminView(userId, layoutId, openedAt).catch((err: unknown) => app.log.error({ err, layoutId }, 'admin view audit failed'));
+        else touchLayoutOpened(layoutId, openedAt);
         let cleanedUp = false;
         const cleanup = async () => {
           if (cleanedUp) return;

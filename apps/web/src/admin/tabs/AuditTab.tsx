@@ -20,6 +20,10 @@ export function auditSentence(e: AdminAuditEvent): string | null {
       const d = (e.payload ?? {}) as { title?: string };
       return `Erased the ${e.resourceKind ?? 'item'} “${d.title ?? '?'}” from Recently deleted, before its 30 days were up.`;
     }
+    case 'admin_layout_view': {
+      const d = (e.payload ?? {}) as { title?: string; clubName?: string | null; ownerOrgId?: string | null };
+      return `A site admin opened the layout “${d.title ?? '?'}”${d.ownerOrgId ? ` (the club ${d.clubName ?? 'it belongs to'}’s)` : ''}, read only. The owner wasn’t told.`;
+    }
     case 'admin_layout_delete':
       return `A site admin deleted the layout “${(e.payload as { title?: string } | null)?.title ?? '?'}”.`;
     case 'layout_merge_refused':
