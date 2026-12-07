@@ -20,6 +20,23 @@ vi.mock('../../email/sendSignupNotice.js', () => ({
   },
 }));
 
+/** Every argon2 password check the routes make, in order: the hash checked against and the options passed. */
+const passwordChecks = vi.hoisted(() => [] as { hashed: string; options: unknown }[]);
+vi.mock('@node-rs/argon2', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@node-rs/argon2')>();
+  const verify: typeof real.verify = (hashed, password, options) => {
+    passwordChecks.push({ hashed: String(hashed), options });
+    return real.verify(hashed, password, options);
+  };
+  return { ...real, verify };
+});
+
+/** What an argon2 hash string says its check costs: algorithm, version, memory/time/lanes, and the salt and output sizes. */
+function argonCost(hashed: string) {
+  const [, algorithm, version, params, salt, output] = hashed.split('$');
+  return { algorithm, version, params, saltLength: salt?.length, outputLength: output?.length };
+}
+
 import { resetDb, signupCookieOf, waitForMailAfterRequests } from '../../test/helpers.js';
 import { attachUser } from '../../auth/cookie.js';
 import { createApiToken } from '../../auth/apiTokens.js';
@@ -268,19 +285,37 @@ describe('sign-up and email verification', () => {
   it('login for an unknown email does the same password work as a wrong password', async () => {
     const reg = await register('tim@example.com', 'tim-password-1');
     await verify(lastToken(), signupCookieOf(reg));
-    const median = async (email: string) => {
-      const t: number[] = [];
-      for (let i = 0; i < 5; i++) {
-        const s = performance.now();
-        await login(email, 'wrong-password-x');
-        t.push(performance.now() - s);
-      }
-      t.sort((a, b) => a - b);
-      return t[2]!;
+    // An account with no password yet (its link was opened in another browser).
+    await register('ann@example.com', 'ann-password-1');
+    await verify(lastToken());
+    expect((await userRow('ann@example.com')).passwordHash).toBeNull();
+    const storedHash = (await userRow('tim@example.com')).passwordHash!;
+
+    /** The password checks one wrong-password login makes. */
+    const checksFor = async (email: string) => {
+      passwordChecks.length = 0;
+      const res = await login(email, 'wrong-password-x');
+      expect(res.statusCode).toBe(401);
+      expect(res.json()).toEqual({ error: 'invalid_credentials' });
+      return [...passwordChecks];
     };
-    await median('nobody@example.com'); // warm up the shared hash
-    const unknown = await median('nobody@example.com');
-    const known = await median('tim@example.com');
-    expect(unknown).toBeGreaterThan(known * 0.5);
+    const known = await checksFor('tim@example.com');
+    const unknown = await checksFor('nobody@example.com');
+    const noPassword = await checksFor('ann@example.com');
+
+    // Exactly one check each, never more or none.
+    expect(known).toHaveLength(1);
+    expect(unknown).toHaveLength(1);
+    expect(noPassword).toHaveLength(1);
+    expect(known[0]!.hashed).toBe(storedHash);
+    expect(unknown[0]!.hashed).not.toBe(storedHash);
+
+    // The same cost: what the checked hash says it costs, and the options passed.
+    const cost = argonCost(storedHash);
+    expect(cost).toEqual({ algorithm: 'argon2id', version: 'v=19', params: 'm=19456,t=2,p=1', saltLength: 22, outputLength: 43 });
+    expect(argonCost(unknown[0]!.hashed)).toEqual(cost);
+    expect(argonCost(noPassword[0]!.hashed)).toEqual(cost);
+    expect(unknown[0]!.options).toEqual(known[0]!.options);
+    expect(noPassword[0]!.options).toEqual(known[0]!.options);
   });
 });
