@@ -135,6 +135,11 @@ export const WEB_ONLY_HELP_TEXTS = {
     short: 'A read-only account or club can open, download and delete its things, but can’t add or change anything.',
     more: 'Read-only always holds, even while “Enforce usage limits” is off, so it’s safe to use while you look into something. Open live editors drop to view-only at once. Lifting it gives everything back; nothing is deleted.',
   },
+  'admin.viewAsAdmin': {
+    title: 'Viewing as site admin',
+    short: 'You can look at this layout, but not change it, and nobody here sees you.',
+    more: 'As a site admin you can open any layout to look into a problem. It is read only, you don’t show up in the list of people here, and the owner isn’t told. Each time you open one, it is recorded in Admin › Audit with who, which layout and when.',
+  },
   'admin.inviteEmails': {
     title: 'Invite emails a day',
     short: 'How many invite and hand-over emails one person may send from this site in a day.',

@@ -25,7 +25,7 @@ import {
   encodeAwarenessUpdate,
   sendBytes,
 } from './protocol.js';
-import { resolveResourceRole } from '../access/resolveResourceRole.js';
+import { resolveLayoutView } from '../access/resolveResourceRole.js';
 import { isCredentialActive, revokedReason, type Credential } from '../auth/credentials.js';
 import { writeAuditEvent } from '../audit/writeAuditEvent.js';
 import { checkIncomingDecoded, type MergeCheck } from './mergeGuard.js';
@@ -110,6 +110,13 @@ export interface WsAuth {
    * an API token without the `layouts:write` scope.
    */
   readOnly?: boolean;
+  /**
+   * A site admin looking at a layout they have no role on (resolveLayoutView): the
+   * connection reads and nothing else. Nothing it sends changes the layout or
+   * shows to anyone: no edits, no presence (it is not attached as a person, so
+   * the room has no entry for it), and no "last visit" stamp when it leaves.
+   */
+  adminView?: boolean;
   /** Who is on the other end, for the audit log: the User-Agent. */
   client?: string | undefined;
   /**
@@ -172,6 +179,8 @@ export interface Sender {
   crew?: boolean;
   /** For an update held back (ws/held.ts): the role it was sent with, checked again as it lands. */
   heldRole?: 'owner' | 'editor';
+  /** A site admin's read-only look (WsAuth.adminView): only reads are answered. */
+  adminView?: boolean;
 }
 
 /** Close code and reason for a connection sending faster than ws/pacing.ts allows: "try again later". */
@@ -202,8 +211,9 @@ export async function attachWsHandlers(
   role: 'owner' | 'editor' | 'viewer' = 'editor',
   auth: WsAuth = {},
 ): Promise<() => Promise<void>> {
-  const { credential, readOnly = false } = auth;
-  const sender: Sender = { layoutId, userId, client: auth.client ?? '', credential, noted: new Set(), pace: newPace() };
+  const { credential, adminView = false } = auth;
+  const readOnly = auth.readOnly || adminView;
+  const sender: Sender = { layoutId, userId, client: auth.client ?? '', credential, noted: new Set(), pace: newPace(), adminView };
   // A suspended person, or a suspended owner's layout, is read-only; checked
   // again with the role (below).
   const [suspendedNow, session, account] = await Promise.all([
@@ -213,7 +223,9 @@ export async function attachWsHandlers(
   ]);
   let suspended = suspendedNow;
   const cap = (r: 'owner' | 'editor' | 'viewer') => (readOnly || suspended ? 'viewer' : r);
-  docHub.attach(session, ws, userId, publicName(userId, account?.displayName));
+  // An admin's look is attached without a person behind it: no presence entry is ever taken from it.
+  if (adminView) docHub.attach(session, ws);
+  else docHub.attach(session, ws, userId, publicName(userId, account?.displayName));
   if (session.closed) {
     // The layout was deleted between hydrate and attach.
     ws.close(CLOSE_LAYOUT_GONE, 'layout_deleted');
@@ -272,7 +284,7 @@ export async function attachWsHandlers(
       ws.close(1008, revokedReason(credential));
       return;
     }
-    const { role: refreshedRole } = await resolveResourceRole(userId, 'layout', layoutId);
+    const { role: refreshedRole } = await resolveLayoutView(userId, layoutId);
     if (refreshedRole === null) {
       // Access revoked. Close with our "not_found" code so the client
       // surfaces the same error as a stale page reload would.
@@ -325,6 +337,7 @@ export async function attachWsHandlers(
     await docHub.detach(session, ws);
     // "Updated while you were away" counts from here (sharedModules/visits.ts),
     // also when this was the last connection and the room closed with it.
+    if (adminView) return;
     await stampVisit(layoutId, userId).catch((err: unknown) => {
       // (A layout deleted meanwhile has nobody to remember.)
       if (!session.closed) console.error("[ws] couldn't note when someone left layout %s", layoutId, err);
@@ -350,6 +363,9 @@ export function handleMessage(
 ): void {
   const decoder = decoding.createDecoder(msg);
   const messageType = decoding.readVarUint(decoder);
+  // A site admin's look only asks for the document (sync step 1): their writes and
+  // presence are dropped here, whatever the role below says.
+  if (sender.adminView && messageType !== MESSAGE_SYNC) return;
   switch (messageType) {
     case MESSAGE_SYNC: {
       const encoder = encoding.createEncoder();
@@ -369,7 +385,7 @@ export function handleMessage(
         // dropped (a hostile viewer can't corrupt the doc), but for a
         // session's crew, who may move cars and flip switches within their
         // role (ws/opsGuard.ts): checked below, before anything else reads it.
-        if (role === 'viewer' && !sender.crew) return;
+        if (sender.adminView || (role === 'viewer' && !sender.crew)) return;
         const update = decoding.readVarUint8Array(decoder);
         // Checked before it is applied, so a refused one leaves the doc as
         // it was: first that both apps can read it, then what it holds.

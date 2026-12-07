@@ -85,6 +85,9 @@ export type AuditEventType =
   | 'admin_revoke_sessions'
   | 'admin_org_delete'
   | 'admin_layout_delete'
+  // A site admin opened someone's layout, read only (audit/adminView.ts). Subject is the layout
+  // (generic form, so it is NOT in the layout's own history); payload names its title and owner.
+  | 'admin_layout_view'
   | 'admin_global_part_create'
   | 'admin_global_part_delete'
   | 'admin_part_library_install'

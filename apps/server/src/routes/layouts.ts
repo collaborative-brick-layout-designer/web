@@ -16,7 +16,8 @@ import { db, schema } from '../db/index.js';
 import { writeAuditEvent } from '../audit/writeAuditEvent.js';
 import { requireUser } from '../auth/cookie.js';
 import { DEMO_USER_ID, isDemoUser } from '../demo/demoAccount.js';
-import { hasAtLeast, resolveResourceRole } from '../access/resolveResourceRole.js';
+import { hasAtLeast, resolveLayoutView, resolveResourceRole } from '../access/resolveResourceRole.js';
+import { noteAdminView } from '../audit/adminView.js';
 import { env } from '../env.js';
 import { docHub } from '../ws/docHub.js';
 import { rollup } from '../metrics/rollup.js';
@@ -172,7 +173,7 @@ export async function layoutRoutes(app: FastifyInstance) {
   // ---- get -----------------------------------------------------------------
   app.get<{ Params: { id: string } }>('/api/layouts/:id', { config: TOKEN_READ }, async (req, reply) => {
     const user = requireUser(req);
-    const role = await resolveResourceRole(user.id, 'layout', req.params.id);
+    const role = await resolveLayoutView(user.id, req.params.id);
     if (!hasAtLeast(role.role, 'viewer')) return reply.code(404).send({ error: 'not_found' });
 
     const layout = await db
@@ -181,7 +182,9 @@ export async function layoutRoutes(app: FastifyInstance) {
       .where(eq(schema.layouts.id, req.params.id))
       .get();
     if (!layout) return reply.code(404).send({ error: 'not_found' });
-    touchLayoutOpened(layout.id);
+    // A site admin's look leaves one audit event and no trace on the layout itself.
+    if (role.adminView) await noteAdminView(user.id, layout.id);
+    else touchLayoutOpened(layout.id);
 
     const credit = (await creditLookup('layout', [layout.id], user.id))(layout.id);
     // One of the demo's samples, opened by a demo visitor: their own copy of it (the editor goes there).
@@ -196,6 +199,7 @@ export async function layoutRoutes(app: FastifyInstance) {
     return {
       layout: { ...toListItem(layout, role.role), credit },
       role: role.role,
+      ...(role.adminView ? { adminView: true } : {}),
       ...(demoCopy ? { demoCopyId: demoCopy.id } : {}),
     };
   });
@@ -515,8 +519,9 @@ export async function layoutRoutes(app: FastifyInstance) {
   // Bytes are the y-update format; the server is dumb about doc internals.
   app.get<{ Params: { id: string } }>('/api/layouts/:id/snapshot', async (req, reply) => {
     const user = requireUser(req);
-    const role = await resolveResourceRole(user.id, 'layout', req.params.id);
+    const role = await resolveLayoutView(user.id, req.params.id);
     if (!hasAtLeast(role.role, 'viewer')) return reply.code(404).send({ error: 'not_found' });
+    if (role.adminView) await noteAdminView(user.id, req.params.id);
 
     const layout = await db
       .select()
