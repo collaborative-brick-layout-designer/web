@@ -14,6 +14,7 @@ import { DesktopOnlySteps } from '../open/DesktopOnly';
 import { useEscape } from '../editor/useEscape';
 import { canImport as importOpen, importApi } from '../import/importApi';
 import { HelpButton } from '../help/HelpButton';
+import { UploadPartsZipDialog } from './UploadPartsZipDialog';
 
 /**
  * `filter`: the owner filter being shown (home page); otherwise the last one picked there.
@@ -38,6 +39,7 @@ export function UploadPartDialog({ onClose, filter, onImportModel }: { onClose: 
     if (ownerSlug && orgs.data && !orgs.data.orgs.some((o) => o.slug === ownerSlug)) setOwnerSlug('');
   }, [orgs.data, ownerSlug]);
   const [error, setError] = useState<string | null>(null);
+  const [zipMode, setZipMode] = useState(false);
 
   const existingCategories = Array.from(
     new Set((catalog.data?.parts ?? []).map((p) => p.category || 'Custom').filter(Boolean))
@@ -88,6 +90,8 @@ export function UploadPartDialog({ onClose, filter, onImportModel }: { onClose: 
     });
   }
 
+  if (zipMode) return <UploadPartsZipDialog onClose={onClose} />;
+
   return (
     <div className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-black/60 p-4">
       <form
@@ -98,6 +102,17 @@ export function UploadPartDialog({ onClose, filter, onImportModel }: { onClose: 
         className="w-full max-w-md space-y-3 rounded-lg border border-line bg-panel p-6 text-sm"
       >
         <h3 className="text-lg font-semibold">Upload custom part</h3>
+
+        <div className="flex items-start gap-1 rounded-lg border border-line bg-soft px-3 py-2 text-xs text-muted">
+          <p>
+            Have many parts in one zip?{' '}
+            <button type="button" onClick={() => setZipMode(true)} data-testid="upload-part-zip" className="font-semibold text-accent-text hover:underline">
+              Choose a zip of parts instead
+            </button>
+            .
+          </p>
+          <HelpButton helpKey="parts.zipUpload" />
+        </div>
 
         {canImport ? (
           <div className="flex items-start gap-1 rounded-lg border border-line bg-soft px-3 py-2 text-xs text-muted" data-testid="upload-part-import">
