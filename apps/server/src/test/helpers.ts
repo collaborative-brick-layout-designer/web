@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, InjectOptions, LightMyRequestResponse } from 'fastify';
 import { randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { db, schema, sqlite } from '../db/index.js';
@@ -57,6 +57,22 @@ export function resetDb(): void {
     DELETE FROM user_preferences;
     DELETE FROM users;
   `);
+}
+
+/**
+ * Make every `app.inject(...)` also wait for the emails its request
+ * queued. Sign-up, resend and "Forgot password?" answer first and send
+ * their email afterwards; most tests only want to know that it went out.
+ */
+export function waitForMailAfterRequests(app: FastifyInstance): void {
+  const inject = app.inject.bind(app) as (opts: InjectOptions | string) => Promise<LightMyRequestResponse>;
+  const injectAndWait = async (opts: InjectOptions | string): Promise<LightMyRequestResponse> => {
+    const res = await inject(opts);
+    const { outgoingMailSettled } = await import('../routes/auth/password.js');
+    await outgoingMailSettled();
+    return res;
+  };
+  (app as { inject: unknown }).inject = injectAndWait;
 }
 
 /**

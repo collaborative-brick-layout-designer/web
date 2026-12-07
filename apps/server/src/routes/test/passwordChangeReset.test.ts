@@ -17,7 +17,7 @@ vi.mock('../../email/sendVerification.js', () => ({
   },
 }));
 
-const { db, issueToken, loginAs, resetDb, schema } = await import('../../test/helpers.js');
+const { db, issueToken, loginAs, resetDb, schema, waitForMailAfterRequests } = await import('../../test/helpers.js');
 const { attachUser } = await import('../../auth/cookie.js');
 const { passwordRoutes, resetPasswordResetThrottleForTests } = await import('../auth/password.js');
 const { sessionRoutes } = await import('../auth/session.js');
@@ -35,6 +35,7 @@ async function buildApp(limits = false): Promise<FastifyInstance> {
   if (limits) await app.register(rateLimit, { global: false });
   app.addHook('preHandler', attachUser);
   for (const r of [passwordRoutes, sessionRoutes, deviceRoutes, tokenRoutes]) await app.register(r);
+  waitForMailAfterRequests(app);
   return app;
 }
 
@@ -59,8 +60,6 @@ function cookieOf(res: { headers: Record<string, unknown> }): string {
 }
 const tokenOf = (url: string) => url.split('/reset-password/')[1]!;
 const forgot = (email: string) => app.inject({ method: 'POST', url: '/api/auth/password/forgot', payload: { email } });
-/** The forgot route emails after it answers; wait for that. */
-const settle = () => new Promise((r) => setTimeout(r, 50));
 
 /** A desktop sign-in approved in the browser `c`, its token not collected yet. */
 async function approvedDesktopSignIn(c: string): Promise<() => Promise<{ statusCode: number; body: { error?: string; access_token?: string } }>> {
@@ -141,7 +140,6 @@ describe('forgot password', () => {
     sent.length = 0;
     const known = await forgot('dee@example.com');
     const unknown = await forgot('nobody@example.com');
-    await settle();
     expect(known.statusCode).toBe(200);
     expect(unknown.statusCode).toBe(200);
     expect(known.body).toBe(unknown.body);
@@ -158,7 +156,6 @@ describe('forgot password', () => {
     const u = await loginAs(app, 'eli@example.com');
     const collect = await approvedDesktopSignIn(u.cookie);
     await forgot('eli@example.com');
-    await settle();
     const reset = await app.inject({ method: 'POST', url: '/api/auth/password/reset', payload: { token: tokenOf(sent.at(-1)!.url), password: NEW } });
     expect(reset.statusCode, reset.body).toBe(200);
     const polled = await collect();
@@ -171,7 +168,6 @@ describe('forgot password', () => {
     const u = await loginAs(app, 'eve@example.com');
     const desktop = await issueToken(app, u.cookie);
     await forgot('eve@example.com');
-    await settle();
     const token = tokenOf(sent.at(-1)!.url);
     expect((await app.inject({ url: `/api/auth/password/reset/${token}` })).statusCode).toBe(200);
 
@@ -193,11 +189,9 @@ describe('forgot password', () => {
   it('expires after an hour, and a newer link replaces an older one', async () => {
     await loginAs(app, 'fay@example.com');
     await forgot('fay@example.com');
-    await settle();
     const first = tokenOf(sent.at(-1)!.url);
     resetPasswordResetThrottleForTests();
     await forgot('fay@example.com');
-    await settle();
     const second = tokenOf(sent.at(-1)!.url);
     expect((await app.inject({ method: 'POST', url: '/api/auth/password/reset', payload: { token: first, password: NEW } })).statusCode).toBe(404);
 
@@ -212,7 +206,6 @@ describe('forgot password', () => {
     await loginAs(app, 'gil@example.com');
     sent.length = 0;
     for (let i = 0; i < 3; i++) expect((await forgot('gil@example.com')).statusCode).toBe(200);
-    await settle();
     expect(sent).toHaveLength(1);
   });
 
@@ -233,13 +226,11 @@ describe('forgot password', () => {
     db.update(schema.users).set({ isDemoAccount: true }).where(eq(schema.users.id, d.id)).run();
     sent.length = 0;
     await forgot('demo-like@example.com');
-    await settle();
     expect(sent).toHaveLength(0);
 
     await app.inject({ method: 'POST', url: '/api/auth/password/register', payload: { email: 'new@example.com', password: PASS, displayName: 'New' } });
     sent.length = 0;
     await forgot('new@example.com');
-    await settle();
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ to: 'new@example.com', purpose: 'verify' });
     expect(db.select().from(schema.passwordResets).all()).toHaveLength(0);
