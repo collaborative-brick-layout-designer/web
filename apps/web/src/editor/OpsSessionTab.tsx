@@ -66,7 +66,8 @@ export function OpsSessionTab({ doc, view, state, canEdit, userId, layoutId, tou
         ) : (
           <p className="text-muted">The layout’s owner or an editor sets up sessions.</p>
         )}
-        <Past state={state} view={view} />
+        {/* The next session, from the one that just ended: its crew and clock (the desktop's LiveOpsPanel does the same). */}
+        <Past state={state} view={view} onNext={canEdit && !state.running ? (p) => nextSession(doc, p) : undefined} />
       </div>
     );
   }

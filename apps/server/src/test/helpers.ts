@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, InjectOptions, LightMyRequestResponse } from 'fastify';
 import { randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { db, schema, sqlite } from '../db/index.js';
@@ -60,6 +60,27 @@ export function resetDb(): void {
 }
 
 /**
+ * Make every `app.inject(...)` also wait for the emails its request
+ * queued. Sign-up, resend and "Forgot password?" answer first and send
+ * their email afterwards; most tests only want to know that it went out.
+ */
+export function waitForMailAfterRequests(app: FastifyInstance): void {
+  const inject = app.inject.bind(app) as (opts: InjectOptions | string) => Promise<LightMyRequestResponse>;
+  const injectAndWait = async (opts: InjectOptions | string): Promise<LightMyRequestResponse> => {
+    const res = await inject(opts);
+    await queuedMailSent();
+    return res;
+  };
+  (app as { inject: unknown }).inject = injectAndWait;
+}
+
+/** Wait until every email the auth routes queued has gone out (or failed). */
+async function queuedMailSent(): Promise<void> {
+  const { outgoingMailSettled } = await import('../routes/auth/password.js');
+  await outgoingMailSettled();
+}
+
+/**
  * A working link token for a verification row. Rows only keep the
  * token's hash (the raw one is only ever emailed), so this gives the row
  * a fresh token and returns it, the way the emailed link would carry it.
@@ -96,6 +117,8 @@ export async function loginAs(
     url: '/api/auth/password/register',
     payload: { email, password: 'correct horse battery', displayName: email.split('@')[0] },
   });
+  // Sign-up sends its email after it answers; let it go before the test carries on.
+  await queuedMailSent();
   const user = await db.select().from(schema.users).where(eq(schema.users.email, email)).get();
   if (!user) throw new Error(`loginAs: registration failed for ${email}`);
   const v = await db

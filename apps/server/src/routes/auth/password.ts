@@ -81,6 +81,30 @@ function dummyPasswordHash(): Promise<string> {
   return dummyHash;
 }
 
+/** Emails on their way out: each is sent after the request that asked for it has been answered. */
+const outgoingMail = new Set<Promise<void>>();
+
+/**
+ * Send an email once the current request has been answered, so nobody
+ * waits on the mail server. A failure is logged; the answer has already
+ * gone out.
+ */
+function sendAfterAnswer(log: FastifyBaseLogger, what: string, send: () => Promise<unknown>): void {
+  const done: Promise<void> = new Promise<void>((resolve) => setImmediate(resolve))
+    .then(send)
+    .then(
+      () => undefined,
+      (err: unknown) => log.warn({ err }, `${what} failed`),
+    )
+    .finally(() => outgoingMail.delete(done));
+  outgoingMail.add(done);
+}
+
+/** Resolves once every email queued so far has been sent or has failed (tests). */
+export async function outgoingMailSettled(): Promise<void> {
+  while (outgoingMail.size > 0) await Promise.all([...outgoingMail]);
+}
+
 /**
  * The emailed link. `next` (a path on this site) is where the person was
  * going when they signed up, e.g. a club invite: verifying takes them on
@@ -151,8 +175,30 @@ async function issueVerification(
   user: Pick<User, 'id' | 'email'>,
   next: string | null,
   rowId: string | null,
-  purpose: 'verify' | 'set-password' | 'confirm' = 'verify',
+  purpose: VerificationPurpose = 'verify',
 ): Promise<boolean> {
+  return deliverVerification(log, user, await newVerificationLink(user, next, rowId), purpose);
+}
+
+/**
+ * The same, for the sign-up and resend forms: the link is stored now and
+ * its email goes out once the request has been answered.
+ */
+async function issueVerificationAfterAnswer(
+  log: FastifyBaseLogger,
+  user: Pick<User, 'id' | 'email'>,
+  next: string | null,
+  rowId: string | null,
+  purpose: VerificationPurpose = 'verify',
+): Promise<void> {
+  const verifyUrl = await newVerificationLink(user, next, rowId);
+  sendAfterAnswer(log, 'verification email', () => deliverVerification(log, user, verifyUrl, purpose));
+}
+
+type VerificationPurpose = 'verify' | 'set-password' | 'confirm';
+
+/** Replace the user's verification row with a fresh one and answer the link to email. */
+async function newVerificationLink(user: Pick<User, 'id'>, next: string | null, rowId: string | null): Promise<string> {
   await db.delete(schema.emailVerifications).where(eq(schema.emailVerifications.userId, user.id));
   const token = randomBytes(24).toString('hex');
   await db.insert(schema.emailVerifications).values({
@@ -162,7 +208,16 @@ async function issueVerification(
     expiresAt: new Date(Date.now() + VERIFICATION_TTL_MS),
     createdAt: new Date(),
   });
-  const verifyUrl = verificationUrl(token, next);
+  return verificationUrl(token, next);
+}
+
+/** Email a verification link (or log it when it can't be emailed). Answers whether the email went out. */
+async function deliverVerification(
+  log: FastifyBaseLogger,
+  user: Pick<User, 'email'>,
+  verifyUrl: string,
+  purpose: VerificationPurpose,
+): Promise<boolean> {
   let delivered = false;
   try {
     delivered = await sendVerificationEmail({ to: user.email, verifyUrl, purpose });
@@ -237,7 +292,7 @@ async function hasNoWayToSignIn(user: User): Promise<boolean> {
   return (await listLinkedProviders(user.id)).length === 0;
 }
 
-async function sendSignupNotice(log: FastifyBaseLogger, user: Pick<User, 'id' | 'email'>): Promise<void> {
+function sendSignupNotice(log: FastifyBaseLogger, user: Pick<User, 'id' | 'email'>): void {
   const now = Date.now();
   const last = lastSignupNotice.get(user.id);
   if (last !== undefined && now - last < SIGNUP_NOTICE_EVERY_MS) return;
@@ -247,11 +302,7 @@ async function sendSignupNotice(log: FastifyBaseLogger, user: Pick<User, 'id' | 
     if (oldest !== undefined) lastSignupNotice.delete(oldest);
   }
   lastSignupNotice.set(user.id, now);
-  try {
-    await sendSignupNoticeEmail({ to: user.email });
-  } catch (err) {
-    log.warn({ err }, 'failed to send sign-up notice email');
-  }
+  sendAfterAnswer(log, 'sign-up notice email', () => sendSignupNoticeEmail({ to: user.email }));
 }
 
 /** Forget the sign-up notice throttle (tests). */
@@ -278,17 +329,20 @@ async function registerExisting(
 ): Promise<void> {
   if (requireVerification && !existing.emailVerified && existing.passwordHash) {
     const bound = await boundIdForRequest(req, existing.id);
-    const samePassword = bound ? await verify(existing.passwordHash, password, ARGON_OPTS) : false;
-    await issueVerification(req.log, existing, next, bound && samePassword ? bound : null);
+    // One argon2 pass either way, as every sign-up does.
+    let samePassword = false;
+    if (bound) samePassword = await verify(existing.passwordHash, password, ARGON_OPTS);
+    else await hash(password, ARGON_OPTS);
+    await issueVerificationAfterAnswer(req.log, existing, next, bound && samePassword ? bound : null);
     return;
   }
   // The same argon2 work as a new sign-up, so the answer takes as long.
   await hash(password, ARGON_OPTS);
   if (await hasNoWayToSignIn(existing)) {
-    await issueVerification(req.log, existing, next, null, 'set-password');
+    await issueVerificationAfterAnswer(req.log, existing, next, null, 'set-password');
     return;
   }
-  await sendSignupNotice(req.log, existing);
+  sendSignupNotice(req.log, existing);
 }
 
 export async function passwordRoutes(app: FastifyInstance) {
@@ -351,7 +405,7 @@ export async function passwordRoutes(app: FastifyInstance) {
       // The link keeps this password when it's opened in this browser.
       const signupSecret = randomBytes(24).toString('hex');
       setSignupCookie(reply, signupSecret);
-      await issueVerification(req.log, { id, email }, next, boundRowId(signupSecret));
+      await issueVerificationAfterAnswer(req.log, { id, email }, next, boundRowId(signupSecret));
       // No session cookie yet — the account can't log in until verified.
       return reply.send({ ok: true, verificationRequired: true });
     },
@@ -374,9 +428,9 @@ export async function passwordRoutes(app: FastifyInstance) {
       const next = safeNextPath(body.next);
       if (settings.requireEmailVerification && user && user.passwordHash && !user.emailVerified) {
         // Asked from the browser that signed up: the new link still keeps its password.
-        await issueVerification(req.log, user, next, await boundIdForRequest(req, user.id));
+        await issueVerificationAfterAnswer(req.log, user, next, await boundIdForRequest(req, user.id));
       } else if (user && (await hasNoWayToSignIn(user))) {
-        await issueVerification(req.log, user, next, null, 'set-password');
+        await issueVerificationAfterAnswer(req.log, user, next, null, 'set-password');
       }
       return reply.send({ ok: true });
     },
@@ -550,7 +604,7 @@ export async function passwordRoutes(app: FastifyInstance) {
       const user = await findUserByEmail(email);
       if (user && !user.isDemoAccount && mayEmailReset(user.id)) {
         const log = req.log;
-        void (async () => {
+        sendAfterAnswer(log, 'password reset', async () => {
           const settings = await getPlatformSettings();
           if (settings.requireEmailVerification && !user.emailVerified) {
             // Not confirmed yet: whoever opens the confirmation link chooses the password.
@@ -558,7 +612,7 @@ export async function passwordRoutes(app: FastifyInstance) {
           } else {
             await issuePasswordReset(log, user);
           }
-        })().catch((err: unknown) => log.warn({ err }, 'password reset failed'));
+        });
       }
       return reply.send({ ok: true });
     },

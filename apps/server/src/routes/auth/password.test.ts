@@ -11,7 +11,7 @@ vi.mock('../../email/sendVerification.js', () => ({
     return false;
   },
 }));
-import { resetDb, signupCookieOf, testVerificationToken } from '../../test/helpers.js';
+import { resetDb, signupCookieOf, testVerificationToken, waitForMailAfterRequests } from '../../test/helpers.js';
 import { attachUser } from '../../auth/cookie.js';
 import { db, schema } from '../../db/index.js';
 import { passwordRoutes } from './password.js';
@@ -23,6 +23,7 @@ async function buildApp(): Promise<FastifyInstance> {
   app.addHook('preHandler', attachUser);
   await app.register(passwordRoutes);
   await app.register(sessionRoutes);
+  waitForMailAfterRequests(app);
   return app;
 }
 

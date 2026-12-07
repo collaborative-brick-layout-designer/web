@@ -28,6 +28,14 @@ overrides:
   # GHSA-68fv-2mgg-jv7q (high), fixed in 1.2.2; postcss and vite pin ^1.2.1.
   source-map-js@1.2.1: '>=1.2.2 <2.0.0'
   ws: '>=8.21.0'
+  # OSV: eslint (dev only) pins cross-spawn 7.0.6.
+  cross-spawn@7.0.6: '>=7.1.0 <8.0.0'
+  # OSV: cmake-js pins tar 7.x, and cmake-js 8.0.0 breaks on tar 8 (its
+  # tar.extract() stream call no longer returns a stream), so no fixed pair
+  # exists. Only @jazzer.js/fuzzer lists cmake-js, for its own `prebuild`
+  # script; the package ships its prebuilt binaries (prebuilds/), so nothing
+  # here ever runs cmake-js. "-" drops it (and tar with it) from the tree.
+  cmake-js: '-'
 # Was package.json's (now-dead, per pnpm's own warning) "pnpm.onlyBuiltDependencies".
 # Also approves esbuild's postinstall (fetches its prebuilt native binary
 # for the current platform) so `pnpm install`/CI don't stall on pnpm's
