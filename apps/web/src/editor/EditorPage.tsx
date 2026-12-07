@@ -332,6 +332,17 @@ const DEMO_COPY_STATE = { demoCopy: true };
 /** What the status bar says then. */
 const DEMO_COPY_NOTICE = 'This is your own copy of the demo sample. Change anything you like.';
 
+/** A site admin looking at someone else's layout: read only, and recorded in the audit log. */
+function AdminViewBanner() {
+  return (
+    <div role="status" data-testid="admin-view-banner" className="flex items-center justify-center gap-2 border-b border-line bg-amber-900/30 px-3 py-1.5 text-sm text-amber-200">
+      <span className="font-semibold">Viewing as site admin</span>
+      <span className="hidden text-amber-200/80 sm:inline">· you can look, but not change anything</span>
+      <HelpButton helpKey="admin.viewAsAdmin" />
+    </div>
+  );
+}
+
 /** A module's details in the shape the editor reads a layout's. */
 async function moduleMeta(id: string): Promise<{ layout: LayoutSummary; role: 'owner' | 'editor' | 'viewer' }> {
   const { module: m, role } = await api.modules.get(id);
@@ -675,7 +686,9 @@ function Editor({ layoutId, docState, moduleMode }: { layoutId: string; docState
   }, []);
 
   // Publish our awareness state (cursor / selection / tool / identity).
-  usePublishAwareness({ awareness, me: me.data?.user ?? null, layoutId });
+  // (A site admin looking in doesn't show: the server drops it anyway, so there's nothing to send.)
+  const adminView = !moduleMode && !!(meta.data as { adminView?: boolean } | undefined)?.adminView;
+  usePublishAwareness({ awareness, me: adminView ? null : (me.data?.user ?? null), layoutId });
 
   // Connectivity recompute (debounced). The hook listens to LOCAL_ORIGIN
   // updates and patches `linkedTo` fields back into Yjs. It's a no-op
@@ -1201,6 +1214,7 @@ function Editor({ layoutId, docState, moduleMode }: { layoutId: string; docState
     // it covered the task tabs), and the editor takes the rest of the height.
     <div className="h-app flex flex-col bg-bg text-ink">
     <DemoBanner placement="inline" />
+    {adminView && <AdminViewBanner />}
     <div
       // dvh, not vh: on a phone 100vh is the height with the browser bars
       // hidden, so the bottom of the page (scale card, status bar) would sit

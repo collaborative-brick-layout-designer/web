@@ -733,8 +733,8 @@ export const api = {
     /** Copy into your own layouts (no `orgSlug`) or a club's. */
     copy: (id: string, orgSlug?: string) =>
       post<{ id: string; title: string }>(`/api/layouts/${encodeURIComponent(id)}/copy`, orgSlug ? { orgSlug } : {}),
-    /** `demoCopyId`: one of the demo's samples, opened in a demo space; the visitor's own copy of it. */
-    get: (id: string) => get<{ layout: LayoutSummary; role: 'owner' | 'editor' | 'viewer'; demoCopyId?: string }>(
+    /** `demoCopyId`: one of the demo's samples, opened in a demo space; the visitor's own copy of it. `adminView`: a site admin looking at someone else's layout, read only. */
+    get: (id: string) => get<{ layout: LayoutSummary; role: 'owner' | 'editor' | 'viewer'; demoCopyId?: string; adminView?: true }>(
       `/api/layouts/${id}`,
     ),
     /** `backgroundImage` is a .bld-layout's image: the server keeps it and points the sidecar at it. */

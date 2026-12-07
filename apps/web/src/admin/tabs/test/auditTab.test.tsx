@@ -95,3 +95,12 @@ describe('Admin › Audit log: erased from Recently deleted', () => {
     ).toBe('Erased the module “Station” from Recently deleted, before its 30 days were up.');
   });
 });
+
+describe('Admin › Audit log: a site admin looked at a layout', () => {
+  it('says whose layout, and that the owner wasn’t told', async () => {
+    const { auditSentence } = await import('../AuditTab');
+    const base = { id: 10, layoutId: null, resourceKind: 'layout', resourceId: 'l1', userId: 'a1', userName: 'Admin', eventType: 'admin_layout_view', createdAt: 1 };
+    expect(auditSentence({ ...base, payload: { title: 'Town', ownerUserId: 'u1', ownerOrgId: null } } as never)).toBe('A site admin opened the layout “Town”, read only. The owner wasn’t told.');
+    expect(auditSentence({ ...base, payload: { title: 'Town', ownerOrgId: 'o1', clubName: 'Brick Club' } } as never)).toContain('(the club Brick Club’s)');
+  });
+});
