@@ -227,6 +227,11 @@ test.describe('the module editor on the way out', () => {
     await shot(page, 'module-leave');
     await ask.getByRole('button', { name: 'Save and leave' }).click();
     await expect(page).toHaveURL(/\/$/);
+    // The address changes before the editor is gone. Until Home has drawn,
+    // the editor's own "leave this page?" guard is still on, and a page.goto
+    // now meets that box (dismissed above), which cancels the load
+    // (net::ERR_ABORTED). Home on screen means the editor has gone.
+    await expect(page.locator('#layouts-heading')).toBeVisible({ timeout: 15000 });
     expect(browserAsked).toBe(false);
 
     await page.goto(`/modules/${id}`);
