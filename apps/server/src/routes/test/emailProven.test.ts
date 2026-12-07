@@ -21,7 +21,7 @@ vi.mock('../../email/sendVerification.js', () => ({
   },
 }));
 
-const { db, loginAs, resetDb, schema } = await import('../../test/helpers.js');
+const { db, loginAs, resetDb, schema, waitForMailAfterRequests } = await import('../../test/helpers.js');
 const { attachUser } = await import('../../auth/cookie.js');
 const { passwordRoutes, resetPasswordResetThrottleForTests } = await import('../auth/password.js');
 const { sessionRoutes } = await import('../auth/session.js');
@@ -42,6 +42,7 @@ beforeEach(async () => {
   await app.register(cookie);
   app.addHook('preHandler', attachUser);
   for (const r of [passwordRoutes, sessionRoutes, inviteRoutes, collaboratorRoutes, layoutRoutes]) await app.register(r);
+  waitForMailAfterRequests(app);
 });
 afterEach(async () => {
   await app.close();
