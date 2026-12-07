@@ -68,11 +68,16 @@ export function waitForMailAfterRequests(app: FastifyInstance): void {
   const inject = app.inject.bind(app) as (opts: InjectOptions | string) => Promise<LightMyRequestResponse>;
   const injectAndWait = async (opts: InjectOptions | string): Promise<LightMyRequestResponse> => {
     const res = await inject(opts);
-    const { outgoingMailSettled } = await import('../routes/auth/password.js');
-    await outgoingMailSettled();
+    await queuedMailSent();
     return res;
   };
   (app as { inject: unknown }).inject = injectAndWait;
+}
+
+/** Wait until every email the auth routes queued has gone out (or failed). */
+async function queuedMailSent(): Promise<void> {
+  const { outgoingMailSettled } = await import('../routes/auth/password.js');
+  await outgoingMailSettled();
 }
 
 /**
@@ -112,6 +117,8 @@ export async function loginAs(
     url: '/api/auth/password/register',
     payload: { email, password: 'correct horse battery', displayName: email.split('@')[0] },
   });
+  // Sign-up sends its email after it answers; let it go before the test carries on.
+  await queuedMailSent();
   const user = await db.select().from(schema.users).where(eq(schema.users.email, email)).get();
   if (!user) throw new Error(`loginAs: registration failed for ${email}`);
   const v = await db
