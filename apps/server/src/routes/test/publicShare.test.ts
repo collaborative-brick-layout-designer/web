@@ -6,6 +6,7 @@
 
 import Fastify, { type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
+import rateLimit from '@fastify/rate-limit';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import * as Y from 'yjs';
@@ -19,6 +20,7 @@ import { collaboratorRoutes } from '../collaborators.js';
 async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({ bodyLimit: 10 * 1024 * 1024 });
   await app.register(cookie);
+  await app.register(rateLimit, { global: false });
   app.addHook('preHandler', attachUser);
   await app.register(passwordRoutes);
   await app.register(sessionRoutes);
@@ -202,6 +204,13 @@ describe('public-share — anonymous viewer', () => {
   it('snapshot returns 404 for unknown token', async () => {
     const res = await app.inject({ method: 'GET', url: '/api/public-layouts/bad-token/snapshot' });
     expect(res.statusCode).toBe(404);
+  });
+
+  it('limits how often the public snapshot can be fetched from one address', async () => {
+    const codes: number[] = [];
+    for (let i = 0; i < 31; i++) codes.push((await app.inject({ method: 'GET', url: '/api/public-layouts/some-token/snapshot' })).statusCode);
+    expect(codes.slice(0, 30).every((c) => c === 404)).toBe(true);
+    expect(codes[30]).toBe(429);
   });
 
   it('GET /api/public-layouts/:token sets Cache-Control: no-store', async () => {

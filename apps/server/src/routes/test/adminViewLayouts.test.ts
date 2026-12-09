@@ -227,6 +227,14 @@ describe('live: an admin view only reads', () => {
     }
   });
 
+  it('gives the demo account no admin view, even if its row carries the admin flag', async () => {
+    const demo = await loginAs(app, 'av-demo@example.com');
+    await db.update(schema.users).set({ isGlobalAdmin: true, isDemoAccount: true }).where(eq(schema.users.id, demo.id));
+    expect((await call(demo, 'GET', `/api/layouts/${personal}`)).statusCode).toBe(404);
+    const c = await raw(demo, personal);
+    expect(await c.closed).toEqual([4404, 'not_found']);
+  });
+
   it('closes when the admin flag is taken away', async () => {
     const other2 = await loginAs(app, 'av-brief@example.com');
     await db.update(schema.users).set({ isGlobalAdmin: true }).where(eq(schema.users.id, other2.id));

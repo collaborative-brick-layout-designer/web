@@ -32,6 +32,7 @@ import { can } from '../access/clubPermissions.js';
 import { layoutFileBytes, smallZip } from '../privacy/exportFiles.js';
 import { canModerate, catalogOn, isTrustedClub, manages, mayBrowse } from './catalog.js';
 import { attachment, safeFileName } from '../utils/contentDisposition.js';
+import { perPerson } from '../utils/rateLimits.js';
 
 type Item = typeof schema.catalogItems.$inferSelect;
 type Version = typeof schema.catalogItemVersions.$inferSelect;
@@ -263,7 +264,7 @@ export async function catalogDocRoutes(app: FastifyInstance): Promise<void> {
   type Req = { Params: { id: string }; Querystring: { v?: string; format?: string } };
 
   // A layout's published document, for the read-only viewer.
-  app.get<Req>('/api/catalog/items/:id/snapshot', { config: TOKEN_READ }, async (req, reply) => {
+  app.get<Req>('/api/catalog/items/:id/snapshot', { config: { ...TOKEN_READ, rateLimit: perPerson(30, '1 minute') } }, async (req, reply) => {
     const r = await versionFor(req, 'layout');
     if ('code' in r) return reply.code(r.code).send({ error: r.error });
     reply.header('Cache-Control', 'private, max-age=300');
@@ -272,7 +273,7 @@ export async function catalogDocRoutes(app: FastifyInstance): Promise<void> {
   });
 
   // "Download .bld-layout" / ".bbm": the published layout as a file.
-  app.get<Req>('/api/catalog/items/:id/download', { config: TOKEN_READ }, async (req, reply) => {
+  app.get<Req>('/api/catalog/items/:id/download', { config: { ...TOKEN_READ, rateLimit: perPerson(30, '1 minute') } }, async (req, reply) => {
     const r = await versionFor(req, 'layout');
     if ('code' in r) return reply.code(r.code).send({ error: r.error });
     const name = fileName(r.item.title);
@@ -300,7 +301,7 @@ export async function catalogDocRoutes(app: FastifyInstance): Promise<void> {
   });
 
   // A venue's published plan.
-  app.get<Req>('/api/catalog/items/:id/venue', { config: TOKEN_READ }, async (req, reply) => {
+  app.get<Req>('/api/catalog/items/:id/venue', { config: { ...TOKEN_READ, rateLimit: perPerson(30, '1 minute') } }, async (req, reply) => {
     const r = await versionFor(req, 'venue');
     if ('code' in r) return reply.code(r.code).send({ error: r.error });
     try {

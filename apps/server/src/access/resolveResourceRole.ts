@@ -279,8 +279,9 @@ export interface LayoutView {
 export async function resolveLayoutView(userId: string, layoutId: string): Promise<LayoutView> {
   const { role } = await resolveResourceRole(userId, 'layout', layoutId);
   if (role !== null) return { role, adminView: false };
-  const me = await db.select({ admin: schema.users.isGlobalAdmin }).from(schema.users).where(eq(schema.users.id, userId)).get();
-  if (!me?.admin) return { role: null, adminView: false };
+  const me = await db.select({ admin: schema.users.isGlobalAdmin, demo: schema.users.isDemoAccount }).from(schema.users).where(eq(schema.users.id, userId)).get();
+  // The demo account never acts as a site admin, as for requests (auth/cookie.ts withoutDemoPowers).
+  if (!me?.admin || me.demo) return { role: null, adminView: false };
   const exists = await db.select({ id: schema.layouts.id }).from(schema.layouts).where(eq(schema.layouts.id, layoutId)).get();
   return exists ? { role: 'viewer', adminView: true } : { role: null, adminView: false };
 }

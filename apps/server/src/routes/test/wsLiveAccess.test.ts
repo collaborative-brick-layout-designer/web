@@ -187,6 +187,22 @@ describe('WS live access changes', () => {
     expect(await Promise.race([c.closed, sleep(1000).then(() => 'still open')])).toEqual([4404, 'access_revoked']);
   });
 
+  it('a site admin whose collaborator role is removed keeps a read-only look, and no longer edits', async () => {
+    const id = await layout();
+    await db.insert(schema.layoutCollaborators).values({ layoutId: id, userId: admin.id, role: 'editor', addedAt: new Date() });
+    const c = await client(id, admin.cookie);
+    c.ws.send(edit('before', 'yes'));
+    await sleep(100);
+    expect(meta(id).get('before')).toBe('yes');
+    const del = await app.inject({ method: 'DELETE', url: `/api/layouts/${id}/collaborators/${admin.id}`, headers: { cookie: owner.cookie } });
+    expect(del.statusCode).toBe(200);
+    await sleep(150);
+    c.ws.send(edit('after', 'removed'));
+    await sleep(150);
+    expect(meta(id).get('after')).toBeUndefined();
+    expect(c.ws.readyState).toBe(WebSocket.OPEN);
+  });
+
   it("a member removed from a club is disconnected from the club's layout at once", async () => {
     const club = await app.inject({ method: 'POST', url: '/api/orgs', headers: { cookie: owner.cookie }, payload: { name: 'Yard Club' } });
     const { id: orgId, slug } = club.json() as { id: string; slug: string };

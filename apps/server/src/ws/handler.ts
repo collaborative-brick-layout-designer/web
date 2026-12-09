@@ -211,8 +211,10 @@ export async function attachWsHandlers(
   role: 'owner' | 'editor' | 'viewer' = 'editor',
   auth: WsAuth = {},
 ): Promise<() => Promise<void>> {
-  const { credential, adminView = false } = auth;
-  const readOnly = auth.readOnly || adminView;
+  const { credential } = auth;
+  // Not const: a site admin who loses a real role mid-session becomes a read-only look (checkOnce).
+  let adminView = auth.adminView ?? false;
+  let readOnly = (auth.readOnly ?? false) || adminView;
   const sender: Sender = { layoutId, userId, client: auth.client ?? '', credential, noted: new Set(), pace: newPace(), adminView };
   // A suspended person, or a suspended owner's layout, is read-only; checked
   // again with the role (below).
@@ -284,7 +286,7 @@ export async function attachWsHandlers(
       ws.close(1008, revokedReason(credential));
       return;
     }
-    const { role: refreshedRole } = await resolveLayoutView(userId, layoutId);
+    const { role: refreshedRole, adminView: refreshedAdminView } = await resolveLayoutView(userId, layoutId);
     if (refreshedRole === null) {
       // Access revoked. Close with our "not_found" code so the client
       // surfaces the same error as a stale page reload would.
@@ -296,6 +298,16 @@ export async function attachWsHandlers(
     // handled at the new tier. The user still has access, so the
     // connection stays; the editor's UI catches up when it refetches the
     // layout.
+    // Whether the access is a role or an admin's look is taken afresh too:
+    // a site admin whose role was taken away keeps a read-only look, with no
+    // crew standing and no presence of their own.
+    if (refreshedAdminView && !adminView) {
+      adminView = true;
+      readOnly = true;
+      sender.adminView = true;
+      const owned = session.releaseAwareness(ws);
+      if (owned.length > 0 && !session.closed) awarenessProtocol.removeAwarenessStates(session.awareness, owned, ws);
+    }
     currentRole = cap(refreshedRole);
     sender.crew = !readOnly && !suspended;
   };

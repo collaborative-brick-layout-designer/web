@@ -854,6 +854,7 @@ export async function layoutRoutes(app: FastifyInstance) {
   // ---- public viewer: snapshot bytes --------------------------------------
   app.get<{ Params: { token: string } }>(
     '/api/public-layouts/:token/snapshot',
+    { config: { rateLimit: perPerson(30, '1 minute') } },
     async (req, reply) => {
       const layout = await db
         .select()

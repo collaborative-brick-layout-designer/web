@@ -162,6 +162,17 @@ describe('layouts and venues in the catalog', () => {
     await app.close();
   });
 
+  it('limits the snapshot and download routes per address when signed out, and per person when signed in', async () => {
+    for (const path of ['snapshot', 'download']) {
+      const codes: number[] = [];
+      for (let i = 0; i < 31; i++) codes.push((await req('GET', `/api/catalog/items/none-${path}/${path}`)).statusCode);
+      expect(codes[29]).not.toBe(429);
+      expect(codes[30]).toBe(429);
+      // Another person on the same address has their own count.
+      expect((await req('GET', `/api/catalog/items/none-${path}/${path}`, ada)).statusCode).not.toBe(429);
+    }
+  });
+
   it('each kind has its own switch, off by default', async () => {
     await settings({ layoutCatalogEnabled: false, venueCatalogEnabled: false });
     const s = (await req('GET', '/api/catalog/settings')).json() as { layouts: boolean; venues: boolean };
