@@ -46,10 +46,31 @@ export function stripImportSource(xmlBlob: Buffer): Buffer {
 export function withNotListed(xml: string, notListed: boolean): string {
   const without = removeNotListed(xml);
   if (!notListed) return without;
-  const root = /<(part|group)(\s[^>]*)?>/.exec(without);
-  if (!root) return without;
-  const at = root.index + root[0].length;
+  const at = rootTagEnd(without);
+  if (at < 0) return without;
   return `${without.slice(0, at)}\n\t<NotListedInLibrary>true</NotListedInLibrary>${without.slice(at)}`;
+}
+
+const ROOT_START = /<(?:part|group)/g;
+
+/**
+ * Where the first `<part …>` or `<group …>` start tag ends (the index just past
+ * its `>`), or -1. The same match as /<(part|group)(\s[^>]*)?>/, found in
+ * linear time: once a candidate is followed by whitespace, the first `>` after
+ * it closes the tag, and if there is no `>` left nothing later can match.
+ */
+export function rootTagEnd(xml: string): number {
+  ROOT_START.lastIndex = 0;
+  for (let m = ROOT_START.exec(xml); m; m = ROOT_START.exec(xml)) {
+    const after = m.index + m[0].length;
+    const next = xml.charAt(after);
+    if (next === '>') return after + 1;
+    if (next !== '' && WHITESPACE.test(next)) {
+      const close = xml.indexOf('>', after);
+      return close < 0 ? -1 : close + 1;
+    }
+  }
+  return -1;
 }
 
 const NOT_LISTED = /<NotListedInLibrary\s*\/>|<NotListedInLibrary>[^<]*<\/NotListedInLibrary>/g;

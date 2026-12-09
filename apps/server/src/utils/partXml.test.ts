@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { stripImportSource, withNotListed } from './partXml.js';
+import { rootTagEnd, stripImportSource, withNotListed } from './partXml.js';
 
 const part = (inner: string) => `<?xml version="1.0"?>\n<part>\n<Description><en>Yard</en></Description>${inner}\n<ConnexionList/>\n</part>`;
 
@@ -73,5 +73,33 @@ describe('withNotListed', () => {
     expect(withNotListed(`<part>${ws}<NotListedInLibrary/></part>`, false)).toBe('<part></part>');
     expect(withNotListed(`<part>${ws}<NotListedInLibrary `, true)).toContain('<NotListedInLibrary>true');
     expect(Date.now() - t).toBeLessThan(10_000);
+  });
+});
+
+describe('rootTagEnd', () => {
+  const OLD = /<(part|group)(\s[^>]*)?>/;
+  const old = (xml: string) => {
+    const m = OLD.exec(xml);
+    return m ? m.index + m[0].length : -1;
+  };
+
+  it('finds the same root tag as the old pattern', () => {
+    const pieces = ['<part', '<group', '<parts', '<grouping', ' ', '\t', '\n', '>', 'x', '"', '<', '/>', 'a="1"', '<part>', '<group id="2">'];
+    let seed = 7;
+    const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    for (let i = 0; i < 3000; i++) {
+      let xml = '';
+      const n = Math.floor(next() * 14);
+      for (let j = 0; j < n; j++) xml += pieces[Math.floor(next() * pieces.length)];
+      expect(rootTagEnd(xml), JSON.stringify(xml)).toBe(old(xml));
+    }
+  });
+
+  it('stays quick on many unfinished start tags', () => {
+    const xml = '<part '.repeat(200_000);
+    const t = performance.now();
+    expect(rootTagEnd(xml)).toBe(-1);
+    expect(withNotListed(xml, true)).toBe(xml);
+    expect(performance.now() - t).toBeLessThan(10_000);
   });
 });
