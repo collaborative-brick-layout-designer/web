@@ -19,6 +19,11 @@ beforeAll(async () => {
   writeFileSync(join(dir, 'manifest.webmanifest'), '{}');
   writeFileSync(join(dir, 'assets/index-abc.js'), 'export {}');
   writeFileSync(join(dir, 'assets/index-abc.css'), 'a{}');
+  // Dotfiles left in the build folder must never be served.
+  writeFileSync(join(dir, '.env'), 'SECRET=spa-dotfile');
+  mkdirSync(join(dir, '.git'));
+  writeFileSync(join(dir, '.git/config'), 'spa-dotfile-git');
+  writeFileSync(join(dir, 'assets/.hidden'), 'spa-dotfile-hidden');
   app = Fastify();
   await registerSpa(app, dir, INDEX);
 });
@@ -59,5 +64,12 @@ describe('the web app', () => {
       expect(res.body).not.toContain('<!doctype');
     }
     expect((await app.inject('/api/nothing')).json()).toEqual({ error: 'not_found' });
+  });
+
+  it('never serves a dotfile from the build folder', async () => {
+    for (const url of ['/.env', '/.git/config', '/assets/.hidden', '/%2eenv']) {
+      const res = await app.inject(url);
+      expect(res.body, url).not.toContain('spa-dotfile');
+    }
   });
 });
