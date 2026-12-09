@@ -8,6 +8,7 @@ import { eq } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
 import { desktopVersionOf } from '../compat.js';
 import { rollup } from './rollup.js';
+import { isApiOrSocketPath } from '../utils/requestPath.js';
 
 /** Requests slower than this count as "slow" on the dashboard. */
 export const SLOW_REQUEST_MS = 1000;
@@ -84,7 +85,7 @@ export function routeLabel(req: FastifyRequest): string {
 export function registerRequestMetrics(app: FastifyInstance): void {
   app.addHook('onResponse', async (req, reply) => {
     const path = req.url;
-    if (!path.startsWith('/api/') && !path.startsWith('/ws/')) return;
+    if (!isApiOrSocketPath(path)) return;
     const now = Date.now();
     const status = reply.statusCode;
     rollup.count('requests', '', 1, now);

@@ -8,6 +8,7 @@
 // exits so Docker's restart policy starts it again); tests set their own.
 
 import type { FastifyInstance } from 'fastify';
+import { canonicalPath, isApiOrSocketPath } from '../utils/requestPath.js';
 
 let state: { reason: string; since: number } | null = null;
 
@@ -32,14 +33,14 @@ export function requestRestart(): void {
   restartHandler();
 }
 
-const STILL_ANSWERS = /^\/api\/health(\/|$|\?)/;
+const STILL_ANSWERS = /^\/api\/health(\/|$)/;
 
 export function registerMaintenanceGate(app: FastifyInstance): void {
   app.addHook('onRequest', async (req, reply) => {
     if (!state) return;
     const url = req.url;
-    if (!(url.startsWith('/api/') || url.startsWith('/ws/'))) return;
-    if (STILL_ANSWERS.test(url)) return;
+    if (!isApiOrSocketPath(url)) return;
+    if (STILL_ANSWERS.test(canonicalPath(url))) return;
     reply.header('retry-after', '30');
     return reply.code(503).send({ error: 'maintenance', message: 'The site is restarting after a restore. Try again in a minute.' });
   });

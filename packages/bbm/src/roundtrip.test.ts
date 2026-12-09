@@ -148,3 +148,14 @@ describe('files from older BlueBrick versions', () => {
     });
   }
 });
+
+describe('writeBbm with a huge run of line breaks in a text field', () => {
+  it('finishes quickly and still reads back the same', () => {
+    const base = readBbm(readFileSync(resolve(FIXTURES, 'tight-corner.bbm'), 'utf8')).map;
+    const comment = `a${'\n'.repeat(1_000_000)}b`;
+    const t = Date.now();
+    const text = writeBbm({ ...base, comment });
+    expect(Date.now() - t).toBeLessThan(10_000);
+    expect(readBbm(text).map.comment.replace(/\r\n/g, '\n')).toBe(comment);
+  });
+});

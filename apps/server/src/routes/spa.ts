@@ -7,6 +7,7 @@
 
 import fastifyStatic from '@fastify/static';
 import type { FastifyInstance } from 'fastify';
+import { isApiPath, pathStartsWith } from '../utils/requestPath.js';
 
 export async function registerSpa(app: FastifyInstance, dir: string, indexHtml: string): Promise<void> {
   await app.register(fastifyStatic, {
@@ -16,8 +17,8 @@ export async function registerSpa(app: FastifyInstance, dir: string, indexHtml: 
     wildcard: false,
   });
   app.setNotFoundHandler(async (req, reply) => {
-    if (req.url.startsWith('/api/')) return reply.code(404).send({ error: 'not_found' });
-    if (req.url.startsWith('/assets/')) {
+    if (isApiPath(req.url)) return reply.code(404).send({ error: 'not_found' });
+    if (pathStartsWith(req.url, '/assets/')) {
       return reply.code(404).header('content-type', 'text/plain; charset=utf-8').header('cache-control', 'no-store').send('Not found');
     }
     reply.header('content-type', 'text/html; charset=utf-8');
