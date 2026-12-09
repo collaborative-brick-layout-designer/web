@@ -9,6 +9,7 @@ import { requireUser, setSessionCookie } from '../../auth/cookie.js';
 import { revokeAllApiTokens } from '../../auth/apiTokens.js';
 import { loginWaitMs, noteLoginFailure, noteLoginSuccess } from '../../auth/loginPacing.js';
 import { sendVerificationEmail } from '../../email/sendVerification.js';
+import { emailConfigured } from '../../email/transporter.js';
 import { sendSignupNoticeEmail } from '../../email/sendSignupNotice.js';
 import { getPlatformSettings } from '../../auth/platformSettings.js';
 import { findUserByEmail, listLinkedProviders, markEmailProven } from '../../auth/users.js';
@@ -224,13 +225,19 @@ async function deliverVerification(
   } catch (err) {
     log.warn({ err }, 'failed to send verification email');
   }
-  if (!delivered) {
-    // No SMTP configured (or delivery failed): the link is otherwise
-    // unrecoverable, so surface it in the server log for local/dev use
-    // and for an operator to hand-deliver if needed.
-    log.info({ email: user.email, verifyUrl }, 'email verification link (SMTP not configured or delivery failed)');
-  }
+  if (!delivered) await logLinkWithoutMail(log, { email: user.email, verifyUrl }, 'email verification link (SMTP not configured)', 'email verification could not be delivered');
   return delivered;
+}
+
+/**
+ * Without a mail server the link is otherwise unrecoverable, so it goes to
+ * the server log (local use, or for an operator to hand-deliver). When mail
+ * is set up and a send fails, the link, which signs the person in, stays out
+ * of the log: only the failure is noted.
+ */
+async function logLinkWithoutMail(log: FastifyBaseLogger, fields: { email: string } & Record<string, string>, withLink: string, failed: string): Promise<void> {
+  if (await emailConfigured().catch(() => false)) log.warn({ email: fields.email }, failed);
+  else log.info(fields, withLink);
 }
 
 /**
@@ -250,7 +257,7 @@ async function issuePasswordReset(log: FastifyBaseLogger, user: Pick<User, 'id' 
   } catch (err) {
     log.warn({ err }, 'failed to send password reset email');
   }
-  if (!delivered) log.info({ email: user.email, resetUrl: url }, 'password reset link (SMTP not configured or delivery failed)');
+  if (!delivered) await logLinkWithoutMail(log, { email: user.email, resetUrl: url }, 'password reset link (SMTP not configured)', 'password reset email could not be delivered');
 }
 
 /** True (and noted) when `userId` may get another email of this kind now (one per RESET_EVERY_MS). */
