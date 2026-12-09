@@ -44,10 +44,32 @@ export function stripImportSource(xmlBlob: Buffer): Buffer {
  * out (listed as usual). Everything else stays as it was.
  */
 export function withNotListed(xml: string, notListed: boolean): string {
-  const without = xml.replace(/\s*<NotListedInLibrary\s*\/>|\s*<NotListedInLibrary>[^<]*<\/NotListedInLibrary>/g, '');
+  const without = removeNotListed(xml);
   if (!notListed) return without;
   const root = /<(part|group)(\s[^>]*)?>/.exec(without);
   if (!root) return without;
   const at = root.index + root[0].length;
   return `${without.slice(0, at)}\n\t<NotListedInLibrary>true</NotListedInLibrary>${without.slice(at)}`;
+}
+
+const NOT_LISTED = /<NotListedInLibrary\s*\/>|<NotListedInLibrary>[^<]*<\/NotListedInLibrary>/g;
+const WHITESPACE = /\s/;
+
+/**
+ * Every `<NotListedInLibrary>` element, with the whitespace in front of
+ * it, taken out. The tag is found first and the whitespace before it is
+ * then walked back over (never past the previous removal), so the time
+ * is linear in the text's length however long a run of whitespace is.
+ */
+function removeNotListed(xml: string): string {
+  let out = '';
+  let kept = 0; // xml[kept..] is not yet copied
+  NOT_LISTED.lastIndex = 0;
+  for (let m = NOT_LISTED.exec(xml); m; m = NOT_LISTED.exec(xml)) {
+    let start = m.index;
+    while (start > kept && WHITESPACE.test(xml.charAt(start - 1))) start--;
+    out += xml.slice(kept, start);
+    kept = m.index + m[0].length;
+  }
+  return kept === 0 ? xml : out + xml.slice(kept);
 }

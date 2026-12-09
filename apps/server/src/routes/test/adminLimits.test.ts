@@ -331,6 +331,17 @@ describe('suspension', () => {
     expect(db.select().from(schema.auditEvents).where(eq(schema.auditEvents.eventType, 'admin_unsuspend')).all()).toHaveLength(1);
   });
 
+  it('holds a read-only person on a percent-encoded spelling of an API path as well', async () => {
+    const u = await loginAs(app, 'enc@example.com');
+    const id = ((await newLayout(u.cookie)).json() as { id: string }).id;
+    await app.inject({ method: 'PUT', url: `/api/admin/users/${u.id}/limits`, headers: { cookie: admin.cookie }, payload: { suspended: true, reason: 'spam' } });
+    const plain = await app.inject({ method: 'PATCH', url: `/api/layouts/${id}`, headers: { cookie: u.cookie }, payload: { title: 'x' } });
+    const encoded = await app.inject({ method: 'PATCH', url: `/%61pi/layouts/${id}`, headers: { cookie: u.cookie }, payload: { title: 'x' } });
+    expect(plain.statusCode).toBe(403);
+    expect(encoded.statusCode).toBe(403);
+    expect(body(encoded)).toMatchObject({ error: 'suspended' });
+  });
+
   it('makes a club read-only without touching its members’ own things', async () => {
     const u = await loginAs(app, 'member@example.com');
     const club = (await app.inject({ method: 'POST', url: '/api/orgs', headers: { cookie: u.cookie }, payload: { name: 'Sus' } })).json() as { id: string; slug: string };
@@ -375,6 +386,16 @@ describe('request rates', () => {
     const t: number[] = [];
     for (let i = 0; i < 3; i++) t.push((await app.inject({ url: '/api/layouts', headers: { authorization: `Bearer ${token}` } })).statusCode);
     expect(t).toEqual([200, 200, 429]);
+  });
+
+  it('counts a percent-encoded spelling of an API path with the plain one', async () => {
+    const u = await loginAs(app, 'encrate@example.com');
+    await setGlobal({ requestsPerMinuteUser: 3 });
+    resetRateWindows();
+    const urls = ['/api/layouts', '/%61pi/layouts', '/api/layouts', '/%61pi/layouts'];
+    const codes: number[] = [];
+    for (const url of urls) codes.push((await app.inject({ url, headers: { cookie: u.cookie } })).statusCode);
+    expect(codes).toEqual([200, 200, 200, 429]);
   });
 
   it('counts each person’s requests and refusals by day', async () => {

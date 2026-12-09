@@ -13,23 +13,13 @@
 
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { env } from '../env.js';
+import { isApiPath } from './requestPath.js';
 
 const WRITES = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
-function apiPath(url: string): boolean {
-  const path = url.split('?')[0] ?? '';
-  let decoded = path;
-  try {
-    decoded = decodeURIComponent(path);
-  } catch {
-    // Fastify refuses a malformed path itself.
-  }
-  return path.startsWith('/api/') || decoded.startsWith('/api/');
-}
-
 /** Whether a request is a browser's state-changing API call from somewhere other than this site. */
 export function isCrossSiteWrite(req: Pick<FastifyRequest, 'method' | 'url' | 'headers'>, publicUrl = env.publicUrl): boolean {
-  if (!WRITES.has(req.method) || !apiPath(req.url)) return false;
+  if (!WRITES.has(req.method) || !isApiPath(req.url)) return false;
   const auth = req.headers.authorization;
   if (typeof auth === 'string' && /^Bearer\s/i.test(auth)) return false;
   const origin = req.headers.origin;

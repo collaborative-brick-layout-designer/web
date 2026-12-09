@@ -6,6 +6,7 @@ import type { User } from '../db/schema.js';
 import { ACT_TICKET_HEADER, redeemActTicket } from '../notifications/actTicket.js';
 import { db, schema } from '../db/index.js';
 import { eq } from 'drizzle-orm';
+import { canonicalPath, isPartsPath } from '../utils/requestPath.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -53,7 +54,7 @@ export function bearerToken(req: FastifyRequest): string | null {
 
 /** A GET or HEAD for a parts-library file, served to everyone. */
 export function isPublicPartFile(req: Pick<FastifyRequest, 'method' | 'url'>): boolean {
-  return (req.method === 'GET' || req.method === 'HEAD') && req.url.startsWith('/parts/');
+  return (req.method === 'GET' || req.method === 'HEAD') && isPartsPath(req.url);
 }
 
 /**
@@ -133,7 +134,7 @@ export async function attachUser(req: FastifyRequest, reply: FastifyReply): Prom
  * leave a working token behind after the person signed out.
  */
 export function isOwnSignOut(req: Pick<FastifyRequest, 'method' | 'url'>): boolean {
-  return req.method === 'DELETE' && req.url.split('?', 1)[0] === '/api/tokens/current';
+  return req.method === 'DELETE' && canonicalPath(req.url) === '/api/tokens/current';
 }
 
 /**
@@ -142,14 +143,15 @@ export function isOwnSignOut(req: Pick<FastifyRequest, 'method' | 'url'>): boole
  * restriction stops other changes, not the person's own privacy rights.
  */
 function allowedWhileRestricted(url: string): boolean {
+  const path = canonicalPath(url);
   return (
-    url.startsWith('/api/auth/') ||
-    url.startsWith('/api/metrics/') ||
-    url.startsWith('/api/notices/') ||
+    path.startsWith('/api/auth/') ||
+    path.startsWith('/api/metrics/') ||
+    path.startsWith('/api/notices/') ||
     // Reading and acknowledging notifications; answering a request is a change.
-    (url.startsWith('/api/notifications/') && !/\/act(\?|$)/.test(url)) ||
-    url.startsWith('/api/me/privacy/') ||
-    url.startsWith('/api/me/deletion')
+    (path.startsWith('/api/notifications/') && !/\/act$/.test(path)) ||
+    path.startsWith('/api/me/privacy/') ||
+    path.startsWith('/api/me/deletion')
   );
 }
 

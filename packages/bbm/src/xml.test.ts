@@ -92,3 +92,47 @@ describe('vanillaPostProcess', () => {
     expect(vanillaPostProcess('<a foo="x"/>')).toBe('<a foo="x" />');
   });
 });
+
+describe('vanillaPostProcess stays linear', () => {
+  // The old final clean-up, kept here only to check the output is unchanged.
+  const reference = (xml: string) => {
+    let out = xml;
+    out = out.replace(/<([A-Za-z][^<>\s/]{0,64})([^<>]{0,4096})><\/\1>/g, '<$1$2 />');
+    out = out.replace(/<([A-Za-z][^<>\s/]*)([^<>]*?)\/>/g, (_m, name: string, rest: string) => `<${name}${rest.replace(/\s+$/, '')} />`);
+    out = out.replace(/encoding="UTF-8"/, 'encoding="utf-8"');
+    out = out.replace(/\r?\n/g, '\r\n');
+    return out.replace(/[\r\n]+$/, '');
+  };
+
+  it('gives the same text as before on ordinary and awkward inputs', () => {
+    const samples = [
+      '',
+      '\n',
+      '\r\n\r\n',
+      '<?xml version="1.0" encoding="UTF-8"?>\n<a>\n  <b/>\n  <c x="1"  />\n  <d></d>\n</a>\n\n\n',
+      '<a>x\n\ny</a>\r\n',
+      '<a>\n\n\n</a>\n',
+      'text with no tags\r\r\n\n',
+      '<e   attr="v"   \t/>',
+    ];
+    for (const s of samples) expect(vanillaPostProcess(s)).toBe(reference(s));
+    let seed = 7;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+    const pieces = ['\n', '\r', '\r\n', ' ', '\t', '<a/>', '<b x="1" />', '<c></c>', 'x', '<d>', '</d>'];
+    for (let i = 0; i < 500; i++) {
+      let s = '';
+      for (let j = 0, n = Math.floor(rnd() * 20); j < n; j++) s += pieces[Math.floor(rnd() * pieces.length)];
+      expect(vanillaPostProcess(s), JSON.stringify(s)).toBe(reference(s));
+    }
+  });
+
+  it('finishes quickly on very long runs of line breaks and whitespace', () => {
+    const t = Date.now();
+    const lines = `<Comment>${'\n'.repeat(1_000_000)}x${'\n'.repeat(1_000_000)}y</Comment>\n${'\n'.repeat(1_000_000)}`;
+    const out = vanillaPostProcess(lines);
+    expect(out.endsWith('y</Comment>')).toBe(true);
+    const spaces = `<a${' '.repeat(1_000_000)}x${' '.repeat(1_000_000)}/>`;
+    expect(vanillaPostProcess(spaces)).toBe(`<a${' '.repeat(1_000_000)}x />`);
+    expect(Date.now() - t).toBeLessThan(10_000);
+  });
+});

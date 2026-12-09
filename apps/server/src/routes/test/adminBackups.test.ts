@@ -268,6 +268,8 @@ describe('restore', () => {
     const during = await app.inject({ url: '/api/admin/backups', headers: as(admin) });
     expect(during.statusCode).toBe(503);
     expect(during.json()).toMatchObject({ error: 'maintenance' });
+    expect((await app.inject({ url: '/%61pi/admin/backups', headers: as(admin) })).statusCode).toBe(503);
+    expect((await app.inject({ url: '/%61pi/health' })).statusCode).not.toBe(503);
     await new Promise((r) => setTimeout(r, 400));
     expect(restarts).toBe(1);
   });

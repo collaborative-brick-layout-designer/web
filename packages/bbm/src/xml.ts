@@ -127,11 +127,21 @@ export function vanillaPostProcess(xml: string): string {
   let out = xml;
   out = out.replace(/<([A-Za-z][^<>\s/]{0,64})([^<>]{0,4096})><\/\1>/g, '<$1$2 />');
   out = out.replace(/<([A-Za-z][^<>\s/]*)([^<>]*?)\/>/g, (_m, name: string, rest: string) => {
-    const trimmed = rest.replace(/\s+$/, '');
+    const trimmed = rest.trimEnd();
     return `<${name}${trimmed} />`;
   });
   out = out.replace(/encoding="UTF-8"/, 'encoding="utf-8"');
   out = out.replace(/\r?\n/g, '\r\n');
-  out = out.replace(/[\r\n]+$/, '');
-  return out;
+  return stripTrailingLineBreaks(out);
+}
+
+/** `text` without its trailing CR and LF characters: an index walk, so a long run of them costs no more than its length. */
+function stripTrailingLineBreaks(text: string): string {
+  let end = text.length;
+  while (end > 0) {
+    const c = text.charCodeAt(end - 1);
+    if (c !== 10 && c !== 13) break;
+    end--;
+  }
+  return end === text.length ? text : text.slice(0, end);
 }

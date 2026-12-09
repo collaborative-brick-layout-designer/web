@@ -5,6 +5,7 @@
 import type { FastifyInstance } from 'fastify';
 import { globalLimits, limitsEnforced, overrideFor } from './limits.js';
 import { usage } from '../metrics/usage.js';
+import { isApiOrSocketPath, pathStartsWith } from '../utils/requestPath.js';
 
 const WINDOW_MS = 60_000;
 const windows = new Map<string, { start: number; n: number }>();
@@ -37,7 +38,7 @@ const ASSET_ROUTES = new Set(['/api/custom-parts/:id/sprite', '/api/custom-parts
 
 /** Routes a suspended person may still POST to: signing in and out, and the client beacon. */
 function allowedWhileSuspended(url: string): boolean {
-  return url.startsWith('/api/auth/') || url.startsWith('/api/metrics/');
+  return pathStartsWith(url, '/api/auth/') || pathStartsWith(url, '/api/metrics/');
 }
 
 export function registerLimitHooks(app: FastifyInstance): void {
@@ -45,7 +46,7 @@ export function registerLimitHooks(app: FastifyInstance): void {
     const user = req.user;
     if (!user) return;
     const url = req.url;
-    if (!url.startsWith('/api/') && !url.startsWith('/ws/')) return;
+    if (!isApiOrSocketPath(url)) return;
     const now = Date.now();
     usage.count('user', user.id, 'requests', 1, now);
     const ov = overrideFor('user', user.id, now);

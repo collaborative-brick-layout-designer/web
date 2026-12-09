@@ -17,6 +17,7 @@
 // bug ever lets user text reach the page as markup.
 
 import type { FastifyInstance } from 'fastify';
+import { isApiPath, isPartsPath } from './requestPath.js';
 
 export const SANDBOX_CSP = "default-src 'none'; frame-ancestors 'none'; sandbox";
 
@@ -54,14 +55,7 @@ export const SPA_CSP = [
  * matching the raw URL let an encoded prefix skip the sandbox.
  */
 export function isSandboxedPath(url: string): boolean {
-  const path = url.split('?')[0] ?? '';
-  let decoded = path;
-  try {
-    decoded = decodeURIComponent(path);
-  } catch {
-    // A malformed escape: Fastify answers 400 itself; match the raw path.
-  }
-  return [path, decoded].some((p) => p.startsWith('/api/') || p.startsWith('/parts/'));
+  return isApiPath(url) || isPartsPath(url);
 }
 
 export function registerSecurityHeaders(app: FastifyInstance): void {
