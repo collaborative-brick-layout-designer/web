@@ -142,7 +142,7 @@ export const WEB_ONLY_HELP_TEXTS = {
   },
   'admin.trashedLayouts': {
     title: 'Deleted layouts',
-    short: 'Layouts their owners deleted wait 30 days in Recently deleted. You can open one to look at it, read only.',
+    short: 'Layouts deleted in the last 30 days, which you can open to look at, read only.',
     more: 'This helps when someone asks about a layout they deleted. You can’t change or restore it: only its owner (or a club admin, for a club’s layout) can restore it, from their own Recently deleted. Each time you open one, it is recorded in Admin › Audit, and the owner isn’t told.',
   },
   'admin.inviteEmails': {

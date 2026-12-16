@@ -193,6 +193,7 @@ export function concreteUrl(pattern: string, w: ProbeWorld, override?: string): 
       ['/api/admin/users/', w.olive.id],
       ['/api/admin/orgs/', i.club!],
       ['/api/admin/layouts/', i.layout!],
+      ['/api/admin/trashed-layouts/', 'no-such-trash'],
       ['/api/admin/global-parts/', i.part!],
       ['/api/admin/part-libraries/', 'no-such-library'],
       ['/api/admin/privacy/requests/', i.request!],

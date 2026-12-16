@@ -46,7 +46,10 @@ describe('keysFor', () => {
       'notification-types', 'unsubscribe',
       'public-layout', 'public-layout-snapshot',
       // A kept version never changes (its id is new for every one).
-      'layout-version-snapshot', 'reset-link', 'pending-link', 'invite-preview', 'module-invite-preview', 'part-invite-preview', 'org-invite-preview',
+      'layout-version-snapshot',
+      // A layout in Recently deleted never changes while it waits (restored or erased, its details answer 404).
+      'admin-trashed-layout-snapshot',
+      'reset-link', 'pending-link', 'invite-preview', 'module-invite-preview', 'part-invite-preview', 'org-invite-preview',
       'admin-series', 'admin-people', 'admin-health', 'admin-content', 'admin-usage',
     ]);
     const reachable = new Set(HINT_KINDS.flatMap((k) => prefixes(k)));
