@@ -102,5 +102,8 @@ describe('Admin › Audit log: a site admin looked at a layout', () => {
     const base = { id: 10, layoutId: null, resourceKind: 'layout', resourceId: 'l1', userId: 'a1', userName: 'Admin', eventType: 'admin_layout_view', createdAt: 1 };
     expect(auditSentence({ ...base, payload: { title: 'Town', ownerUserId: 'u1', ownerOrgId: null } } as never)).toBe('A site admin opened the layout “Town”, read only. The owner wasn’t told.');
     expect(auditSentence({ ...base, payload: { title: 'Town', ownerOrgId: 'o1', clubName: 'Brick Club' } } as never)).toContain('(the club Brick Club’s)');
+    expect(auditSentence({ ...base, payload: { title: 'Town', ownerOrgId: null, trashed: true } } as never)).toBe(
+      'A site admin looked at the deleted layout “Town” in Recently deleted, read only. The owner wasn’t told.',
+    );
   });
 });

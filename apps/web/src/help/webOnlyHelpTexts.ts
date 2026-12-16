@@ -140,6 +140,11 @@ export const WEB_ONLY_HELP_TEXTS = {
     short: 'You can look at this layout, but not change it, and nobody here sees you.',
     more: 'As a site admin you can open any layout to look into a problem. It is read only, you don’t show up in the list of people here, and the owner isn’t told. Each time you open one, it is recorded in Admin › Audit with who, which layout and when.',
   },
+  'admin.trashedLayouts': {
+    title: 'Deleted layouts',
+    short: 'Layouts their owners deleted wait 30 days in Recently deleted. You can open one to look at it, read only.',
+    more: 'This helps when someone asks about a layout they deleted. You can’t change or restore it: only its owner (or a club admin, for a club’s layout) can restore it, from their own Recently deleted. Each time you open one, it is recorded in Admin › Audit, and the owner isn’t told.',
+  },
   'admin.inviteEmails': {
     title: 'Invite emails a day',
     short: 'How many invite and hand-over emails one person may send from this site in a day.',

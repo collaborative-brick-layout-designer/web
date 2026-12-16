@@ -53,6 +53,7 @@ const EditorPage = lazy(() => import('./editor/EditorPage').then((m) => ({ defau
 const LayoutHistoryPage = lazy(() => import('./editor/LayoutHistoryPage').then((m) => ({ default: m.LayoutHistoryPage })));
 const ModuleEditorPage = lazy(() => import('./editor/EditorPage').then((m) => ({ default: m.ModuleEditorPage })));
 const AdminPage = lazy(() => import('./admin/AdminPage').then((m) => ({ default: m.AdminPage })));
+const AdminTrashedLayoutPage = lazy(() => import('./admin/AdminTrashedLayoutPage').then((m) => ({ default: m.AdminTrashedLayoutPage })));
 const OrgAdminPage = lazy(() => import('./orgs/OrgAdminPage').then((m) => ({ default: m.OrgAdminPage })));
 const NewVenuePage = lazy(() => import('./venues/designer/VenueDesignerPage').then((m) => ({ default: m.NewVenuePage })));
 const VenueDesignPage = lazy(() => import('./venues/designer/VenueDesignerPage').then((m) => ({ default: m.VenueDesignPage })));
@@ -131,6 +132,7 @@ createRoot(root).render(
           <Route path="/venues/new" element={<NewVenuePage />} />
           <Route path="/venues/:id/design" element={<VenueDesignPage />} />
           <Route path="/admin" element={<AdminPage />} />
+          <Route path="/admin/deleted-layouts/:id" element={<AdminTrashedLayoutPage />} />
           <Route path="/about" element={<AboutPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/notifications" element={<NotificationsPage />} />

@@ -15,6 +15,8 @@ import { join, resolve, extname } from 'node:path';
 import { db, schema } from '../db/index.js';
 import { requireGlobalAdmin } from '../auth/cookie.js';
 import { writeAuditEvent } from '../audit/writeAuditEvent.js';
+import { noteAdminTrashView } from '../audit/adminView.js';
+import { trashContent } from '../trash/trash.js';
 import { invalidateAllSessions } from '../auth/session.js';
 import { revokeAllApiTokens } from '../auth/apiTokens.js';
 import { DESKTOP_MINIMUM, compareVersions, resetDesktopPolicy, resolvePolicy } from '../compat.js';
@@ -695,6 +697,92 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       limit,
       offset,
     };
+  });
+
+  // Admin › Layouts › Recently deleted: every layout waiting in Recently
+  // deleted (trash/trash.ts), across people and clubs, newest first. A site
+  // admin can look at one, read only (Aaron, 2026-12-15): no restore here,
+  // that stays with the owner. Each look is an `admin_layout_view` audit
+  // event (audit/adminView.ts noteAdminTrashView), as for a live layout.
+  app.get<{ Querystring: { q?: string; limit?: string; offset?: string } }>('/api/admin/trashed-layouts', async (req) => {
+    requireGlobalAdmin(req);
+    const limit = clampLimit(req.query.limit);
+    const offset = clampOffset(req.query.offset);
+    const needle = (req.query.q ?? '').trim();
+    const filters = [eq(schema.trashItems.kind, 'layout')];
+    if (needle) filters.push(sql`${schema.trashItems.title} LIKE ${`%${escapeLike(needle)}%`} ESCAPE '\\'`);
+    const where = and(...filters);
+    const rows = await db
+      .select({
+        id: schema.trashItems.id,
+        layoutId: schema.trashItems.itemId,
+        title: schema.trashItems.title,
+        ownerUserId: schema.trashItems.ownerUserId,
+        ownerOrgId: schema.trashItems.ownerOrgId,
+        ownerUserEmail: schema.users.email,
+        ownerOrgName: schema.orgs.name,
+        deletedBy: schema.trashItems.deletedBy,
+        deletedAt: schema.trashItems.deletedAt,
+        purgeAt: schema.trashItems.purgeAt,
+        sizeBytes: schema.trashItems.bytes,
+      })
+      .from(schema.trashItems)
+      .leftJoin(schema.users, eq(schema.users.id, schema.trashItems.ownerUserId))
+      .leftJoin(schema.orgs, eq(schema.orgs.id, schema.trashItems.ownerOrgId))
+      .where(where)
+      .orderBy(desc(schema.trashItems.deletedAt))
+      .limit(limit)
+      .offset(offset);
+    const totalRow = await db.select({ n: count() }).from(schema.trashItems).where(where).get();
+    const byIds = [...new Set(rows.map((r) => r.deletedBy).filter((id): id is string => id !== null))];
+    const users = byIds.length > 0 ? await db.select({ id: schema.users.id, displayName: schema.users.displayName, email: schema.users.email }).from(schema.users).where(inArray(schema.users.id, byIds)) : [];
+    const names = new Map(users.map((u) => [u.id, u.displayName || u.email]));
+    return {
+      layouts: rows.map((r) => ({
+        ...r,
+        deletedBy: r.deletedBy ? (names.get(r.deletedBy) ?? null) : null,
+        deletedAt: r.deletedAt.getTime(),
+        purgeAt: r.purgeAt.getTime(),
+      })),
+      total: totalRow?.n ?? 0,
+      limit,
+      offset,
+    };
+  });
+
+  // One of them: its title and owner (the viewer page's heading)...
+  app.get<{ Params: { id: string } }>('/api/admin/trashed-layouts/:id', async (req, reply) => {
+    requireGlobalAdmin(req);
+    const row = await db
+      .select({
+        id: schema.trashItems.id,
+        kind: schema.trashItems.kind,
+        layoutId: schema.trashItems.itemId,
+        title: schema.trashItems.title,
+        ownerUserEmail: schema.users.email,
+        ownerOrgName: schema.orgs.name,
+        deletedAt: schema.trashItems.deletedAt,
+        purgeAt: schema.trashItems.purgeAt,
+      })
+      .from(schema.trashItems)
+      .leftJoin(schema.users, eq(schema.users.id, schema.trashItems.ownerUserId))
+      .leftJoin(schema.orgs, eq(schema.orgs.id, schema.trashItems.ownerOrgId))
+      .where(eq(schema.trashItems.id, req.params.id))
+      .get();
+    if (!row || row.kind !== 'layout') return reply.code(404).send({ error: 'not_found' });
+    const { kind: _kind, ...rest } = row;
+    return { layout: { ...rest, deletedAt: row.deletedAt.getTime(), purgeAt: row.purgeAt.getTime() } };
+  });
+
+  // ...and its document (y-update bytes, as /api/layouts/:id/snapshot), the look the audit log records.
+  app.get<{ Params: { id: string } }>('/api/admin/trashed-layouts/:id/snapshot', async (req, reply) => {
+    const me = requireGlobalAdmin(req);
+    const content = await trashContent(req.params.id);
+    if (!content || content.kind !== 'layout' || !content.doc) return reply.code(404).send({ error: 'not_found' });
+    await noteAdminTrashView(me.id, content.id);
+    reply.header('Content-Type', 'application/octet-stream');
+    reply.header('Cache-Control', 'no-store');
+    return reply.send(Buffer.from(content.doc));
   });
 
   // -----------------------------------------------------------------
