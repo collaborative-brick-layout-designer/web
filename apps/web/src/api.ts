@@ -1382,6 +1382,12 @@ export const api = {
         `/api/admin/layouts?${listParams(q)}`,
       ),
     deleteLayout: (id: string) => del(`/api/admin/layouts/${id}`),
+    /** Layouts in Recently deleted, across people and clubs (a site admin can look, read only). */
+    trashedLayouts: (q: AdminListParams) =>
+      get<{ layouts: AdminTrashedLayout[]; total: number; limit: number; offset: number }>(`/api/admin/trashed-layouts?${listParams(q)}`),
+    trashedLayout: (id: string) => get<{ layout: AdminTrashedLayoutDetail }>(`/api/admin/trashed-layouts/${encodeURIComponent(id)}`),
+    /** Its document; each look is recorded in Admin › Audit. */
+    trashedLayoutSnapshot: (id: string) => getBytes(`/api/admin/trashed-layouts/${encodeURIComponent(id)}/snapshot`),
     globalParts: (q: AdminListParams = {}) =>
       get<{ parts: AdminGlobalPart[]; total: number; limit: number; offset: number }>(`/api/admin/global-parts?${listParams(q)}`),
     createGlobalPart: (body: {
@@ -2745,6 +2751,33 @@ export interface ModerationCounts {
 }
 
 /** Admin › Audit log › Deleted layouts: one deleted layout. */
+/** A layout in Recently deleted (Admin › Layouts › Recently deleted). `id` is its trash entry. */
+export interface AdminTrashedLayout {
+  id: string;
+  layoutId: string;
+  title: string;
+  ownerUserId: string | null;
+  ownerOrgId: string | null;
+  ownerUserEmail: string | null;
+  ownerOrgName: string | null;
+  /** Who deleted it (name or email). */
+  deletedBy: string | null;
+  deletedAt: number;
+  /** When it is erased for good. */
+  purgeAt: number;
+  sizeBytes: number;
+}
+
+export interface AdminTrashedLayoutDetail {
+  id: string;
+  layoutId: string;
+  title: string;
+  ownerUserEmail: string | null;
+  ownerOrgName: string | null;
+  deletedAt: number;
+  purgeAt: number;
+}
+
 export interface DeletedLayout {
   layoutId: string;
   /** As its delete event recorded it. */
