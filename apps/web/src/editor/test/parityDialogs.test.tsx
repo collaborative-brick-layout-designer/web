@@ -480,6 +480,10 @@ describe('ExportImageDialog', () => {
       print,
       addEventListener: vi.fn(),
     };
+    // Stubbed: vitest's own createObjectURL can't read jsdom 31.3's Blobs.
+    let n = 0;
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:print/${++n}`);
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
     return { win, print, html: () => html };
   }
 
@@ -488,7 +492,7 @@ describe('ExportImageDialog', () => {
     // 60 × 40 studs = 480 × 320 mm: 3 × 2 A4-portrait tiles of 190 × 277 mm.
     ref.current.region = () => ({ x: -10, y: -5, width: 60, height: 40 });
     const { win, print } = printWindow();
-    const open = vi.spyOn(window, 'open').mockReturnValue(win as unknown as Window);
+    vi.spyOn(window, 'open').mockReturnValue(win as unknown as Window);
     render(<ExportImageDialog layoutTitle="t" exportImageRef={ref} onClose={() => {}} />);
     fireEvent.click(screen.getByRole('button', { name: 'Print (1:1)' }));
     fireEvent.change(screen.getByDisplayValue('A3 (297 × 420 mm)'), { target: { value: 'a4' } });
@@ -509,14 +513,15 @@ describe('ExportImageDialog', () => {
     const imgs = [...win.document.querySelectorAll('img')];
     expect(imgs).toHaveLength(6);
     expect(imgs.every((i) => i.getAttribute('src')!.startsWith('blob:'))).toBe(true);
-    open.mockRestore();
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(6);
+    vi.restoreAllMocks();
   });
 
   it('prints from the opener, with no inline script the CSP would block', async () => {
     const { ref } = handle();
     ref.current.region = () => ({ x: 0, y: 0, width: 10, height: 10 });
     const { win, print, html } = printWindow();
-    const open = vi.spyOn(window, 'open').mockReturnValue(win as unknown as Window);
+    vi.spyOn(window, 'open').mockReturnValue(win as unknown as Window);
     render(<ExportImageDialog layoutTitle="t" exportImageRef={ref} onClose={() => {}} />);
     fireEvent.click(screen.getByRole('button', { name: 'Print (1:1)' }));
     await act(async () => {
@@ -525,7 +530,7 @@ describe('ExportImageDialog', () => {
     await vi.waitFor(() => expect(print).toHaveBeenCalledTimes(1));
     expect(html()).toContain('Making the pages');
     expect(html()).not.toMatch(/<script/i);
-    open.mockRestore();
+    vi.restoreAllMocks();
   });
 
   it('a print of many pages says so, offers a PDF, and asks first', async () => {

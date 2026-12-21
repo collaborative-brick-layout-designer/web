@@ -18,8 +18,8 @@
     "lint": "eslint src"
   },
   "devDependencies": {
-    "typescript": "7.0.2",
-    "vite": "^8.4.2",
+    "typescript": "7.1.2",
+    "vite": "^8.4.4",
     "vitest": "5.1.2"
   }
 }
