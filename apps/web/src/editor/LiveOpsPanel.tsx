@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type * as Y from 'yjs';
 import {
-  brokenStops, currentLeg, currentSlot, isEngine, JOB_KINDS, OPS_LIMITS, WAYBILL_SLOTS,
+  brokenStops, currentLeg, currentSlot, isEngine, JOB_KINDS, OPS_LIMITS, shortIds, WAYBILL_SLOTS,
   type Job, type RollingStock, type TrackNetwork, type Waybill,
 } from '@cld/parts-catalog/browser';
 import { HelpButton } from '../help/HelpButton';
@@ -40,6 +40,8 @@ interface Props {
   onShown?: () => void;
   /** Operating sessions (OpsSessionTab): their state, and whether you may set them up (an owner or editor), and who and where you are. */
   sessions?: { state: SessionState; canEdit: boolean; userId: string; layoutId: string } | null;
+  /** Live Ops › Print…: car cards, waybills and switch lists. */
+  onPrint?: (() => void) | undefined;
 }
 
 const btn = 'rounded border border-border px-2 py-1 text-xs hover:bg-soft disabled:opacity-50';
@@ -78,6 +80,8 @@ export function LiveOpsPanel(props: Props) {
     setTab('waybills');
     setWaybill(id);
   };
+  // The short ids the printed cards carry ("C-3", "W-2"), so people find them here.
+  const ids = useMemo(() => shortIds([...view.stock.values()].map((s) => ({ id: s.id, engine: isEngine(s) })), [...view.waybills.values()]), [view.stock, view.waybills]);
   const tabs: [OpsTab, string][] = [...(props.sessions ? [['session', 'Session'] as [OpsTab, string]] : []), ['cars', 'Cars'], ['waybills', 'Waybills'], ['jobs', 'Jobs']];
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2 text-sm" data-testid="ops-panel">
@@ -93,6 +97,14 @@ export function LiveOpsPanel(props: Props) {
           </button>
         ))}
       </div>
+      {props.onPrint && (
+        <div className="flex items-center gap-1">
+          <button type="button" className={btn + (touch ? ' min-h-11' : '')} data-testid="ops-print" onClick={props.onPrint}>
+            Print…
+          </button>
+          <HelpButton helpKey="ops.print" />
+        </div>
+      )}
       {tab === 'session' && props.sessions ? (
         <OpsSessionTab doc={doc} view={view} state={props.sessions.state} canEdit={props.sessions.canEdit} userId={props.sessions.userId} layoutId={props.sessions.layoutId} touch={touch} />
       ) : view.places.length === 0 ? (
@@ -102,8 +114,8 @@ export function LiveOpsPanel(props: Props) {
       ) : (
         <>
           <CantRoute view={view} show={show} openWaybill={openWaybill} />
-          {tab === 'cars' && <Cars {...props} cars={cars} show={show} openWaybill={openWaybill} />}
-          {tab === 'waybills' && (w ? <WaybillEditor key={w.id} {...props} w={w} cars={cars} onBack={() => setWaybill(null)} /> : <Waybills {...props} cars={cars} onOpen={setWaybill} />)}
+          {tab === 'cars' && <Cars {...props} cars={cars} ids={ids.cars} show={show} openWaybill={openWaybill} />}
+          {tab === 'waybills' && (w ? <WaybillEditor key={w.id} {...props} w={w} cars={cars} onBack={() => setWaybill(null)} /> : <Waybills {...props} cars={cars} ids={ids.waybills} onOpen={setWaybill} />)}
           {tab === 'jobs' && (j ? <JobEditor key={j.id} {...props} job={j} show={show} onBack={() => setJob(null)} /> : <Jobs view={view} isViewer={isViewer} doc={doc} touch={touch} onOpen={setJob} />)}
         </>
       )}
@@ -195,7 +207,7 @@ function Delivered({ doc, net, states, view, car, touch }: Pick<Props, 'doc' | '
   );
 }
 
-function Cars({ doc, net, states, view, isViewer, cars, show, openWaybill, touch = false }: Props & { cars: readonly RollingStock[]; show: (car: string) => void; openWaybill: (id: string) => void }) {
+function Cars({ doc, net, states, view, isViewer, cars, ids, show, openWaybill, touch = false }: Props & { cars: readonly RollingStock[]; ids: ReadonlyMap<string, string>; show: (car: string) => void; openWaybill: (id: string) => void }) {
   const arrived = new Set(view.routing.arrived);
   const off = view.places.filter((p) => p.place.spots.length === 0);
   return (
@@ -208,6 +220,7 @@ function Cars({ doc, net, states, view, isViewer, cars, show, openWaybill, touch
           <li key={s.id} data-car={s.id} className={card}>
             <div className="flex items-center gap-2">
               <span className="min-w-0 flex-1 truncate font-semibold">{stockLabel(s)}</span>
+              <span className="text-xs text-muted" data-testid="ops-car-short" title="The id on its printed car card">{ids.get(s.id)}</span>
               {s.type && <span className="text-xs text-muted">{s.type}</span>}
               {view.points.has(s.id) && (
                 <button type="button" className={btn} onClick={() => show(s.id)}>
@@ -267,7 +280,7 @@ function Cars({ doc, net, states, view, isViewer, cars, show, openWaybill, touch
   );
 }
 
-function Waybills({ doc, view, isViewer, cars, onOpen, touch = false }: Props & { cars: readonly RollingStock[]; onOpen: (id: string) => void }) {
+function Waybills({ doc, view, isViewer, cars, ids, onOpen, touch = false }: Props & { cars: readonly RollingStock[]; ids: ReadonlyMap<string, string>; onOpen: (id: string) => void }) {
   const [making, setMaking] = useState(false);
   const holder = new Map([...view.pockets].map(([car, w]) => [w.id, car]));
   const list = [...view.waybills.values()].sort((a, b) => Number(holder.has(b.id)) - Number(holder.has(a.id)) || carName(view, holder.get(a.id) ?? '').localeCompare(carName(view, holder.get(b.id) ?? ''), undefined, { numeric: true }) || (a.id < b.id ? -1 : 1));
@@ -303,6 +316,7 @@ function Waybills({ doc, view, isViewer, cars, onOpen, touch = false }: Props & 
           return (
             <li key={w.id} data-waybill={w.id} className={card}>
               <button type="button" className={'block w-full truncate text-left font-semibold hover:underline' + (touch ? ' min-h-11' : '')} onClick={() => onOpen(w.id)}>
+                <span className="mr-1 text-xs font-normal text-muted" data-testid="ops-waybill-short" title="The id on the printed waybill">{ids.get(w.id)}</span>
                 {car ? carName(view, car) : 'Waiting for a car'}
               </button>
               <p className="text-xs text-muted">{leg ? (car ? nextText(view, car) : legText(view, leg)) : w.legs.some(Boolean) ? 'Finished' : 'No legs yet'}</p>

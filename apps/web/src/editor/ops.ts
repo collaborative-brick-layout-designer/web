@@ -65,6 +65,8 @@ export interface OpsView extends OpsRecords {
   opsPlaces: readonly OpsPlace[];
   /** Where each car on the track is on the map (studs), for Show me. */
   points: ReadonlyMap<string, { x: number; y: number }>;
+  /** Each spot's track on the map (studs), for the switch lists' maps. */
+  spotLines: readonly SpotLine[];
 }
 
 export interface OpsInput {
@@ -148,7 +150,7 @@ export function opsView({ records, groups, spots, net, stock, trains, placed }: 
     });
   }
   const routing = routeCars({ places: opsPlaces, cars, jobs: records.jobs.map((j) => ({ id: j.id, train: j.train, stops: j.stops.map((s) => s.place) })) });
-  return { ...records, places: [...named.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }) || cmp(a.id, b.id)), placeById: named, stock, trains, pockets, at, to, routing, opsPlaces, points };
+  return { ...records, places: [...named.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }) || cmp(a.id, b.id)), placeById: named, stock, trains, pockets, at, to, routing, opsPlaces, points, spotLines: lines };
 }
 
 // ---- edits -------------------------------------------------------------------
