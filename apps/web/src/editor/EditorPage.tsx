@@ -13,6 +13,9 @@ import type { KonvaEventObject } from 'konva/lib/Node';
 import { api, spriteUrlFor, type LayoutSummary, type PartWire } from '../api';
 import { DEMO_WAS_RESET, MERGE_REFUSED, OPS_REFUSED_NOTE, OPS_REFUSED_TEXT, SIGN_IN_TO_OPEN, useLayoutDoc, type LayoutDocState } from './useLayoutDoc';
 import { roleName, useLiveSessionState } from './sessions';
+import { CrewView, inCrew } from './CrewView';
+import { FastClock } from './FastClock';
+import { clockLog } from './paperwork';
 import { useModuleDoc } from './useModuleDoc';
 import { ModuleChangedCard } from './ModuleChangedCard';
 import { ShareToCatalogDialog, useCatalogStatus } from '../catalog/ShareToCatalog';
@@ -77,7 +80,7 @@ import { formatLength } from '../venues/designer/units';
 import { useLengthUnit } from '../theme/PrefsProvider';
 import { newRoute, problemText, saveRoute, useHiddenRoutes, useRouteStatuses, useRoutes } from './routes';
 import type { RouteDraft } from './editorStore';
-import type { Route, RouteFound, RouteProblem, TrackPosition } from '@cld/parts-catalog/browser';
+import type { LogEntry, OpsSession, Route, RouteFound, RouteProblem, TrackPosition } from '@cld/parts-catalog/browser';
 import { legLabel, switchAt, switchMenuItems, useSwitchStates, useTrackNetwork, type SwitchMenuItem } from './trackSwitches';
 import { useRunStore, useTrainRunner, useTrainScale } from './trainRun';
 import { RunPanel } from './RunPanel';
@@ -260,6 +263,7 @@ const PreferencesDialog = lazyRetry(() => import('./PreferencesDialog').then((m)
 const ImportModelDialog = lazyRetry(() => import('../import/ImportDialog').then((m) => ({ default: m.ImportDialog })));
 const ImportBbmDialog = lazyRetry(() => import('./ImportBbmDialog').then((m) => ({ default: m.ImportBbmDialog })));
 const ExportImageDialog = lazyRetry(() => import('./ExportImageDialog').then((m) => ({ default: m.ExportImageDialog })));
+const PrintPaperworkDialog = lazyRetry(() => import('./PrintPaperworkDialog').then((m) => ({ default: m.PrintPaperworkDialog })));
 const AddAnchoredLabelDialog = lazyRetry(() => import('./AddAnchoredLabelDialog').then((m) => ({ default: m.AddAnchoredLabelDialog })));
 const SaveAsSetDialog = lazyRetry(() => import('./SaveAsSetDialog').then((m) => ({ default: m.SaveAsSetDialog })));
 const ModulesPanel = lazyRetry(() => import('./ModulesPanel').then((m) => ({ default: m.ModulesPanel })));
@@ -514,7 +518,10 @@ function Editor({ layoutId, docState, moduleMode }: { layoutId: string; docState
   const isViewer = viewOnly || opsMode;
   useEffect(() => {
     const st = useEditorStore.getState();
-    const now = sessionState?.running ? { reach: sessionState.reach, id: sessionState.running.id, userId: me.data?.user?.id ?? '', name: sessionState.running.name } : null;
+    const run = sessionState?.running;
+    const now = run
+      ? { reach: sessionState.reach, id: run.id, userId: me.data?.user?.id ?? '', name: run.name, clock: run.clockFast > 0 ? { session: { ...run, start: null }, log: clockLog(sessionState.log, run.id) } : null }
+      : null;
     if (JSON.stringify(now && { ...now, reach: { ...now.reach, bricks: [...now.reach.bricks], trains: [...now.reach.trains] } }) !== JSON.stringify(st.opsSession && { ...st.opsSession, reach: { ...st.opsSession.reach, bricks: [...st.opsSession.reach.bricks], trains: [...st.opsSession.reach.trains] } })) st.setOpsSession(now);
     if (now && st.tool !== 'select') st.setTool('select');
   }, [sessionState, me.data?.user?.id]);
@@ -577,6 +584,7 @@ function Editor({ layoutId, docState, moduleMode }: { layoutId: string; docState
   const [showBackgroundImage, setShowBackgroundImage] = useState(false);
   const [showFind, setShowFind] = useState(false);
   const [showExportImage, setShowExportImage] = useState(false);
+  const [showPrintPaperwork, setShowPrintPaperwork] = useState(false);
   const [showPreferences, setShowPreferences] = useState(false);
   const [showImportBbm, setShowImportBbm] = useState(false);
   // Import an LDraw, Studio or LDD model into this layout (import/ImportDialog.tsx).
@@ -920,7 +928,10 @@ function Editor({ layoutId, docState, moduleMode }: { layoutId: string; docState
     window.addEventListener('cld:open-live-ops', onOpen);
     return () => window.removeEventListener('cld:open-live-ops', onOpen);
   }, [dock, viewport.isMobile, isViewer]);
-  const opsShown = showOpsSheet || (!viewport.isMobile && dock.zoneOf('liveops') !== 'hidden');
+  // The crew view (CrewView): on a phone, or with ?crew=1, for the running session's crew.
+  const [crewParam] = useState(() => new URLSearchParams(window.location.search).get('crew') === '1');
+  const crewShown = !moduleMode && inCrew(sessionState, me.data?.user?.id ?? '') && (viewport.isMobile || crewParam);
+  const opsShown = showOpsSheet || showPrintPaperwork || crewShown || (!viewport.isMobile && dock.zoneOf('liveops') !== 'hidden');
   const opsNow = useMemo(
     () => (opsShown ? opsView({ records: opsRecords, groups: placeGroupsNow, spots: placeSpots, net: editorTrackNet, stock: editorStockById, trains: editorTrains, placed: editorPlaced }) : null),
     [opsShown, opsRecords, placeGroupsNow, placeSpots, editorTrackNet, editorStockById, editorTrains, editorPlaced],
@@ -1004,6 +1015,7 @@ function Editor({ layoutId, docState, moduleMode }: { layoutId: string; docState
         sessions={moduleMode || !sessionState ? null : { state: sessionState, canEdit: role === 'owner' || role === 'editor', userId: me.data?.user?.id ?? '', layoutId }}
         open={opsOpen}
         touch={touch}
+        onPrint={moduleMode ? undefined : () => setShowPrintPaperwork(true)}
         onTrains={() => {
           if (viewport.isMobile) {
             setShowOpsSheet(false);
@@ -1701,6 +1713,7 @@ function Editor({ layoutId, docState, moduleMode }: { layoutId: string; docState
         {touchModuleId && doc && <TouchModuleSheet doc={doc} moduleId={touchModuleId} onClose={() => setTouchModuleId(null)} />}
 
         <Canvas doc={doc} awareness={awareness} isViewer={isViewer} size={canvasSize} touchEl={canvasBox} phone={viewport.isMobile} saveNow={saveNow} placeAtCenterRef={placeAtCenterRef} exportImageRef={exportImageRef} canvasActionsRef={canvasActionsRef} undo={undo} onOpenVenueProps={() => setShowVenueProps(true)} onMakeModule={() => openMakeModule(doc)} sharedLayoutId={moduleMode ? null : layoutId} layoutKey={layoutId} />
+        {crewShown && opsNow && sessionState && <CrewView view={opsNow} state={sessionState} userId={me.data?.user?.id ?? ''} open={crewParam} />}
       </main>
       {showRight && (
         <DockColumn
@@ -1901,6 +1914,20 @@ function Editor({ layoutId, docState, moduleMode }: { layoutId: string; docState
       )}
       {showFind && docMap && (
         <FindDialog map={docMap} doc={doc} onClose={() => setShowFind(false)} />
+      )}
+      {showPrintPaperwork && opsNow && (
+        <PrintPaperworkDialog
+          view={opsNow}
+          session={sessionState?.running ?? sessionState?.current ?? null}
+          layoutTitle={meta.data?.layout.title ?? 'Layout'}
+          exportImageRef={exportImageRef}
+          onClose={() => setShowPrintPaperwork(false)}
+          onTrains={() => {
+            setShowOpsSheet(false);
+            if (viewport.isMobile) setShowTrainsSheet(true);
+            else window.dispatchEvent(new CustomEvent('cld:show-panel', { detail: 'trains' }));
+          }}
+        />
       )}
       {showExportImage && (
         <ExportImageDialog
@@ -5651,7 +5678,7 @@ function Canvas({
       )}
       </Suspense>
       {runMode && !opsBanner && <RunModeBanner />}
-      {opsBanner && <OpsSessionBanner text={opsBanner} />}
+      {opsBanner && <OpsSessionBanner text={opsBanner} clock={opsSession?.clock ?? null} />}
       {runMode && <RunPanel doc={doc} trains={runnable} routes={routes} statuses={routeStatuses} placed={placedTrains} scale={trainScale} isViewer={isViewer} top={phone} />}
       {placingTrain && <TrainPlaceBanner name={placingName} />}
       {carsMove && trackNet && <CarBar doc={doc} net={trackNet} trains={trains} stock={stockById} states={switchStates} groups={placeGroups} />}
@@ -7478,12 +7505,13 @@ function TrainPlaceBanner({ name }: { name: string }) {
 }
 
 /** A session runs (Live Ops design 4.4): who you are in it; the sheets are locked. */
-function OpsSessionBanner({ text }: { text: string }) {
+function OpsSessionBanner({ text, clock }: { text: string; clock: { session: OpsSession; log: LogEntry[] } | null }) {
   return (
     <div role="status" data-testid="ops-session-banner" className="pointer-events-auto absolute left-1/2 top-3 z-20 flex max-w-[95%] -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl border border-line bg-panel px-4 py-2 text-sm shadow-pop">
       <span>
         <b>{text}.</b> The track is locked while it runs.
       </span>
+      {clock && <FastClock session={clock.session} log={clock.log} className="font-semibold tabular-nums" />}
       <HelpButton helpKey="ops.roles" />
       <button type="button" onClick={() => openLiveOps({ tab: 'session' })} className="h-8 rounded-control bg-accent px-3 text-xs font-bold text-accent-ink hover:bg-accent-hover">
         Session

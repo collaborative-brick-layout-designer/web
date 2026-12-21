@@ -14,3 +14,4 @@ export * from './stockGuess.js';
 export * from './cuts.js';
 export * from './ops.js';
 export * from './opsSession.js';
+export * from './paperwork.js';

@@ -9,13 +9,17 @@
 import { useState } from 'react';
 import type * as Y from 'yjs';
 import { useQuery } from '@tanstack/react-query';
-import { CREW_ROLES, sessionSummary, type CrewMember, type CrewRole, type OpsSession } from '@cld/parts-catalog/browser';
+import { CREW_ROLES, parseClock, SESSION_LIMITS, sessionSummary, type CrewMember, type CrewRole, type OpsSession } from '@cld/parts-catalog/browser';
 import { api } from '../api';
 import { HelpButton } from '../help/HelpButton';
 import { confirmDelete } from '../ui/ConfirmDialog';
 import { placeName, type OpsView } from './ops';
 import { bannerText, crewMember, endSession, newSession, nextSession, pauseSession, roleName, setJobStatus, setSession, startSession, type SessionState } from './sessions';
 import { useEditorStore } from './editorStore';
+import { FastClock } from './FastClock';
+
+/** The fast clock's speeds to pick from. */
+const CLOCK_SPEEDS = [2, 3, 4, 6, 8, 10, 12].filter((n) => n <= SESSION_LIMITS.clockFast);
 
 const btn = 'rounded border border-border px-2 py-1 text-xs hover:bg-soft disabled:opacity-50';
 const primary = 'h-9 rounded-control bg-accent px-3 text-xs font-bold text-accent-ink hover:bg-accent-hover disabled:opacity-50';
@@ -90,6 +94,8 @@ export function OpsSessionTab({ doc, view, state, canEdit, userId, layoutId, tou
         <p className="text-xs" data-testid="ops-session-status">
           {s.status === 'running' ? bannerText(state) : s.status === 'paused' ? 'Paused: the track can be changed. Carry on when you’re ready.' : 'Being set up: give people their roles, then start.'}
         </p>
+        <FastClock session={s} log={state.log} className="text-xs font-semibold tabular-nums" />
+        <Clock doc={doc} s={s} canEdit={canEdit} touch={touch} />
         {s.status === 'running' && state.reach.why && <p className="text-xs text-muted">{state.reach.why}</p>}
         {canEdit && (
           <div className="flex flex-wrap gap-2">
@@ -185,6 +191,9 @@ function Crew({ doc, view, s, canEdit, layoutId, touch }: { doc: Y.Doc; view: Op
         Crew <HelpButton helpKey="ops.crew" /> <HelpButton helpKey="ops.roles" />
       </h3>
       {s.crew.length === 0 && <p className="text-xs text-muted">Nobody has a role yet. People who only view the layout can still be crew: they move just what their role allows.</p>}
+      <p className="flex items-center gap-1 text-xs text-muted">
+        On a phone, each person in the crew gets their own switch list, kept up to date as cars move. <HelpButton helpKey="ops.phone" />
+      </p>
       <ul className="flex flex-col gap-1.5" aria-label="Crew">
         {s.crew.map((c, i) => (
           <li key={`${c.userId}-${i}`} className="flex flex-wrap items-center gap-1.5" data-crew={c.userId || c.name}>
@@ -244,6 +253,52 @@ function Crew({ doc, view, s, canEdit, layoutId, touch }: { doc: Y.Doc; view: Op
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+/** The fast clock: its speed and the time it starts at, set while the session is being set up. */
+function Clock({ doc, s, canEdit, touch }: { doc: Y.Doc; s: OpsSession; canEdit: boolean; touch: boolean }) {
+  const tall = touch ? ' min-h-11' : '';
+  // (While it runs or is paused, the clock's time shows instead.)
+  if (s.status !== 'setup' || (!canEdit && !(s.clockFast > 0))) return null;
+  const setUp = canEdit;
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="ops-clock">
+      <label className="flex items-center gap-1 font-semibold">
+        Fast clock
+        <select
+          aria-label="Fast clock"
+          className={field + ' w-auto' + tall}
+          value={s.clockFast}
+          disabled={!setUp}
+          onChange={(e) => {
+            const fast = Number(e.target.value);
+            setSession(doc, s.id, { clockFast: fast, ...(fast > 0 && parseClock(s.clockStart) === null ? { clockStart: '06:00' } : {}) });
+          }}
+        >
+          <option value={0}>Off</option>
+          {s.clockFast > 0 && !CLOCK_SPEEDS.includes(s.clockFast) && <option value={s.clockFast}>{`×${s.clockFast}`}</option>}
+          {CLOCK_SPEEDS.map((n) => (
+            <option key={n} value={n}>{`×${n} (${n} minutes a minute)`}</option>
+          ))}
+        </select>
+      </label>
+      {s.clockFast > 0 && (
+        <label className="flex items-center gap-1 font-semibold">
+          starts at
+          <input
+            type="time"
+            aria-label="Fast clock starts at"
+            className={field + ' w-auto' + tall}
+            value={parseClock(s.clockStart) === null ? '' : s.clockStart.padStart(5, '0')}
+            readOnly={!setUp}
+            onChange={(e) => e.target.value && setSession(doc, s.id, { clockStart: e.target.value })}
+          />
+        </label>
+      )}
+      <HelpButton helpKey="ops.clock" />
+      {!setUp && <span className="text-muted">The layout’s owner or an editor sets the clock.</span>}
     </div>
   );
 }

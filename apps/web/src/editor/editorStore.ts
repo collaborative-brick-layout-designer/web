@@ -1,4 +1,13 @@
-import type { OpsReach, TrackPosition } from '@cld/parts-catalog/browser';
+import type { LogEntry, OpsReach, OpsSession, TrackPosition } from '@cld/parts-catalog/browser';
+
+/** The running session as the map needs it: your reach, its id and you, and its fast clock (the session, without its start snapshot, and its status log). */
+export interface OpsSessionNow {
+  reach: OpsReach;
+  id: string;
+  userId: string;
+  name: string;
+  clock?: { session: OpsSession; log: LogEntry[] } | null;
+}
 // Local-only editor state. Selection, current tool, viewport pan/zoom.
 // Phase 4 will project a slim subset of this to Yjs awareness so other
 // users can see "alice is hovering on this brick"; in Phase 3 it stays
@@ -315,8 +324,8 @@ export interface EditorState {
    * and flip, its id and you (for its log). Null when none runs: then the
    * map is the editor's as always.
    */
-  opsSession: { reach: OpsReach; id: string; userId: string; name: string } | null;
-  setOpsSession: (s: { reach: OpsReach; id: string; userId: string; name: string } | null) => void;
+  opsSession: OpsSessionNow | null;
+  setOpsSession: (s: OpsSessionNow | null) => void;
   /** Stamp export watermark on canvas export (`export/watermark`). */
   showExportWatermark: boolean;
   /** Module label font size percent (`view/moduleLabelPercent`). */
