@@ -6,6 +6,7 @@
 // the fast clock runs, stops while paused, and is set up in the Session tab.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import * as Y from 'yjs';
 import networkFile from '../../../../../fixtures/contracts/route-search.json?raw';
@@ -43,7 +44,7 @@ function layout(): { doc: Y.Doc; job: string; wb: string } {
   const doc = new Y.Doc();
   doc.getMap('meta').set('version', 5);
   ensureRecordMaps(doc);
-  for (const id of ['a', 'b', 'c']) saveStock(doc, car(id));
+  for (const id of ['a', 'b', 'c']) saveStock(doc, car(id, id === 'a' ? { opsLoad: 'loaded' } : {}));
   savePlace(doc, null, place('cannery', 'M'));
   savePlace(doc, null, place('mill', MILL));
   putCarsOnTrack(doc, net, {}, ['a', 'b'], { brick: 'M', from: 0, to: 1, s: 30, facing: 'to' });
@@ -247,8 +248,8 @@ describe('the crew view', () => {
     fireEvent.click(screen.getByTestId('crew-toggle'));
     const list = screen.getByTestId('crew-list');
     expect([...list.querySelectorAll('[data-crew-row]')].map((r) => r.textContent!.replace(/\s+/g, ' ').trim())).toEqual([
-      'Pick up C-1 A · Boxcar · Loaded Dock → millShow me',
-      'Set out C-1 A · Boxcar · Loaded Train → DockShow me',
+      'Pick up C-1 A · Boxcar · LoadedDock → millShow me',
+      'Set out C-1 A · Boxcar · LoadedTrain → DockShow me',
     ]);
     fireEvent.click(within(list.querySelector('[data-crew-row]') as HTMLElement).getByRole('button', { name: 'Show me' }));
     expect(screen.queryByTestId('crew-list')).toBeNull();
@@ -297,9 +298,14 @@ describe('the fast clock', () => {
     vi.setSystemTime(t0);
     const { doc, job } = layout();
     const id = newSession(doc, null, t0);
+    const client = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
     const tab = () => {
       const st = readSessionState(doc, 'host', 'L1', true);
-      return <OpsSessionTab doc={doc} view={view(doc)} state={st} canEdit userId="host" layoutId="L1" touch={false} />;
+      return (
+        <QueryClientProvider client={client}>
+          <OpsSessionTab doc={doc} view={view(doc)} state={st} canEdit userId="host" layoutId="L1" touch={false} />
+        </QueryClientProvider>
+      );
     };
     const r = render(tab());
     // Set up: off, then ×4 from 06:00 when turned on.
