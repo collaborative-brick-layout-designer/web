@@ -183,7 +183,9 @@ export function ModuleLibraryPanel({ doc, isViewer, editingModuleId = null }: Pr
         />
         <IconSizeSlider value={iconSize} onChange={setIconSize} label="Module picture size" className="w-28 shrink-0" />
       </div>
-      <div role="tablist" aria-label="Whose modules" className="flex items-center gap-1 border-b border-line px-2 py-1.5 text-xs">
+      <div className="flex items-center gap-1 border-b border-line px-2 py-1.5 text-xs">
+        {/* (The ⓘ isn't a tab: it sits beside the list of them.) */}
+        <div role="tablist" aria-label="Whose modules" className="flex items-center gap-1">
         {LIBRARY_TABS.map((t) => (
           <button
             key={t.id}
@@ -199,6 +201,7 @@ export function ModuleLibraryPanel({ doc, isViewer, editingModuleId = null }: Pr
             {byTab[t.id].length > 0 ? ` (${byTab[t.id].length})` : ''}
           </button>
         ))}
+        </div>
         <HelpButton helpKey="module.shared" />
       </div>
       <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto touch-pan-y">

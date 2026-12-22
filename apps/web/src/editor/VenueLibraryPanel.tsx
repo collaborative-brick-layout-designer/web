@@ -22,6 +22,7 @@ import { RenameDialog } from '../ui/RenameDialog';
 import { useYjsSnapshot } from './useYjsSnapshot';
 import { restoreDeleted } from '../trash/RecentlyDeleted';
 import { failedToLoad, LoadFailed } from '../ui/LoadFailed';
+import { rowKeys } from '../ui/rowKeys';
 
 interface Props {
   doc: Y.Doc;
@@ -145,15 +146,20 @@ export function VenueLibraryPanel({ doc, isViewer, onDrawOutline, onDimensions, 
       {!isViewer && list.isLoading && <p className="p-2 text-muted">Loading…</p>}
       {!isViewer && failedToLoad(list) && <LoadFailed what="The venue library" query={list} className="m-2 text-xs" />}
 
-      <div className="min-h-[4.5rem] flex-1 overflow-y-auto" role="listbox" aria-label="Saved venues">
+      <div className="min-h-[4.5rem] flex-1 overflow-y-auto" {...(filtered.length > 0 ? { role: 'listbox', 'aria-label': 'Saved venues' } : {})}>
         {filtered.length === 0 && !list.isLoading && !failedToLoad(list) && (
           <p className="p-2 text-muted">{filter ? 'No matches.' : '(no saved venues)'}</p>
         )}
-        {filtered.map((v) => (
+        {filtered.map((v, i) => (
           <div
             key={v.id}
             role="option"
             aria-selected={v.id === selectedId}
+            data-row
+            tabIndex={v.id === selectedId || (i === 0 && !filtered.some((x) => x.id === selectedId)) ? 0 : -1}
+            // Moving to it picks it, as in any list; Enter uses it, as a double-click does.
+            onFocus={() => setSelectedId(v.id)}
+            onKeyDown={(e) => rowKeys(e, () => void load(v.id))}
             onClick={() => setSelectedId(v.id)}
             onDoubleClick={() => void load(v.id)}
             className={`cursor-pointer truncate border-b border-line px-2 py-1.5 ${v.id === selectedId ? 'bg-blue-900/40' : 'hover:bg-soft/40'}`}

@@ -89,8 +89,8 @@ export function AddAnchoredLabelDialog({ doc, defaultTargetId, initialLabel, vie
   }
 
   const rowCls = 'flex items-center justify-between gap-4 py-1';
-  const labelCls = 'text-xs text-muted w-36 shrink-0';
-  const inputCls = 'flex-1 rounded-lg border border-border bg-soft px-2 py-1 text-xs';
+  const labelCls = 'text-xs text-muted w-28 shrink-0 sm:w-36';
+  const inputCls = 'min-w-0 flex-1 rounded-lg border border-border bg-soft px-2 py-1 text-xs';
 
   return (
     <div
