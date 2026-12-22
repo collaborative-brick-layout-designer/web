@@ -30,6 +30,7 @@ import { requestSerializer } from './utils/logRedact.js';
 import { registerSecurityHeaders } from './utils/securityHeaders.js';
 import { registerCrossSiteGuard } from './utils/crossSite.js';
 import { registerApiRoutes } from './routes/all.js';
+import { finishOutgoingMail } from './routes/auth/password.js';
 import { registerSpa } from './routes/spa.js';
 import { registerPartFiles } from './routes/partsFiles.js';
 import { registerChangeHints } from './events/routeHints.js';
@@ -210,6 +211,13 @@ async function main() {
     stopRollup();
   });
 
+  // Close the hooks above and every connection, then store and send the links
+  // people asked for in their last requests (routes/auth/password.ts).
+  const closeAll = async () => {
+    await app.close();
+    if (!(await finishOutgoingMail())) app.log.warn('stopping with an email still on its way out');
+  };
+
   // After a restore (Admin › Backups): close cleanly, then exit so the
   // container's restart policy starts the server again, which puts the
   // restored database in place before opening it. Exit code 75 ("try
@@ -220,7 +228,7 @@ async function main() {
     app.log.warn('restarting to finish a database restore');
     const force = setTimeout(() => process.exit(75), 20_000);
     force.unref();
-    app.close().then(
+    closeAll().then(
       () => process.exit(75),
       () => process.exit(75),
     );
@@ -236,7 +244,7 @@ async function main() {
       app.log.info(`${signal}: stopping`);
       const force = setTimeout(() => process.exit(1), 20_000);
       force.unref();
-      app.close().then(
+      closeAll().then(
         () => process.exit(0),
         (err) => {
           app.log.error({ err }, 'stopping failed');
