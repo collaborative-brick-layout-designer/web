@@ -6,6 +6,7 @@
 // Everything here is named field by field. A field the page starts to draw
 // is added here too; one that isn't here isn't in the page's document.
 
+import { createHash } from 'node:crypto';
 import * as Y from 'yjs';
 import type { AnchoredLabel, SavedView, Sidecar, SidecarModule, Venue } from '@cld/bbm';
 import type { BbmMap, Brick, ColorSpec, FontSpec, Layer, RectangleF, RulerItem, TextCell } from '@cld/model';
@@ -225,4 +226,31 @@ export function publicPageDoc(docBytes: Uint8Array): Uint8Array | null {
     src?.destroy();
     out?.destroy();
   }
+}
+
+// ---- kept while the layout stays the same ------------------------------------
+// Making the page's document of a big layout takes a while (7,520 parts: about
+// 0.4 s on a slow machine), and a link shown at an event is opened by many at
+// once. The last ones made are kept, each for exactly the bytes it was made from.
+
+const KEPT_LAYOUTS = 16;
+const KEPT_BYTES = 32 * 1024 * 1024;
+const kept = new Map<string, { of: string; page: Uint8Array | null }>();
+
+/** publicPageDoc for a layout, made again only when its document has changed. */
+export function publicPageFor(layoutId: string, docBytes: Uint8Array): Uint8Array | null {
+  const of = createHash('sha256').update(docBytes).digest('hex');
+  const had = kept.get(layoutId);
+  kept.delete(layoutId);
+  const now = had?.of === of ? had : { of, page: publicPageDoc(docBytes) };
+  // (The most recently opened last: the first goes when there are too many.)
+  kept.set(layoutId, now);
+  let bytes = 0;
+  for (const k of kept.values()) bytes += k.page?.length ?? 0;
+  for (const [id, k] of kept) {
+    if (kept.size <= KEPT_LAYOUTS && bytes <= KEPT_BYTES) break;
+    kept.delete(id);
+    bytes -= k.page?.length ?? 0;
+  }
+  return now.page;
 }
