@@ -27,6 +27,7 @@ export function Toolbar({
         value={q}
         onChange={(e) => setQ(e.target.value)}
         placeholder={placeholder}
+        aria-label={placeholder}
         className="w-full rounded-lg border border-border bg-panel px-3 py-1.5 text-sm sm:w-72"
       />
       <span className="text-xs text-muted">

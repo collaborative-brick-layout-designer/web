@@ -60,6 +60,13 @@ interface Open {
 /** Starts looking after the app's dialogs. Returns a function that stops. */
 export function installModalFocus(doc: Document = document): () => void {
   const open: Open[] = [];
+  // What had the focus before the last time it moved: a dialog that puts it in its own
+  // field as it opens (autoFocus) has taken it by the time we see the dialog.
+  let from: HTMLElement | null = null;
+  const onFocusIn = (e: FocusEvent) => {
+    from = e.relatedTarget instanceof HTMLElement ? e.relatedTarget : null;
+  };
+  doc.addEventListener('focusin', onFocusIn);
   const top = (): HTMLElement | null => {
     for (let i = open.length - 1; i >= 0; i--) if (open[i]!.el.isConnected) return open[i]!.el;
     return null;
@@ -68,8 +75,10 @@ export function installModalFocus(doc: Document = document): () => void {
   const opened = (el: HTMLElement) => {
     if (open.some((o) => o.el === el)) return;
     const active = doc.activeElement as HTMLElement | null;
-    open.push({ el, before: active && active !== doc.body ? active : null });
-    if (el.contains(doc.activeElement)) return;
+    const inside = !!active && el.contains(active);
+    const before = inside ? (from && !el.contains(from) ? from : null) : active;
+    open.push({ el, before: before && before !== doc.body ? before : null });
+    if (inside) return;
     // After React has run the dialog's own effects (an autofocus field, its own first focus).
     queueMicrotask(() => {
       if (!el.isConnected || el.contains(doc.activeElement) || top() !== el) return;
@@ -148,5 +157,6 @@ export function installModalFocus(doc: Document = document): () => void {
   return () => {
     observer.disconnect();
     doc.removeEventListener('keydown', onKey);
+    doc.removeEventListener('focusin', onFocusIn);
   };
 }

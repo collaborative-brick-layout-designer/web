@@ -15,13 +15,13 @@ export function useMenuRoles(ref: RefObject<HTMLElement | null>, open: boolean, 
     const before = document.activeElement as HTMLElement | null;
     box.setAttribute('role', 'menu');
     box.setAttribute('aria-label', label);
-    const items = () => Array.from(box.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+    const items = () => Array.from(box.querySelectorAll<HTMLElement>('button:not(:disabled), a[href]'));
     for (const b of box.querySelectorAll('button')) if (!b.getAttribute('role')) b.setAttribute('role', 'menuitem');
     for (const hr of box.querySelectorAll('hr')) hr.setAttribute('role', 'separator');
     items()[0]?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {
       const list = items();
-      const at = list.indexOf(document.activeElement as HTMLButtonElement);
+      const at = list.indexOf(document.activeElement as HTMLElement);
       const go = (i: number) => {
         e.preventDefault();
         list[(i + list.length) % list.length]?.focus();

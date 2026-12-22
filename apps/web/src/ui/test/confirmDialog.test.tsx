@@ -118,6 +118,8 @@ describe('ToastHost', () => {
     vi.useFakeTimers();
     render(<ToastHost />);
     const undo = vi.fn();
+    // The live region is there before its words: one that arrives with them isn't read out.
+    expect(screen.getByRole('status').textContent).toBe('');
     act(() => toastDeleted('Bench', undo));
     expect(screen.getByTestId('toast').textContent).toContain('Deleted “Bench”');
     fireEvent.click(button('Undo'));

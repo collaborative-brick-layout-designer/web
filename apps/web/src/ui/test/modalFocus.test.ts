@@ -103,6 +103,17 @@ describe('installModalFocus', () => {
     expect(document.activeElement?.id).toBe('opener');
   });
 
+  it('gives it back too when the dialog took the focus itself as it opened (autoFocus)', async () => {
+    const wrap = document.createElement('div');
+    wrap.innerHTML = '<div role="dialog" aria-modal="true"><input id="name"></div>';
+    document.body.appendChild(wrap);
+    document.getElementById('name')!.focus();
+    await tick();
+    wrap.remove();
+    await tick();
+    expect(document.activeElement?.id).toBe('opener');
+  });
+
   it('a dialog over a dialog: Tab stays in the top one, and closing it goes back to the first', async () => {
     await openDialog();
     const inner = document.createElement('div');

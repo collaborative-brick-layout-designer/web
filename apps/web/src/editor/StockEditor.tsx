@@ -117,7 +117,7 @@ export function StockEditor({ initial, isNew, parts, onSave, onCancel }: Props) 
         </div>
         {unit !== 'studs' && <span className="pb-2 text-xs text-muted">{formatLength(s.length, unit)}</span>}
       </div>
-      <button type="button" className="self-start text-xs font-semibold text-accent hover:underline" aria-expanded={more} onClick={() => setMore(!more)} data-testid="stock-more">
+      <button type="button" className="self-start text-xs font-semibold text-accent-text hover:underline" aria-expanded={more} onClick={() => setMore(!more)} data-testid="stock-more">
         {more ? 'Fewer details' : 'More details'}
       </button>
       {more && (

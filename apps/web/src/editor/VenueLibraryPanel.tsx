@@ -132,6 +132,7 @@ export function VenueLibraryPanel({ doc, isViewer, onDrawOutline, onDimensions, 
       <div className="border-b border-line p-2">
         <input
           placeholder="Filter venues…"
+          aria-label="Filter venues"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           className="w-full rounded-lg border border-border bg-soft px-2 py-1 text-xs"

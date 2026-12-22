@@ -138,7 +138,7 @@ function OrgPartLibraries({ slug }: { slug: string }) {
               </td>
               <td className="px-3 py-2 text-muted">{lib.partCount.toLocaleString()}</td>
               <td className="px-3 py-2">
-                <span className={lib.enabled ? 'text-emerald-400' : 'text-neutral-600'}>
+                <span className={lib.enabled ? 'text-emerald-400' : 'text-muted'}>
                   {lib.enabled ? 'Yes' : 'No'}
                 </span>
               </td>

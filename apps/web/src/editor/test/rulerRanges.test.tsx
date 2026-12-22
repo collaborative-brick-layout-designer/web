@@ -84,3 +84,14 @@ describe('ruler settings stay in what the server takes', () => {
     expect(r.guidelineDashPattern).toEqual([4, 1000, 2]);
   });
 });
+
+describe('the fields have names', () => {
+  it('each one in the ruler dialog says what it is', () => {
+    const { doc, layerId, ruler } = setup('linear');
+    render(<EditRulerDialog item={ruler()} layerId={layerId} doc={doc} onClose={() => {}} />);
+    for (const name of ['Line thickness', 'Label size', 'Guidelines thickness', 'Offset (studs)']) expect(screen.getByRole('spinbutton', { name })).toBeTruthy();
+    for (const name of ['Show distance', 'Show unit', 'Allow offset']) expect(screen.getByRole('checkbox', { name })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Unit' })).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Font' })).toBeTruthy();
+  });
+});

@@ -469,7 +469,7 @@ function WaybillEditor({ doc, net, states, view, isViewer, w, cars, onBack, touc
                   <input type="radio" name={`leg-${w.id}`} checked={slot === k} disabled={isViewer || !l} data-testid="ops-leg-now" onChange={() => save({ leg: k })} />
                   {`Leg ${k}`}
                 </label>
-                {slot === k && <span className="text-accent">Now</span>}
+                {slot === k && <span className="text-accent-text">Now</span>}
               </div>
               <PlaceSelect view={view} value={l?.to ?? ''} none="Not used" name={`Leg ${k} goes to`} disabled={isViewer} testid="ops-leg-to" onChange={(to) => save({ [`to${k}`]: to, [`spot${k}`]: '' })} />
               {l && (
