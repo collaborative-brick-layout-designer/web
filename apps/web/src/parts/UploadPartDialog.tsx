@@ -6,7 +6,7 @@
 
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from '../api';
+import { api, toBase64 } from '../api';
 import { defaultSaveTo, readOwnerFilter, type OwnerFilter } from '../owners/owners';
 import { SaveToPicker } from '../owners/OwnerControls';
 import { CategoryPicker } from './CategoryPicker';
@@ -30,7 +30,7 @@ export function UploadPartDialog({ onClose, filter, onImportModel }: { onClose: 
   const [partNumber, setPartNumber] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [category, setCategory] = useState('Custom');
-  const [xmlText, setXmlText] = useState('');
+  const [xmlFile, setXmlFile] = useState<File | null>(null);
   const [spriteFile, setSpriteFile] = useState<File | null>(null);
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   const [ownerSlug, setOwnerSlug] = useState(() => defaultSaveTo(filter ?? readOwnerFilter(me.data?.user?.id)));
@@ -56,10 +56,10 @@ export function UploadPartDialog({ onClose, filter, onImportModel }: { onClose: 
     onError: (e: Error) => setError(e.message),
   });
 
-  async function pickXml(e: ChangeEvent<HTMLInputElement>) {
+  function pickXml(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    setXmlText(await file.text());
+    setXmlFile(file);
     if (!partNumber) setPartNumber(file.name.replace(/\.xml$/i, ''));
   }
 
@@ -72,13 +72,13 @@ export function UploadPartDialog({ onClose, filter, onImportModel }: { onClose: 
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    if (!xmlText) return setError('XML payload required');
+    if (!xmlFile) return setError('XML payload required');
     if (!spriteFile) return setError('Sprite required');
     const mime: 'image/gif' | 'image/png' =
       spriteFile.type === 'image/png' ? 'image/png' : 'image/gif';
-    const xmlBase64 = btoa(xmlText);
-    const buf = await spriteFile.arrayBuffer();
-    const spriteBase64 = arrayBufferToBase64(buf);
+    // The files' own bytes: text in another alphabet (or a “–”) went in garbled, or not at all.
+    const xmlBase64 = toBase64(new Uint8Array(await xmlFile.arrayBuffer()));
+    const spriteBase64 = toBase64(new Uint8Array(await spriteFile.arrayBuffer()));
     create.mutate({
       partNumber: partNumber.trim(),
       displayName: displayName.trim(),
@@ -203,11 +203,4 @@ export function UploadPartDialog({ onClose, filter, onImportModel }: { onClose: 
       </form>
     </div>
   );
-}
-
-function arrayBufferToBase64(buf: ArrayBuffer): string {
-  const bytes = new Uint8Array(buf);
-  let binary = '';
-  for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]!);
-  return btoa(binary);
 }

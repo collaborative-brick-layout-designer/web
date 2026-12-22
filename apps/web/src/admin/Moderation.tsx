@@ -29,7 +29,7 @@ import { HelpButton } from '../help/HelpButton';
 import { WarnForm } from '../notices/Notices';
 import { invalidateFor } from '../live/invalidate';
 import { TrustedBadge } from '../catalog/TrustedBadge';
-import { askConfirm, askReason, deleteOptions, showToast, toastDeleted } from '../ui/ConfirmDialog';
+import { askConfirm, askReason, deleteOptions, showToast, toastDeleted, toastFailed } from '../ui/ConfirmDialog';
 
 /** What a catalog entry is, in a sentence. */
 const KIND_WORD: Record<CatalogKind, string> = { module: 'module', part: 'part', layout: 'layout', venue: 'venue' };
@@ -981,6 +981,7 @@ export function CatalogSettingsSection() {
       void qc.invalidateQueries({ queryKey: ['admin-settings'] });
       void qc.invalidateQueries({ queryKey: ['catalog-settings'] });
     },
+    onError: toastFailed('save that setting'),
   });
   const c = settings.data?.catalog;
   if (!c) return null;

@@ -324,6 +324,15 @@ export function toastDeleted(name: string, undo?: () => void): void {
   showToast(`Deleted “${name}”`, undo);
 }
 
+/**
+ * What a button that failed says, as a mutation's onError: "Couldn’t delete
+ * the layout: You're offline. …". Without it, pressing Delete and nothing
+ * happening looks like the app ignored you.
+ */
+export function toastFailed(what: string): (e: Error) => void {
+  return (e) => showToast(`Couldn’t ${what}: ${e.message}`);
+}
+
 export function hideToast(): void {
   toast = null;
   toastEmit();

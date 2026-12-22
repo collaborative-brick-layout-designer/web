@@ -9,7 +9,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type CollaboratorSummary, type CustomPartSummary, type InviteSummary, type ModuleSummary, type SetPartSummary } from '../api';
 import { HelpButton } from '../help/HelpButton';
 import { useIsDemo } from '../catalog/ShareToCatalog';
-import { askConfirm, confirmDelete } from '../ui/ConfirmDialog';
+import { askConfirm, confirmDelete, toastFailed } from '../ui/ConfirmDialog';
 import { CopyLinkButton } from '../layouts/ShareDialog';
 import { useEscape } from '../editor/useEscape';
 import { ModuleClubShares } from './ModuleClubShares';
@@ -267,6 +267,7 @@ function People({
       onChange();
       if (userId === myUserId) onLeft();
     },
+    onError: toastFailed('change who has access'),
   });
   return (
     <div>
@@ -323,7 +324,7 @@ function People({
 }
 
 function PendingInvites({ what, id, invites, isOwner, onChange }: { what: Shareable; id: string; invites: InviteSummary[]; isOwner: boolean; onChange: () => void }) {
-  const revoke = useMutation({ mutationFn: (inviteId: string) => what.revokeInvite(id, inviteId), onSuccess: onChange });
+  const revoke = useMutation({ mutationFn: (inviteId: string) => what.revokeInvite(id, inviteId), onSuccess: onChange, onError: toastFailed('cancel the invite') });
   return (
     <div>
       <div className="mb-1 flex items-center gap-1.5">

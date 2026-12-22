@@ -18,6 +18,7 @@ import { placeModuleAsking } from './SheetChoiceDialog';
 import { fetchModuleBatches } from './moduleSnapshot';
 import { libraryPlacement } from './sharedModules';
 import { useEscape } from './useEscape';
+import { failedToLoad, LoadFailed } from '../ui/LoadFailed';
 
 interface Props {
   doc: Y.Doc;
@@ -154,6 +155,7 @@ export function InsertModuleDialog({ doc, onClose }: Props) {
           </>
         )}
         {tab === 'mine' && list.isLoading && <p className="text-muted">Loading…</p>}
+        {tab === 'mine' && failedToLoad(list) && <LoadFailed what="Your modules" query={list} />}
         {tab === 'mine' && list.data && list.data.modules.length === 0 && (
           <p className="rounded-lg border border-dashed border-line p-4 text-muted">
             No saved modules yet. Pick some parts, make them a module (<em>Map ▸ Modules &amp; sets ▸ Make a module</em>), then choose <em>Save to Module library…</em> from its ⋯ menu. Or use <em>New module</em> on Home.

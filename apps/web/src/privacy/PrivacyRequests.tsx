@@ -7,7 +7,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, apiGet, apiSend, type AdminUser } from '../api';
-import { askConfirm } from '../ui/ConfirmDialog';
+import { askConfirm, toastFailed } from '../ui/ConfirmDialog';
 import { ExportRow, type DataExport } from './MyDataSection';
 
 export type RequestType = 'access' | 'erasure' | 'rectification' | 'restriction' | 'objection' | 'other';
@@ -246,10 +246,10 @@ function RequestDetail({ id, onBack }: { id: string; onBack: () => void }) {
     void qc.invalidateQueries({ queryKey: ['admin-privacy'] });
     void qc.invalidateQueries({ queryKey: ['admin-privacy-summary'] });
   };
-  const update = useMutation({ mutationFn: (body: object) => privacyAdminApi.update(id, body), onSuccess: refresh });
-  const exportData = useMutation({ mutationFn: () => privacyAdminApi.exportData(id), onSuccess: refresh });
-  const restrict = useMutation({ mutationFn: (on: boolean) => privacyAdminApi.restrict(id, on), onSuccess: refresh });
-  const erase = useMutation({ mutationFn: (confirm: string) => privacyAdminApi.erase(id, confirm), onSuccess: refresh });
+  const update = useMutation({ mutationFn: (body: object) => privacyAdminApi.update(id, body), onSuccess: refresh, onError: toastFailed('save that') });
+  const exportData = useMutation({ mutationFn: () => privacyAdminApi.exportData(id), onSuccess: refresh, onError: toastFailed('start the export') });
+  const restrict = useMutation({ mutationFn: (on: boolean) => privacyAdminApi.restrict(id, on), onSuccess: refresh, onError: toastFailed('change the hold') });
+  const erase = useMutation({ mutationFn: (confirm: string) => privacyAdminApi.erase(id, confirm), onSuccess: refresh, onError: toastFailed('erase the account') });
   if (q.isLoading) return <p className="text-sm text-muted">Loading…</p>;
   if (!q.data) return <p className="text-sm text-danger">{(q.error as Error | null)?.message ?? 'Not found.'}</p>;
   const { request: r, history, exports } = q.data;

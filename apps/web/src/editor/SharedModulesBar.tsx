@@ -74,7 +74,10 @@ export function SharedModulesBar({
   const drift = drifted.find((p) => !driftClosed.includes(p.placedId));
   // A module the "while you were away" notice is about isn't also told as "is now version N".
   const awayIds = new Set(away.map((a) => a.placed.placedId));
-  reviews = reviews.filter((r) => !awayIds.has(r.placedId));
+  // Someone who can't press OK (it clears it for everyone) closes "is now version N" for themselves.
+  const [reviewClosed, setReviewClosed] = useState<string[]>([]);
+  const reviewKey = (p: SharedPlaced) => `${p.placedId}:${p.version ?? 0}`;
+  reviews = reviews.filter((r) => !awayIds.has(r.placedId) && !reviewClosed.includes(reviewKey(r)));
   if (!showUpdates && reviews.length === 0 && !drift && away.length === 0) return null;
   const review = reviews[0];
   const one = away.length === 1 ? away[0]! : null;
@@ -127,6 +130,11 @@ export function SharedModulesBar({
             {canUpdate && (
               <button type="button" className={PRIMARY} disabled={busy} onClick={() => onOk(reviews)}>
                 OK
+              </button>
+            )}
+            {!canUpdate && (
+              <button type="button" aria-label="Close" title="Close" onClick={() => setReviewClosed((c) => [...c, ...reviews.map(reviewKey)])} className="min-h-9 min-w-9 rounded-control px-1.5 text-muted hover:bg-soft hover:text-ink">
+                ×
               </button>
             )}
           </span>

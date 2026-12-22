@@ -9,6 +9,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { FileOpener, openFilePicker } from '../FileOpener';
 import { DESKTOP_URL } from '../../projectLinks';
+import { setLeaveGuard } from '../../editor/leaveGuard';
 import { createDefaultLayoutDoc, docToBbm } from '@cld/ydoc';
 import { NEWER_SIDECAR_WARNING, writeBbm } from '@cld/bbm/browser';
 
@@ -60,9 +61,25 @@ beforeEach(() => {
   apiMock.importStatus.mockReset().mockResolvedValue({ available: false, reason: 'off', message: 'An admin has turned importing off on this site.' });
   apiMock.upload.mockReset().mockReturnValue(new Promise(() => undefined));
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setLeaveGuard(null);
+});
 
 describe('FileOpener', () => {
+  it('asks the open editor first: nothing is opened when the person stays', async () => {
+    const ask = vi.fn(async () => false);
+    setLeaveGuard(ask);
+    setup();
+    act(() => void window.dispatchEvent(dragEvent('drop', [new File([BBM], 'yard.bbm')])));
+    await waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+    expect(apiMock.create).not.toHaveBeenCalled();
+    ask.mockResolvedValue(true);
+    act(() => void window.dispatchEvent(dragEvent('drop', [new File([BBM], 'yard.bbm')])));
+    expect((await screen.findByTestId('editor')).textContent).toContain('/editor/new-1');
+  });
+
   it('shows the drop overlay while a file is dragged over the page', () => {
     setup();
     const f = [new File(['x'], 'a.bbm')];

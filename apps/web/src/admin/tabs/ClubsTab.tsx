@@ -9,8 +9,9 @@ import { api, apiSend } from '../../api';
 import { SubjectLimitsPanel } from '../limits/LimitsUi';
 import { SubjectWarnings } from '../SubjectWarnings';
 import { HelpButton } from '../../help/HelpButton';
-import { askConfirm, showToast, toastDeleted } from '../../ui/ConfirmDialog';
+import { askConfirm, showToast, toastDeleted, toastFailed } from '../../ui/ConfirmDialog';
 import { Loading, Td, Th, Toolbar } from './shared';
+import { failedToLoad, LoadFailed } from '../../ui/LoadFailed';
 
 export function OrgsTab() {
   const qc = useQueryClient();
@@ -25,14 +26,17 @@ export function OrgsTab() {
   const removeOrg = useMutation({
     mutationFn: (id: string) => api.admin.deleteOrg(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-orgs'] }),
+    onError: toastFailed('delete the club'),
   });
   const restoreOrg = useMutation({
     mutationFn: (id: string) => apiSend<{ ok: true }>('POST', `/api/admin/orgs/${id}/restore`, {}),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-orgs'] }),
+    onError: toastFailed('bring the club back'),
   });
   const eraseOrg = useMutation({
     mutationFn: ({ id, name }: { id: string; name: string }) => apiSend<{ ok: true }>('POST', `/api/admin/orgs/${id}/erase`, { confirm: name }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-orgs'] }),
+    onError: toastFailed('delete the club'),
   });
 
   if (detailId) {
@@ -55,6 +59,8 @@ export function OrgsTab() {
       />
       {list.isLoading ? (
         <Loading />
+      ) : failedToLoad(list) ? (
+        <LoadFailed what="The clubs" query={list} />
       ) : (
         <div className="overflow-x-auto rounded-lg border border-line">
           <table className="w-full text-sm">

@@ -18,6 +18,7 @@ import { api, type Me } from './api';
 import { forgetNamePromptSkip } from './auth/NamePrompt';
 import { SettingsMenu } from './SettingsMenu';
 import { NotificationBell } from './notifications/NotificationBell';
+import { toastFailed } from './ui/ConfirmDialog';
 
 interface Props {
   user: Me;
@@ -36,6 +37,7 @@ export function AppHeader({ user }: Props) {
       forgetNamePromptSkip();
       navigate('/login', { replace: true });
     },
+    onError: toastFailed('sign out'),
   });
 
   // Club admins see how many people are waiting to join their clubs.

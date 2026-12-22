@@ -8,6 +8,7 @@ import { api, type CatalogKind, type MyCatalogItem } from '../api';
 import { ItemCoverDialog } from './ItemCover';
 import { useEscape } from '../editor/useEscape';
 import { HelpButton } from '../help/HelpButton';
+import { toastFailed } from '../ui/ConfirmDialog';
 
 /** What the catalogs know about your things: shared items by source, and copies by id. */
 /**
@@ -77,6 +78,7 @@ export function UpdateAvailable({ copyId, label }: { copyId: string; label: stri
       void qc.invalidateQueries({ queryKey: ['modules'] });
       void qc.invalidateQueries({ queryKey: ['custom-parts'] });
     },
+    onError: toastFailed('get the new version'),
   });
   if (!copy?.updateAvailable) return null;
   return (

@@ -92,6 +92,9 @@ export interface MadeStock {
 const uploads = new WeakMap<File, { ac: AbortController; job: Promise<ImportJob>; cancelled?: boolean }>();
 const sentTo = new WeakMap<File, (sent: number) => void>();
 
+/** How many times in a row the server may not answer how the import is going. */
+const MISSED_MAX = 5;
+
 const STEPS = [
   { label: '½ stud', value: 0.5 },
   { label: '¼ stud', value: 0.25 },
@@ -111,6 +114,8 @@ export function ImportDialog({ file, into, isAdmin = false, onClose, onDone, onS
   const [sent, setSent] = useState(0);
   const [job, setJob] = useState<ImportJob | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Making or saving it didn't work: said over the preview, which stays as set up, to try again. */
+  const [makeError, setMakeError] = useState<string | null>(null);
   const jobId = useRef<string | null>(null);
   const finished = useRef(false);
   const upload = useRef<AbortController | null>(null);
@@ -262,17 +267,31 @@ export function ImportDialog({ file, into, isAdmin = false, onClose, onDone, onS
       });
   }, [file, route]);
 
-  // Follow the job while the server works on it.
+  // Follow the job while the server works on it. One question that gets no answer (the
+  // Wi-Fi blinked) doesn't end the import: it's asked again a few times, more slowly.
+  const [missed, setMissed] = useState(0);
   useEffect(() => {
     if (route !== 'server' || !job || !['queued', 'analysing', 'converting'].includes(job.state)) return;
+    let live = true;
     const t = setTimeout(() => {
       importApi
         .job(job.id)
-        .then(setJob)
-        .catch((e: Error) => setError(e.message));
-    }, 600);
-    return () => clearTimeout(t);
-  }, [job, route]);
+        .then((j) => {
+          if (!live) return;
+          setMissed(0);
+          setJob(j);
+        })
+        .catch((e: Error) => {
+          if (!live) return;
+          if (missed + 1 >= MISSED_MAX) setError(e.message);
+          else setMissed(missed + 1);
+        });
+    }, missed ? 2000 : 600);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [job, route, missed]);
 
   // The preview's starting values, once.
   const analysis = job?.analysis ?? null;
@@ -353,7 +372,7 @@ export function ImportDialog({ file, into, isAdmin = false, onClose, onDone, onS
 
   async function make() {
     if (!job) return;
-    setError(null);
+    setMakeError(null);
     const target: ImportTarget = partOnly
       ? { kind: 'library', ...(saveTo ? { orgSlug: saveTo } : {}) }
       : into && where === 'here'
@@ -383,7 +402,7 @@ export function ImportDialog({ file, into, isAdmin = false, onClose, onDone, onS
     try {
       setJob(await importApi.convert(job.id, choices));
     } catch (e) {
-      setError((e as Error).message);
+      setMakeError((e as Error).message);
     }
   }
 
@@ -438,7 +457,7 @@ export function ImportDialog({ file, into, isAdmin = false, onClose, onDone, onS
     } catch (e) {
       if (!mounted.current) return;
       setJob(started);
-      setError((e as Error).message);
+      setMakeError((e as Error).message);
     }
   }
 
@@ -820,6 +839,11 @@ export function ImportDialog({ file, into, isAdmin = false, onClose, onDone, onS
         </div>
 
         <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3">
+          {state === 'ready' && makeError && (
+            <p role="alert" data-testid="import-make-error" className="mr-auto min-w-0 flex-1 basis-60 text-danger">
+              That didn’t work: {makeError} Your choices are still here, so you can try again.
+            </p>
+          )}
           {state === 'done' && placed ? (
             <>
               {placed.newLayout ? (

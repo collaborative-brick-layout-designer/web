@@ -19,6 +19,7 @@ import { TrustedBadge } from './TrustedBadge';
 import { AddToCollectionDialog, type CollectionTarget } from './AddToCollection';
 import { ItemCoverDialog } from './ItemCover';
 import { useEscape } from '../editor/useEscape';
+import { failedToLoad, LoadFailed } from '../ui/LoadFailed';
 
 /** How many items a landing row shows, and a page of the full list. */
 const ROW = 8;
@@ -124,6 +125,8 @@ export function CatalogPage() {
         </div>
         {settings.isLoading || me.isLoading ? (
           <p className="text-muted">Loading…</p>
+        ) : failedToLoad(settings) ? (
+          <LoadFailed what="The catalog" query={settings} />
         ) : kinds.length === 0 ? (
           <p className="rounded-lg border border-dashed border-line p-6 text-center text-muted">
             The public catalog isn’t open on this site.
@@ -236,7 +239,8 @@ function Landing({
   const featured = all.filter((c) => c.featured);
   const otherColls = all.filter((c) => !c.featured).slice(0, ROW);
   const loaded = rows.every((r) => !r.isLoading) && (!collectionsOn || !colls.isLoading);
-  const empty = loaded && rows.every((r) => !r.data?.items.length) && all.length === 0;
+  const failed = [...rows, ...(collectionsOn ? [colls] : [])].find((r) => failedToLoad(r));
+  const empty = loaded && !failed && rows.every((r) => !r.data?.items.length) && all.length === 0;
   return (
     <div className="space-y-8">
       {featured.length > 0 && (
@@ -275,6 +279,7 @@ function Landing({
         </Row>
       )}
       {!loaded && <p className="text-muted">Loading…</p>}
+      {failed && <LoadFailed what="Some of the catalog" query={failed} />}
       {empty && (
         <p className="rounded-lg border border-dashed border-line p-6 text-center text-muted">
           {signedIn ? 'Nothing here yet. Share a module, part, layout or venue from its ⋯ menu on Home.' : 'Nothing here yet. Check back later, or sign in to share your own.'}

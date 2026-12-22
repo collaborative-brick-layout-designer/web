@@ -17,6 +17,11 @@ test('picked parts move to another sheet from the Sheets panel', async ({ page, 
   const { id } = (await res.json()) as { id: string };
   await page.goto(`/editor/${id}`);
   await expect(page.locator('canvas').first()).toBeVisible({ timeout: 15000 });
+  // Viewing, the menu has no Sheets… (the list changes the layout, and tapping it did nothing).
+  await page.getByTestId('editor-header').getByRole('button', { name: /Phone sheets/ }).tap();
+  await expect(page.getByTestId('phone-map')).toBeVisible();
+  await expect(page.getByTestId('phone-sheets')).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await page.getByTestId('mode-switch').getByRole('radio', { name: 'Edit' }).tap();
 
   // Two part sheets: add a second from the bar's Sheets button (nothing picked yet).

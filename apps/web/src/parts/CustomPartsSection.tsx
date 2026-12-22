@@ -16,11 +16,12 @@ import { useModelPartImport } from '../import/useModelPartImport';
 import { HelpButton } from '../help/HelpButton';
 import { AddToCollectionDialog } from '../catalog/AddToCollection';
 import { atLeast } from '../orgs/clubRoles';
-import { askConfirm, confirmDelete, showToast, toastDeleted } from '../ui/ConfirmDialog';
+import { askConfirm, confirmDelete, showToast, toastDeleted, toastFailed } from '../ui/ConfirmDialog';
 import { PartPicture } from './PartPicture';
 import { CUSTOM_PART_DELETE_WORDING, SET_DELETE_WORDING } from '../ui/deleteWording';
 import { RenameDialog } from '../ui/RenameDialog';
 import { renameSet } from './setActions';
+import { failedToLoad, LoadFailed } from '../ui/LoadFailed';
 
 const PartShareDialog = lazyRetry(() => import('../modules/ModuleShareDialog').then((m) => ({ default: m.PartShareDialog })));
 
@@ -64,6 +65,7 @@ export function CustomPartsSection({
   const withdraw = useMutation({
     mutationFn: api.catalog.withdraw,
     onSuccess: () => qc.invalidateQueries({ queryKey: ['catalog-mine'] }),
+    onError: toastFailed('withdraw the part'),
   });
   const remove = useMutation({
     mutationFn: api.customParts.remove,
@@ -119,6 +121,8 @@ export function CustomPartsSection({
       </div>
       {parts.isLoading ? (
         <p className="text-sm text-muted">Loading…</p>
+      ) : failedToLoad(parts) ? (
+        <LoadFailed what="Your custom parts" query={parts} />
       ) : list.length === 0 ? (
         <p className="rounded-lg border border-dashed border-line p-4 text-sm text-muted">
           No custom parts here yet. Upload a part’s XML and picture to use it in your layouts.

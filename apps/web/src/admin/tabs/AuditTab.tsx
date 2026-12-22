@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, type AdminAuditEvent, type DeletedLayout } from '../../api';
 import { Loading, Td, Th } from './shared';
+import { failedToLoad, LoadFailed } from '../../ui/LoadFailed';
 
 const AUDIT_PAGE = 50;
 
@@ -88,6 +89,7 @@ function DeletedLayouts({ onOpen }: { onOpen: (l: DeletedLayout) => void }) {
         </p>
       </details>
       {list.isLoading && <Loading />}
+      {failedToLoad(list) && <LoadFailed what="The deleted layouts" query={list} />}
       {list.data && list.data.layouts.length === 0 && <p className="text-sm text-muted">No layouts have been deleted.</p>}
       {list.data && list.data.layouts.length > 0 && (
         <>
@@ -160,6 +162,7 @@ function AuditLog({ layout, onBack }: { layout?: DeletedLayout; onBack?: () => v
         </div>
       )}
       {log.isLoading && <Loading />}
+      {failedToLoad(log) && <LoadFailed what="The log" query={log} />}
       {log.data && (
         <>
           <table className="w-full text-xs">

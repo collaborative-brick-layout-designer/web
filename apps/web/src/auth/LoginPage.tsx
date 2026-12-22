@@ -9,6 +9,7 @@ import { api } from '../api';
 import { HelpButton } from '../help/HelpButton';
 import { DESKTOP_URL, LICENCE, REPO_URL } from '../projectLinks';
 import { kindsOn } from '../catalog/CatalogPage';
+import { toastFailed } from '../ui/ConfirmDialog';
 
 /** What went wrong with a GitHub/Google sign-in (the server's `?error=`). */
 export const SIGN_IN_ERRORS: Record<string, string> = {
@@ -165,6 +166,7 @@ function PasswordForm({ next }: { next: string }) {
 
   const resend = useMutation({
     mutationFn: () => api.resendVerification(email, next),
+    onError: toastFailed('send the email'),
   });
 
   if (mode === 'forgot') return <ForgotPasswordForm email={email} setEmail={setEmail} back={() => setMode('login')} />;

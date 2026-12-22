@@ -4,6 +4,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type AdminJobSetting, type ServerSetupWhy } from '../api';
+import { toastFailed } from '../ui/ConfirmDialog';
 
 function Forced({ by }: { by: string | null }) {
   if (!by) return null;
@@ -20,6 +21,7 @@ export function BackgroundJobsSection() {
   const save = useMutation({
     mutationFn: api.admin.patchSettings,
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['admin-settings'] }),
+    onError: toastFailed('save that setting'),
   });
   const jobs = settings.data?.jobs;
   if (!jobs) return null;
@@ -50,6 +52,7 @@ export function PushSettingsSection() {
   const save = useMutation({
     mutationFn: api.admin.patchSettings,
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['admin-settings'] }),
+    onError: toastFailed('save that setting'),
   });
   const push = settings.data?.push;
   if (!push) return null;
