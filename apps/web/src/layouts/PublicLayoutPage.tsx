@@ -16,7 +16,7 @@ import { Stage, Layer as KonvaLayer } from 'react-konva';
 import * as Y from 'yjs';
 import type Konva from 'konva';
 import { decodeDoc, docToBbm, readSidecarFromDoc } from '@cld/ydoc';
-import { api } from '../api';
+import { api, isGone } from '../api';
 import '../konvaSetup';
 import type { LayerGrid } from '@cld/model';
 import { useViewportSize } from '../editor/useViewportSize';
@@ -38,6 +38,7 @@ import { VenueOverlay } from '../editor/render/VenueOverlay';
 import { AnchoredLabels } from '../editor/render/AnchoredLabels';
 import { ModuleOverlay } from '../editor/render/ModuleOverlay';
 import { applyViewSheets, viewRegionStuds } from '../editor/savedViews';
+import { LoadFailed } from '../ui/LoadFailed';
 
 export function PublicLayoutPage() {
   const params = useParams<{ token: string }>();
@@ -71,6 +72,15 @@ function Viewer({ token }: { token: string }) {
     }
   }, [snapshot.data]);
 
+  // No answer (the Wi-Fi at the show, the server restarting) isn't a link that was switched off.
+  const failed = [meta, snapshot].find((q) => q.isError && !isGone(q.error));
+  if (failed) {
+    return (
+      <div className="grid min-h-screen place-items-center p-8">
+        <LoadFailed what="This layout" query={failed} className="max-w-md" />
+      </div>
+    );
+  }
   if (meta.error || snapshot.error || (meta.data && !meta.data.layout)) {
     return (
       <div className="grid min-h-screen place-items-center p-8 text-center">

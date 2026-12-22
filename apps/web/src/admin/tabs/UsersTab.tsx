@@ -8,10 +8,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api';
 import { SubjectLimitsPanel } from '../limits/LimitsUi';
 import { SubjectWarnings } from '../SubjectWarnings';
-import { askConfirm, confirmDelete, toastDeleted } from '../../ui/ConfirmDialog';
+import { askConfirm, confirmDelete, toastDeleted, toastFailed } from '../../ui/ConfirmDialog';
 import { Loading, Td, Th, Toolbar } from './shared';
 import { HelpButton } from '../../help/HelpButton';
 import type { AdminUser } from '../../api';
+import { failedToLoad, LoadFailed } from '../../ui/LoadFailed';
 
 export function UsersTab({ selfId }: { selfId: string }) {
   const qc = useQueryClient();
@@ -28,18 +29,22 @@ export function UsersTab({ selfId }: { selfId: string }) {
     mutationFn: ({ id, isGlobalAdmin }: { id: string; isGlobalAdmin: boolean }) =>
       api.admin.patchUser(id, { isGlobalAdmin }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-users'] }),
+    onError: toastFailed('change who is an admin'),
   });
   const patchModerator = useMutation({
     mutationFn: ({ id, isModerator }: { id: string; isModerator: boolean }) =>
       api.admin.patchUser(id, { isModerator }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-users'] }),
+    onError: toastFailed('change who is a moderator'),
   });
   const revokeSessions = useMutation({
     mutationFn: (id: string) => api.admin.revokeUserSessions(id),
+    onError: toastFailed('sign them out'),
   });
   const removeUser = useMutation({
     mutationFn: (id: string) => api.admin.deleteUser(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-users'] }),
+    onError: toastFailed('delete the account'),
   });
 
   if (detailId) {
@@ -62,6 +67,8 @@ export function UsersTab({ selfId }: { selfId: string }) {
       />
       {list.isLoading ? (
         <Loading />
+      ) : failedToLoad(list) ? (
+        <LoadFailed what="The accounts" query={list} />
       ) : (
         <div className="overflow-x-auto rounded-lg border border-line">
           <table className="w-full text-sm">

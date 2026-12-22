@@ -107,7 +107,8 @@ describe('Map menu', () => {
     const viewing = resolveMenu(phoneMapEntries(a as unknown as PhoneMapActions, t as unknown as PhoneMapToggles, false), { moduleMode: false });
     expect(ids(viewing)).not.toContain('save-set');
     expect(ids(viewing)).not.toContain('general-info');
-    expect(ids(viewing)).toContain('find');
+    expect(find(viewing, 'Find…')).toBeTruthy();
+    expect(find(phone, 'Find & Replace…')).toBeTruthy();
     expect(ids(viewing)).toContain('export-part-list');
     // Modules & sets ▸ Save selection as set… does what the Map menu's does.
     activate(find(phone, 'Modules & sets', 'Save selection as set…'));

@@ -5,7 +5,7 @@ import { SignInFirst } from '../auth/signIn';
 import { useEscape } from '../editor/useEscape';
 import { useHashScroll } from '../ui/useHashScroll';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, type OrgPartLibrary } from '../api';
+import { api, toBase64, type OrgPartLibrary } from '../api';
 import {
   ActivitySection,
   ClubWarningsSection,
@@ -27,9 +27,10 @@ import { clubCan, runsClub } from './clubPermissions';
 import { RolesSection } from './ClubRoles';
 import { ClubReviewTab } from './ClubReview';
 import { ClubGoneNotice, DeleteClubSection } from './DeleteClub';
-import { confirmDelete, toastDeleted } from '../ui/ConfirmDialog';
+import { confirmDelete, toastDeleted, toastFailed } from '../ui/ConfirmDialog';
 import { PartPicture } from '../parts/PartPicture';
 import { CUSTOM_PART_DELETE_WORDING } from '../ui/deleteWording';
+import { failedToLoad, LoadFailed } from '../ui/LoadFailed';
 
 export function OrgAdminPage() {
   const params = useParams<{ slug: string }>();
@@ -200,13 +201,16 @@ function LibrariesTab({ slug }: { slug: string }) {
     mutationFn: ({ libraryId, enabled }: { libraryId: string; enabled: boolean }) =>
       api.orgLibraries.set(slug, libraryId, enabled),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['org-part-libraries', slug] }),
+    onError: toastFailed('change the library'),
   });
   const reset = useMutation({
     mutationFn: (libraryId: string) => api.orgLibraries.reset(slug, libraryId),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['org-part-libraries', slug] }),
+    onError: toastFailed('reset the library'),
   });
 
   if (libs.isLoading) return <p className="text-sm text-muted">Loading…</p>;
+  if (failedToLoad(libs)) return <LoadFailed what="The part packs" query={libs} />;
   if (!libs.data || libs.data.libraries.length === 0) {
     return (
       <p className="text-sm text-muted">
@@ -287,9 +291,11 @@ function OrgCustomPartsTab({ slug, orgId }: { slug: string; orgId: string }) {
       qc.invalidateQueries({ queryKey: ['custom-parts'] });
       qc.invalidateQueries({ queryKey: ['parts-catalog'] });
     },
+    onError: toastFailed('delete the part'),
   });
 
   if (all.isLoading) return <p className="text-sm text-muted">Loading…</p>;
+  if (failedToLoad(all)) return <LoadFailed what="The club’s parts" query={all} />;
 
   return (
     <div className="space-y-3">
@@ -344,12 +350,12 @@ function OrgCustomPartsTab({ slug, orgId }: { slug: string; orgId: string }) {
   );
 }
 
-function OrgUploadPartDialog({ slug, onClose }: { slug: string; onClose: () => void }) {
+export function OrgUploadPartDialog({ slug, onClose }: { slug: string; onClose: () => void }) {
   const catalog = useQuery({ queryKey: ['parts-catalog'], queryFn: api.parts.catalog, staleTime: 5 * 60 * 1000 });
   const [partNumber, setPartNumber] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [category, setCategory] = useState('Custom');
-  const [xmlText, setXmlText] = useState('');
+  const [xmlFile, setXmlFile] = useState<File | null>(null);
   const [spriteFile, setSpriteFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
   const qc = useQueryClient();
@@ -369,10 +375,10 @@ function OrgUploadPartDialog({ slug, onClose }: { slug: string; onClose: () => v
     onError: (e: Error) => setError(e.message),
   });
 
-  async function pickXml(e: ChangeEvent<HTMLInputElement>) {
+  function pickXml(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    setXmlText(await file.text());
+    setXmlFile(file);
     if (!partNumber) setPartNumber(file.name.replace(/\.xml$/i, ''));
   }
 
@@ -385,16 +391,12 @@ function OrgUploadPartDialog({ slug, onClose }: { slug: string; onClose: () => v
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    if (!xmlText) return setError('XML payload required');
+    if (!xmlFile) return setError('XML payload required');
     if (!spriteFile) return setError('Sprite required');
     const mime: 'image/gif' | 'image/png' =
       spriteFile.type === 'image/png' ? 'image/png' : 'image/gif';
-    const xmlBase64 = btoa(xmlText);
-    const buf = await spriteFile.arrayBuffer();
-    const bytes = new Uint8Array(buf);
-    let binary = '';
-    for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]!);
-    const spriteBase64 = btoa(binary);
+    const xmlBase64 = toBase64(new Uint8Array(await xmlFile.arrayBuffer()));
+    const spriteBase64 = toBase64(new Uint8Array(await spriteFile.arrayBuffer()));
     create.mutate({
       partNumber: partNumber.trim(),
       displayName: displayName.trim(),

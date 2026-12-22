@@ -2,8 +2,8 @@
 
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, type PartLibrary, type RemotePackage } from '../../api';
-import { confirmDelete, toastDeleted } from '../../ui/ConfirmDialog';
+import { api, toBase64, type PartLibrary, type RemotePackage } from '../../api';
+import { confirmDelete, toastDeleted, toastFailed } from '../../ui/ConfirmDialog';
 import { Loading, Td, Th } from './shared';
 
 const KNOWN_SOURCES = [
@@ -257,7 +257,7 @@ export function PartLibrariesTab() {
       } else {
         const zipFile = zipRef.current?.files?.[0];
         if (!zipFile) { setManualErr('Pick a zip file.'); return; }
-        const zipBase64 = btoa(String.fromCharCode(...new Uint8Array(await zipFile.arrayBuffer())));
+        const zipBase64 = toBase64(new Uint8Array(await zipFile.arrayBuffer()));
         await api.admin.installPartLibrary({ name, slug, zipBase64, defaultEnabled: manualForm.defaultEnabled });
       }
       setManualForm({ name: '', slug: '', sourceUrl: '', defaultEnabled: false });
@@ -282,6 +282,7 @@ export function PartLibrariesTab() {
       qc.invalidateQueries({ queryKey: ['parts-catalog'] });
       qc.invalidateQueries({ queryKey: ['custom-parts'] });
     },
+    onError: toastFailed('reload the parts'),
   });
 
   // ── Installed list actions ────────────────────────────────────────────────
@@ -289,14 +290,17 @@ export function PartLibrariesTab() {
     mutationFn: ({ id, body }: { id: string; body: { name?: string; defaultEnabled?: boolean; locked?: boolean } }) =>
       api.admin.patchPartLibrary(id, body),
     onSuccess: invalidateLibraries,
+    onError: toastFailed('change the library'),
   });
   const updateLib = useMutation({
     mutationFn: (id: string) => api.admin.updatePartLibrary(id),
     onSuccess: invalidateLibraries,
+    onError: toastFailed('update the library'),
   });
   const deleteLib = useMutation({
     mutationFn: (id: string) => api.admin.deletePartLibrary(id),
     onSuccess: invalidateLibraries,
+    onError: toastFailed('delete the library'),
   });
 
   return (

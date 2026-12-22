@@ -152,6 +152,17 @@ const ERROR_MESSAGES: Record<string, string> = {
   not_found: 'That item could not be found.',
   payload_too_large: 'That file is too large.',
   file_too_large: 'That picture is too large. Choose one up to 10 MB.',
+  // Model import.
+  import_rate_limited: 'You’ve imported a lot in the last hour. Try again a little later.',
+  too_many_open_imports: 'You have three imports open already. Finish or cancel one first.',
+  unsupported_type: 'Only LDraw (.ldr, .mpd, .dat), BrickLink Studio (.io) and LDD (.lxf, .lxfml) files can be imported.',
+  empty_file: 'That file is empty.',
+  demo_account_cannot_import: 'The demo can’t import models. Sign up to import your own.',
+  // Site admin.
+  cannot_demote_self: 'You can’t take your own admin rights away. Ask another site admin.',
+  cannot_delete_self: 'You can’t delete your own account here. Use Profile › Delete my account.',
+  cannot_suspend_self: 'You can’t suspend yourself.',
+  cannot_transfer_to_self: 'It’s yours already. Pick someone else to give it to.',
   demo_busy: 'The demo is busy right now. Try again in a few minutes.',
   email_not_verified: 'Please verify your email before signing in — check your inbox for the confirmation link.',
   verification_not_found: 'That verification link is invalid.',
@@ -263,6 +274,8 @@ export async function friendlyErrorMessage(res: Response, method = 'GET', path =
     const seconds = Number.isFinite(fromBody) ? fromBody : Number(res.headers.get('retry-after'));
     return tooManyTriesMessage(Number.isFinite(seconds) && seconds > 0 ? seconds : null);
   }
+  // Bigger than the server reads at all: it answers before any route does.
+  if (res.status === 413 && !appCode) return ERROR_MESSAGES.payload_too_large!;
   if (body) {
     // Limits, suspension and rate limits come with a ready-made sentence
     // that names the limit ("Your club has used its 10 GB. …").
@@ -281,7 +294,13 @@ export async function friendlyErrorMessage(res: Response, method = 'GET', path =
     const perm = (body as { permission?: unknown }).permission;
     if (res.status === 403 && isClubPermission(perm)) return askForPermission(perm);
     if (typeof body.error === 'string' && body.error) {
-      return ERROR_MESSAGES[body.error] ?? humanizeErrorCode(body.error);
+      const words = ERROR_MESSAGES[body.error];
+      if (words) return words;
+      // The server's own sentence, for a code without words here ("That club
+      // declined this module. You can offer it again a day after it declined."):
+      // the code alone ("Declined recently.") leaves out what to do.
+      if (appCode && typeof body.message === 'string' && body.message) return body.message;
+      return humanizeErrorCode(body.error);
     }
   }
   if (res.status === 401) return 'You need to sign in to do that.';
@@ -339,8 +358,19 @@ function get<T>(path: string): Promise<T> {
 
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(path, { credentials: 'include' });
-  if (!res.ok) throw new Error(await friendlyErrorMessage(res, 'GET', path));
+  if (!res.ok) throw await httpError(res, path);
   return res.json() as Promise<T>;
+}
+
+/** A failed read: the words to show, and the status, for who has to tell "it's gone" from "no answer". */
+async function httpError(res: Response, path: string): Promise<Error> {
+  return Object.assign(new Error(await friendlyErrorMessage(res, 'GET', path)), { status: res.status });
+}
+
+/** The server said it isn't there (or isn't yours to see), rather than not answering or failing. */
+export function isGone(e: unknown): boolean {
+  const status = (e as { status?: unknown } | null)?.status;
+  return status === 401 || status === 403 || status === 404 || status === 410;
 }
 
 async function post<T>(path: string, body?: unknown): Promise<T> {
@@ -591,7 +621,7 @@ export function spriteUrlFor(part: PartWire): string {
 
 async function getBytes(path: string): Promise<{ bytes: Uint8Array; docVersion: number }> {
   const res = await reach(fetch(path, { credentials: 'include' }));
-  if (!res.ok) throw new Error(await friendlyErrorMessage(res, 'GET', path));
+  if (!res.ok) throw await httpError(res, path);
   const buf = await res.arrayBuffer();
   return {
     bytes: new Uint8Array(buf),

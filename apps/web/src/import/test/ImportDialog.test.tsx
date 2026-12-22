@@ -305,6 +305,27 @@ describe('ImportDialog', () => {
     expect(screen.getByRole('link', { name: 'desktop app' })).toBeTruthy();
   });
 
+  it('keeps the preview and its choices when making it fails, to try again', async () => {
+    setup();
+    await screen.findByTestId('import-preview');
+    fireEvent.change(screen.getByLabelText('Save as'), { target: { value: 'My own name' } });
+    m.convert.mockRejectedValueOnce(new Error('You’re offline.'));
+    fireEvent.click(screen.getByTestId('import-make'));
+    expect((await screen.findByTestId('import-make-error')).textContent).toContain('You’re offline.');
+    expect(screen.queryByTestId('import-error')).toBeNull();
+    expect((screen.getByLabelText('Save as') as HTMLInputElement).value).toBe('My own name');
+    fireEvent.click(screen.getByTestId('import-make'));
+    await waitFor(() => expect(m.convert).toHaveBeenCalledTimes(2));
+    expect(screen.queryByTestId('import-make-error')).toBeNull();
+  });
+
+  it('one question to the server that gets no answer doesn’t end the import', async () => {
+    m.job.mockRejectedValueOnce(new Error('Couldn’t reach the server.'));
+    setup();
+    expect(await screen.findByTestId('import-preview', undefined, { timeout: 5000 })).toBeTruthy();
+    expect(m.job).toHaveBeenCalledTimes(2);
+  });
+
   it('says why an upload was refused', async () => {
     m.upload.mockRejectedValue(new Error('This file is bigger than this site takes.'));
     setup();

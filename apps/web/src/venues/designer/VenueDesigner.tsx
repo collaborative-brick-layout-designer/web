@@ -52,6 +52,9 @@ export function VenueDesigner({
   const [saved, setSaved] = useState<Venue>(initial);
   const [error, setError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  // The designer itself has the focus as it opens, not a field, so its tool keys work at once.
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => root.current?.focus({ preventScroll: true }), []);
   const venue = venueOf(state);
   const plan = planOf(venue);
   const dirty = venue !== saved;
@@ -160,7 +163,9 @@ export function VenueDesigner({
         : (TOOLS.find((t) => t.tool === state.tool)?.hint ?? ''));
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-bg text-ink">
+    // A dialog over the editor: without that, the editor behind took the same keys, so
+    // Delete and Ctrl+Z in here also deleted the picked parts and undid the layout's edits.
+    <div ref={root} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Venue designer" className="fixed inset-0 z-50 flex flex-col bg-bg text-ink outline-none">
       {/* On a phone or a tablet held upright the buttons wrap under the name
           (one row squeezed "Save to layout" out of its button on an iPad). */}
       <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line bg-panel px-3 pb-1.5 pt-[max(0.375rem,env(safe-area-inset-top))] lg:flex-nowrap lg:px-4 lg:py-0 [&_button]:whitespace-nowrap">

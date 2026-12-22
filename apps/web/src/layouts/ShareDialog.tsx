@@ -5,8 +5,9 @@ import { api, type CollaboratorSummary, type InviteSummary } from '../api';
 import { clubsICanAddTo } from '../owners/OwnerControls';
 import { HelpButton } from '../help/HelpButton';
 import { CatalogBadge, useCatalogStatus, useIsDemo } from '../catalog/ShareToCatalog';
-import { askConfirm, confirmDelete, showToast } from '../ui/ConfirmDialog';
+import { askConfirm, confirmDelete, showToast, toastFailed } from '../ui/ConfirmDialog';
 import { useEscape } from '../editor/useEscape';
+import { failedToLoad, LoadFailed } from '../ui/LoadFailed';
 
 interface Props {
   layoutId: string;
@@ -118,6 +119,7 @@ export function ShareDialog({
         <AuditPanel layoutId={layoutId} />
 
         {list.isLoading && <p className="text-sm text-muted">Loading…</p>}
+        {failedToLoad(list) && <LoadFailed what="The people here" query={list} />}
         {list.data && (
           <div className="space-y-3">
             <CollaboratorList
@@ -128,6 +130,8 @@ export function ShareDialog({
               onChange={() =>
                 qc.invalidateQueries({ queryKey: ['collaborators', layoutId] })
               }
+              // Left it yourself: nothing here is yours to see any more.
+              onLeft={onClose}
             />
             {list.data.invites.length > 0 && (
               <PendingInvites
@@ -247,12 +251,14 @@ function CollaboratorList({
   isOwner,
   collaborators,
   onChange,
+  onLeft,
 }: {
   layoutId: string;
   myUserId: string;
   isOwner: boolean;
   collaborators: CollaboratorSummary[];
   onChange: () => void;
+  onLeft: () => void;
 }) {
   return (
     <div>
@@ -274,6 +280,7 @@ function CollaboratorList({
             isSelf={c.userId === myUserId}
             isOwner={isOwner}
             onChange={onChange}
+            onLeft={onLeft}
           />
         ))}
       </ul>
@@ -287,21 +294,25 @@ function CollaboratorRow({
   isSelf,
   isOwner,
   onChange,
+  onLeft,
 }: {
   layoutId: string;
   collaborator: CollaboratorSummary;
   isSelf: boolean;
   isOwner: boolean;
   onChange: () => void;
+  onLeft: () => void;
 }) {
   const change = useMutation({
     mutationFn: (role: 'viewer' | 'editor') =>
       api.collaborators.changeRole(layoutId, collaborator.userId, role),
     onSuccess: onChange,
+    onError: toastFailed('change what they can do'),
   });
   const remove = useMutation({
     mutationFn: () => api.collaborators.remove(layoutId, collaborator.userId),
-    onSuccess: onChange,
+    onSuccess: isSelf ? onLeft : onChange,
+    onError: toastFailed(isSelf ? 'leave the layout' : 'take them off the layout'),
   });
 
   return (
@@ -371,6 +382,7 @@ function PendingInvites({
   const revoke = useMutation({
     mutationFn: (inviteId: string) => api.collaborators.revokeInvite(layoutId, inviteId),
     onSuccess: onChange,
+    onError: toastFailed('cancel the invite'),
   });
   return (
     <div>
@@ -676,6 +688,7 @@ function PublicShareSection({ layoutId }: { layoutId: string }) {
       qc.invalidateQueries({ queryKey: ['layout', layoutId] });
       qc.invalidateQueries({ queryKey: ['layouts'] });
     },
+    onError: toastFailed('turn on the public link'),
   });
   const disable = useMutation({
     mutationFn: () => api.layouts.disablePublicShare(layoutId),
@@ -683,6 +696,7 @@ function PublicShareSection({ layoutId }: { layoutId: string }) {
       qc.invalidateQueries({ queryKey: ['layout', layoutId] });
       qc.invalidateQueries({ queryKey: ['layouts'] });
     },
+    onError: toastFailed('turn off the public link'),
   });
 
   const token = layout.data?.layout.publicShareToken ?? null;

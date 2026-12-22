@@ -8,9 +8,10 @@ import { useQuery } from '@tanstack/react-query';
 import { api, type PartWire } from '../api';
 import { useEditorStore } from './editorStore';
 import { indexParts } from './partIndex';
-import { fuzzyScore, PartThumbnail } from './PartsPanel';
+import { fuzzyScore, PartThumbnail, partSearchText } from './PartsPanel';
 import { pushRecent } from './touchGesture';
 import { isTouchDrawTool, TouchDrawBar } from './TouchTools';
+import { failedToLoad, LoadFailed } from '../ui/LoadFailed';
 
 const RECENT_KEY = 'cld:recentParts';
 const MAX_RESULTS = 60;
@@ -249,7 +250,8 @@ export function TouchActionBar({ actions, onAddPart, onPaste, onTools, onSheets,
  * the part in the middle of the screen, picked, ready to drag.
  */
 export function AddPartSheet({ onPick, onClose }: { onPick: (part: PartWire) => void; onClose: () => void }) {
-  const { data, isLoading } = useQuery({ queryKey: ['parts-catalog'], queryFn: api.parts.catalog, staleTime: 60 * 1000 });
+  const catalog = useQuery({ queryKey: ['parts-catalog'], queryFn: api.parts.catalog, staleTime: 60 * 1000 });
+  const { data, isLoading } = catalog;
   const [filter, setFilter] = useState('');
   const [open, setOpen] = useState(false);
   const [recent] = useState(readRecent);
@@ -268,7 +270,7 @@ export function AddPartSheet({ onPick, onClose }: { onPick: (part: PartWire) => 
   }, [onClose]);
   const partsByKey = useMemo(() => indexParts(data?.parts), [data]);
   const recentParts = useMemo(
-    () => recent.map((k) => partsByKey.get(k.toLowerCase())).filter((p): p is PartWire => !!p),
+    () => recent.map((k) => partsByKey.get(k.toLowerCase())).filter((p): p is PartWire => !!p && !p.notListed),
     [recent, partsByKey],
   );
   const results = useMemo(() => {
@@ -276,7 +278,9 @@ export function AddPartSheet({ onPick, onClose }: { onPick: (part: PartWire) => 
     const needle = filter.trim().toLowerCase();
     const scored: { score: number; part: PartWire }[] = [];
     for (const p of data.parts) {
-      const score = fuzzyScore(needle, `${p.key} ${p.description}`.toLowerCase());
+      // Only used inside sets: never placed by itself (hiddenParts.ts).
+      if (p.notListed) continue;
+      const score = fuzzyScore(needle, partSearchText(p));
       if (score > 0) scored.push({ score, part: p });
     }
     scored.sort((a, b) => (needle && a.score !== b.score ? b.score - a.score : a.part.key.localeCompare(b.part.key)));
@@ -346,7 +350,8 @@ export function AddPartSheet({ onPick, onClose }: { onPick: (part: PartWire) => 
           )}
           <h3 className="mb-1 text-xs font-bold uppercase tracking-wide text-muted">{filter.trim() ? 'Matches' : 'All parts'}</h3>
           {isLoading && <p className="py-4 text-sm text-muted">Loading parts…</p>}
-          {!isLoading && results.length === 0 && <p className="py-4 text-sm text-muted">No parts match “{filter}”.</p>}
+          {failedToLoad(catalog) && <LoadFailed what="The parts" query={catalog} />}
+          {data && results.length === 0 && <p className="py-4 text-sm text-muted">{filter.trim() ? `No parts match “${filter}”.` : 'There are no parts on this site yet.'}</p>}
           <ul className="flex flex-col gap-1">
             {results.map((p) => (
               <li key={p.key}>
@@ -359,7 +364,7 @@ export function AddPartSheet({ onPick, onClose }: { onPick: (part: PartWire) => 
                   <PartThumbnail part={p} partsByKey={partsByKey} imgCls="h-11 w-11 shrink-0" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-bold">{p.description || p.partNumber}</span>
-                    <span className="block truncate text-xs text-muted">{p.key}</span>
+                    <span className="block truncate text-xs text-muted">{p.source === 'custom' ? p.partNumber : p.key}</span>
                   </span>
                 </button>
               </li>

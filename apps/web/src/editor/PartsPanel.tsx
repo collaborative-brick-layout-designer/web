@@ -6,6 +6,7 @@ import { indexParts } from './partIndex';
 import type { BbmMap } from '@cld/model';
 import { countUsage, effectiveLimit } from './budgetUsage';
 import { useEditorStore } from './editorStore';
+import { failedToLoad, LoadFailed } from '../ui/LoadFailed';
 import { UploadPartDialog } from '../parts/UploadPartDialog';
 import { CatalogPartsDialog } from '../catalog/CatalogPartsDialog';
 import { IconSizeSlider, tileMinWidth, useListIconSize, useResizeGestures } from './listIconSize';
@@ -25,6 +26,15 @@ interface PartContextMenu {
 }
 
 const ALL_CATEGORIES = '__all__';
+
+/**
+ * What a search for a part looks through, as on the desktop (PartsBrowser.cpp:242):
+ * "<key> <description>", lowercased. A custom part's key is "custom:<id>": its
+ * number is what people know it by.
+ */
+export function partSearchText(p: PartWire): string {
+  return (p.source === 'custom' ? `${p.partNumber} ${p.key} ${p.description}` : `${p.key} ${p.description}`).toLowerCase();
+}
 
 
 /**
@@ -93,12 +103,13 @@ export const PartsPanel = memo(function PartsPanel({
     return () => window.removeEventListener('mousedown', onDown);
   }, [ctxMenu]);
 
-  const { data, isLoading } = useQuery({
+  const catalogQuery = useQuery({
     queryKey: ['parts-catalog'],
     queryFn: api.parts.catalog,
     staleTime: 60 * 1000,
     refetchOnWindowFocus: true,
   });
+  const { data, isLoading } = catalogQuery;
   const [filter, setFilter] = useState('');
   const [category, setCategory] = useState<string>(ALL_CATEGORIES);
   // Parts only used inside sets (<NotListedInLibrary>) are left out unless
@@ -155,11 +166,7 @@ export const PartsPanel = memo(function PartsPanel({
         // (A part picked with Use as Model shows, hidden or not.)
         if (p.notListed && !showHidden && p.key !== selectedTile) continue;
       }
-      // Same fuzzy hay as desktop (PartsBrowser.cpp:242):
-      //   "<key> <description>" lowercased.
-      // A custom part's key is "custom:<id>": its number is what people know it by, as on desktop.
-      const hay = (p.source === 'custom' ? `${p.partNumber} ${p.key} ${p.description}` : `${p.key} ${p.description}`).toLowerCase();
-      const score = fuzzyScore(needle, hay);
+      const score = fuzzyScore(needle, partSearchText(p));
       if (score <= 0) continue;
       // A part is budgeted when its limit is above 0 (BudgetSession::isBudgeted).
       if (hasBudget && showOnlyBudgeted && effectiveLimit(budgetLimits!, p.key, defaultInfinite) <= 0) continue;
@@ -270,7 +277,8 @@ export const PartsPanel = memo(function PartsPanel({
       {/* Never squeezed to nothing: a row of parts stays in view however small the panel (the links above may wrap). */}
       <div ref={listRef} className="flex-1 min-h-24 overflow-y-auto touch-pan-y">
         {isLoading && <p className="p-3 text-xs text-muted">Loading catalog…</p>}
-        {!isLoading && visible.length === 0 && (
+        {failedToLoad(catalogQuery) && <LoadFailed what="The parts" query={catalogQuery} className="m-2 text-xs" />}
+        {data && visible.length === 0 && (
           <p className="p-3 text-xs text-muted">No parts match this filter.</p>
         )}
         {/*

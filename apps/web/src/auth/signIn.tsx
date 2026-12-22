@@ -4,6 +4,7 @@
 import { Link, Navigate, useLocation, useNavigate, type LinkProps } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
+import { toastFailed } from '../ui/ConfirmDialog';
 
 /**
  * Whether `raw` is a path on this site. Browsers drop tabs and line breaks
@@ -62,6 +63,7 @@ export function SwitchAccountButton({ className = '', label = 'Sign out and use 
       qc.clear();
       navigate(loginPath(here), { replace: true });
     },
+    onError: toastFailed('sign out'),
   });
   return (
     <button

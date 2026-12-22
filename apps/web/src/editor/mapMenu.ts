@@ -260,7 +260,7 @@ export function phoneMapEntries(a: PhoneMapActions, t: PhoneMapToggles, editing:
     { kind: 'item', id: 'general-info', label: 'General info…', hidden: viewing, onSelect: a.generalInfo },
     { kind: 'item', id: 'background-color', label: 'Background color…', hidden: viewing, onSelect: a.backgroundColor },
     { kind: 'item', id: 'background-image', label: 'Background image…', hidden: viewing, onSelect: a.backgroundImage },
-    { kind: 'item', id: 'find', label: 'Find & Replace…', onSelect: a.find },
+    { kind: 'item', id: 'find', label: editing ? 'Find & Replace…' : 'Find…', onSelect: a.find },
     { kind: 'item', id: 'places', label: 'Places', onSelect: a.places },
     { kind: 'item', id: 'live-ops', label: 'Live Ops', hidden: () => !a.liveOps, onSelect: () => a.liveOps?.() },
     sep,

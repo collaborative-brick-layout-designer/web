@@ -93,6 +93,11 @@ test("opens from a layout's Map menu and saves the venue into the layout", async
   await expect(page.locator('canvas').first()).toBeVisible({ timeout: 15000 });
   await page.waitForTimeout(1000); // live sync settles
 
+  // A part on the map, picked: the designer's keys must not reach it.
+  await page.getByPlaceholder('Search parts (name or number)').first().fill('narrow gauge track straight 4 x 16');
+  await page.locator('[title*="(ts_narrowgauge_straight.8)"]').first().dblclick();
+  await expect(page.locator('footer')).toContainText('selected: 1');
+
   await mapMenu(page, 'Venue', 'Open venue designer…');
   await expect(page.getByRole('navigation', { name: 'Tools', exact: true })).toBeVisible();
   await page.keyboard.press('r');
@@ -101,9 +106,17 @@ test("opens from a layout's Map menu and saves the venue into the layout", async
   await typeKeys(page, "30'x15'");
   await page.keyboard.press('Enter');
   await expect(page.getByText('Venue 30′ 0″ × 15′ 0″')).toBeVisible();
+  // Undo and redo the room, and Delete with nothing picked in here: the layout behind keeps its part.
+  await page.keyboard.press('Control+z');
+  await expect(page.getByText('Venue 30′ 0″ × 15′ 0″')).toHaveCount(0);
+  await page.keyboard.press('Control+y');
+  await expect(page.getByText('Venue 30′ 0″ × 15′ 0″')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Delete');
   await page.getByRole('button', { name: 'Save to layout' }).click();
   await expect(page.getByText('unsaved')).toHaveCount(0);
   await page.getByRole('button', { name: 'Close' }).click();
+  await expect(page.locator('footer')).toContainText('selected: 1');
 
   // The layout's sidecar now holds the venue, four walls.
   await expect

@@ -21,6 +21,7 @@ import { DesktopOnlySteps } from './DesktopOnly';
 import { ImportDialog } from '../import/ImportDialog';
 import { canImport, importApi } from '../import/importApi';
 import { OPEN_FORMATS_LINE, OPEN_PICKER_ACCEPT, sortFiles, titleFromFileName, type DesktopOnlyFormat } from './openFiles';
+import { mayLeaveEditor } from '../editor/leaveGuard';
 
 let pickerInput: HTMLInputElement | null = null;
 
@@ -73,6 +74,8 @@ export function FileOpener() {
     if (sorted.kind === 'unknown') return setMessage({ kind: 'unknown', name: sorted.file.name });
     const files = sorted.files;
     const first = files[0]!.name;
+    // It opens in place of the module or layout being edited: anything unsaved there is asked about first.
+    if (!(await mayLeaveEditor())) return;
     setBusy(first);
     try {
       let layouts: DroppedLayout[];

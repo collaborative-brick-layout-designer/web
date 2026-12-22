@@ -10,7 +10,7 @@ import { useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, apiGet, apiSend, type OrgDetail } from '../api';
-import { showToast, typedMatches } from '../ui/ConfirmDialog';
+import { showToast, typedMatches, toastFailed } from '../ui/ConfirmDialog';
 import { ExportRow, type DataExport } from '../privacy/MyDataSection';
 import { plural } from '../ui/plural';
 
@@ -105,6 +105,7 @@ function DeletePlan({
   const startExport = useMutation({
     mutationFn: () => clubDeletionApi.startExport(org.slug),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['club-exports', org.slug] }),
+    onError: toastFailed('start the download'),
   });
   const [dest, setDest] = useState('');
   const move = useMutation({
@@ -116,6 +117,7 @@ function DeletePlan({
       void qc.invalidateQueries({ queryKey: ['layouts'] });
       void qc.invalidateQueries({ queryKey: ['modules'] });
     },
+    onError: toastFailed('move them'),
   });
   const [catalog, setCatalog] = useState<'hand' | 'takedown'>('hand');
   const [heir, setHeir] = useState(myUserId);
@@ -131,6 +133,7 @@ function DeletePlan({
       );
       navigate('/orgs#being-deleted', { replace: true });
     },
+    onError: toastFailed('delete the club'),
   });
   if (summary.isLoading) return <p className="text-sm text-muted">Working out what would happen…</p>;
   if (!summary.data) return <p className="text-sm text-danger">{(summary.error as Error | null)?.message ?? 'Could not load this.'}</p>;

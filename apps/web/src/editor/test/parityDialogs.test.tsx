@@ -29,12 +29,12 @@ const FIND_PARTS = [
   { key: '2865.8', partNumber: '2865', colorCode: '8', description: '9V Straight Track' },
 ].map((p) => ({ ...p, spritePath: '', source: 'bundled' }) as unknown as PartWire);
 
-function findDialog(doc: Y.Doc) {
+function findDialog(doc: Y.Doc, readOnly = false) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   qc.setQueryData(['parts-catalog'], { parts: FIND_PARTS });
   const ui = () => (
     <QueryClientProvider client={qc}>
-      <FindDialog map={docToBbm(doc)} doc={doc} onClose={() => {}} />
+      <FindDialog map={docToBbm(doc)} doc={doc} readOnly={readOnly} onClose={() => {}} />
     </QueryClientProvider>
   );
   const r = render(ui());
@@ -181,6 +181,15 @@ describe('FindDialog', () => {
     await vi.waitFor(() => expect(parts(doc)).toEqual(['3001.1', '3001.1', '3001.5']));
     rerender();
     expect(screen.getByText('2 matches')).toBeTruthy();
+  });
+
+  it('someone who can’t change the layout now finds parts, and isn’t offered Replace', () => {
+    findDialog(seeded(), true);
+    expect(screen.getByRole('dialog', { name: 'Find' })).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText('Search…'), { target: { value: '3001.1' } });
+    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    expect(screen.queryByRole('button', { name: /Replace/ })).toBeNull();
+    expect(screen.queryByLabelText('Replace')).toBeNull();
   });
 
   it('Replace all rewrites every match in one undo step', async () => {

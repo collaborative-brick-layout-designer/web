@@ -23,7 +23,7 @@ import { aRole, atLeast, byStrongestRole, CLUB_ROLES, memberRoleNames, roleLabel
 import { WarnForm, WarningHistory } from '../notices/Notices';
 import { MemberRoleChips } from './ClubRoles';
 import { clubCan, type ClubPermission } from './clubPermissions';
-import { askConfirm, confirmDelete } from '../ui/ConfirmDialog';
+import { askConfirm, confirmDelete, toastFailed } from '../ui/ConfirmDialog';
 
 const card = 'space-y-3 rounded-section border border-line bg-panel p-4';
 const btn = 'tap-target inline-flex items-center justify-center rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-soft disabled:opacity-50';
@@ -520,7 +520,7 @@ export function PendingInvitesSection({
     },
     onError: (e: Error) => setNote(e.message),
   });
-  const cancel = useMutation({ mutationFn: (id: string) => api.orgs.revokeInvite(slug, id), onSuccess: refresh });
+  const cancel = useMutation({ mutationFn: (id: string) => api.orgs.revokeInvite(slug, id), onSuccess: refresh, onError: toastFailed('cancel the invite') });
   return (
     <Section title={`Waiting to join (${invites.length})`}>
       {invites.length === 0 ? (

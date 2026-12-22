@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiGet, apiSend, friendlyErrorMessage } from '../../api';
 import { HelpButton } from '../../help/HelpButton';
 import { Loading } from './shared';
+import { failedToLoad, LoadFailed } from '../../ui/LoadFailed';
 
 interface LibraryRow {
   present: boolean;
@@ -72,6 +73,7 @@ export function ImportsTab() {
     onError: (e: Error) => setErr(e.message),
   });
 
+  if (failedToLoad(q)) return <LoadFailed what="The import settings" query={q} />;
   if (!q.data) return <Loading />;
   const d = q.data;
   return (

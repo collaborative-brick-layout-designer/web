@@ -14,6 +14,7 @@ import { ClubCollectionsSection } from '../catalog/Collections';
 import { TrustedBadge } from '../catalog/TrustedBadge';
 import { creditText } from '../owners/owners';
 import { ClubPartnersSection } from './ClubPartners';
+import { failedToLoad, LoadFailed } from '../ui/LoadFailed';
 
 export function OrgDetailPage() {
   const params = useParams<{ slug: string }>();
@@ -111,6 +112,7 @@ function OrgPartLibraries({ slug }: { slug: string }) {
   });
 
   if (libs.isLoading) return <p className="text-sm text-muted">Loading…</p>;
+  if (failedToLoad(libs)) return <LoadFailed what="The part packs" query={libs} />;
   if (!libs.data || libs.data.libraries.length === 0) {
     return (
       <p className="text-sm text-muted">
