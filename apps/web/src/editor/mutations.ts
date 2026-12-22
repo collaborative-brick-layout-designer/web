@@ -3083,8 +3083,8 @@ export function setSwitch(doc: Y.Doc, key: string, exit: number | null, session:
   const was = readSwitchStatesFromDoc(doc)[key] ?? null;
   doc.transact(() => {
     writeSwitchStates(doc, { [key]: exit }, session ? undefined : bricksInDoc(doc));
-    if (session) writeLog(doc, session.id, session.userId, 'switch', key, was, exit);
   }, LOCAL_ORIGIN);
+  if (session) writeLog(doc, session.id, session.userId, 'switch', key, was, exit);
   return '';
 }
 

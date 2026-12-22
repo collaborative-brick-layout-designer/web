@@ -7,11 +7,12 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import * as Y from 'yjs';
-import { OPS_JOBS_KEY, OPS_LOG_KEY, OPS_SESSIONS_KEY, readRecordsFromDoc, readPartLinksFromDoc, readSidecarCache, readPlacesFromDoc, ROLLING_STOCK_KEY, TRAINS_KEY, writeRecord } from '@cld/ydoc';
+import { OPS_JOBS_KEY, OPS_LOG_KEY, OPS_SESSIONS_KEY, readRecordsFromDoc, readPartLinksFromDoc, readSidecarCache, readPlacesFromDoc, readSwitchStatesFromDoc, ROLLING_STOCK_KEY, TRAINS_KEY, writeRecord } from '@cld/ydoc';
 import {
   asJob,
   asLogEntry,
   asSession,
+  jobStatus,
   opsReach,
   putBack,
   reachPlaces,
@@ -41,6 +42,14 @@ export interface SessionState {
 }
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/**
+ * Not an undo step: the log is only ever added to, and a session that ended
+ * stays ended (the server refuses an undo of either, and the page then
+ * loads the layout again). An undo of a move is logged as a move back
+ * (logUndone).
+ */
+const SESSION_ORIGIN = Symbol('cld-session');
 
 /** The places as a role's reach covers them: a module's places, its parts; a layout's, its spots' track and the track joined to it. */
 function placesForReach(doc: Y.Doc) {
@@ -135,14 +144,38 @@ export function setSession(doc: Y.Doc, id: string, fields: Partial<Pick<OpsSessi
   doc.transact(() => writeRecord(doc, OPS_SESSIONS_KEY, { id, ...plain }), LOCAL_ORIGIN);
 }
 
-/** A log entry, by you, for the running or paused session. Call inside the caller's transaction. */
+/** A log entry, by you, for the running or paused session. Call after what it logs, not inside its undo step. */
 export function writeLog(doc: Y.Doc, session: string, by: string, kind: string, what: string, from: unknown, to: unknown, note = '', now = Date.now()): void {
   if (by === '') return;
   const id = `log-${makeId()}`;
-  writeRecord(doc, OPS_LOG_KEY, { id, session, at: now, by, kind, what: what.slice(0, 256), from: from ?? null, to: to ?? null, note: note.slice(0, 200) });
+  doc.transact(() => writeRecord(doc, OPS_LOG_KEY, { id, session, at: now, by, kind, what: what.slice(0, 256), from: from ?? null, to: to ?? null, note: note.slice(0, 200) }), SESSION_ORIGIN);
 }
 
-/** Start a session, or carry on a paused one: you are its host. One undo step. */
+/** What a session's log follows: where each cut with cars stands, each switch, each job's status. */
+function logged(doc: Y.Doc): Map<string, { kind: string; what: string; value: unknown; cars: string }> {
+  const out = new Map<string, { kind: string; what: string; value: unknown; cars: string }>();
+  for (const t of readRecordsFromDoc(doc, TRAINS_KEY)) if (Array.isArray(t.units) && t.units.length > 0) out.set(`move ${t.id}`, { kind: 'move', what: t.id, value: t.position ?? null, cars: JSON.stringify(t.units) });
+  for (const [key, exit] of Object.entries(readSwitchStatesFromDoc(doc))) out.set(`switch ${key}`, { kind: 'switch', what: key, value: exit, cars: '' });
+  for (const j of readRecordsFromDoc(doc, OPS_JOBS_KEY)) out.set(`job ${j.id}`, { kind: 'job', what: j.id, value: jobStatus({ status: j.status }), cars: '' });
+  return out;
+}
+
+/** Undo or redo (`step`) while a session runs: what it put back is logged too, so the log still says where every car went. */
+export function logUndone(doc: Y.Doc, session: { id: string; userId: string } | null, step: () => void): void {
+  if (!session) return step();
+  const was = logged(doc);
+  step();
+  const now = logged(doc);
+  for (const [at, n] of now) {
+    const w = was.get(at);
+    if (JSON.stringify(w?.value ?? null) === JSON.stringify(n.value) && (w?.cars ?? '') === n.cars) continue;
+    writeLog(doc, session.id, session.userId, n.kind, n.what, n.kind === 'job' ? null : (w?.value ?? null), n.value);
+  }
+  // (A switch back on its default has no setting.)
+  for (const [at, w] of was) if (w.kind === 'switch' && !now.has(at)) writeLog(doc, session.id, session.userId, 'switch', w.what, w.value, null);
+}
+
+/** Start a session, or carry on a paused one: you are its host. A new one starts with every job waiting (the last session left them out or done). */
 export function startSession(doc: Y.Doc, id: string, userId: string, layoutId: string, now = Date.now()): string | null {
   const all = readRecordsFromDoc(doc, OPS_SESSIONS_KEY).map((r) => asSession(r));
   const s = all.find((x) => x.id === id);
@@ -154,23 +187,24 @@ export function startSession(doc: Y.Doc, id: string, userId: string, layoutId: s
     if (s.status === 'setup') {
       fields.startedAt = now;
       fields.start = JSON.parse(JSON.stringify(sessionStart(readRecordsFromDoc(doc, TRAINS_KEY), readRecordsFromDoc(doc, ROLLING_STOCK_KEY))));
+      for (const j of readRecordsFromDoc(doc, OPS_JOBS_KEY)) if (jobStatus({ status: j.status }) !== 'waiting') writeRecord(doc, OPS_JOBS_KEY, { id: j.id, status: 'waiting' });
     }
     writeRecord(doc, OPS_SESSIONS_KEY, fields as { id: string });
     // (A log entry is for a session that runs or is paused already: carrying on is logged, the start is the session's startedAt.)
     if (s.status === 'paused') writeLog(doc, id, userId, 'status', id, 'paused', 'running', '', now);
-  }, LOCAL_ORIGIN);
+  }, SESSION_ORIGIN);
   return null;
 }
 
-/** Pause the running session (the sheets can be changed again). One undo step. */
+/** Pause the running session (the sheets can be changed again). */
 export function pauseSession(doc: Y.Doc, id: string, userId: string, now = Date.now()): void {
   doc.transact(() => {
     writeLog(doc, id, userId, 'status', id, 'running', 'paused', '', now);
     writeRecord(doc, OPS_SESSIONS_KEY, { id, status: 'paused' });
-  }, LOCAL_ORIGIN);
+  }, SESSION_ORIGIN);
 }
 
-/** End a session: leave the cars where they are, or put every car back where it started. One undo step. */
+/** End a session: leave the cars where they are, or put every car back where it started. */
 export function endSession(doc: Y.Doc, id: string, userId: string, carsBack: boolean, now = Date.now()): void {
   const s = readRecordsFromDoc(doc, OPS_SESSIONS_KEY).map((r) => asSession(r)).find((x) => x.id === id);
   if (!s) return;
@@ -187,15 +221,13 @@ export function endSession(doc: Y.Doc, id: string, userId: string, carsBack: boo
     }
     if (s.status === 'running' || s.status === 'paused') writeLog(doc, id, userId, 'status', id, s.status, 'ended', carsBack ? 'Every car put back' : '', now);
     writeRecord(doc, OPS_SESSIONS_KEY, { id, status: 'ended', endedAt: now });
-  }, LOCAL_ORIGIN);
+  }, SESSION_ORIGIN);
 }
 
 /** Send a job out, or mark it done (or waiting again). One undo step. */
 export function setJobStatus(doc: Y.Doc, job: string, status: 'waiting' | 'out' | 'done', session: string, userId: string, now = Date.now()): void {
-  doc.transact(() => {
-    writeRecord(doc, OPS_JOBS_KEY, { id: job, status });
-    if (session) writeLog(doc, session, userId, 'job', job, null, status, '', now);
-  }, LOCAL_ORIGIN);
+  doc.transact(() => writeRecord(doc, OPS_JOBS_KEY, { id: job, status }), LOCAL_ORIGIN);
+  if (session) writeLog(doc, session, userId, 'job', job, null, status, '', now);
 }
 
 /** The next session: its crew and clock copied over; the cars stay where this one left them. */

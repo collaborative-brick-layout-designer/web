@@ -137,6 +137,19 @@ test('a session with a viewer as crew: their car moves, another job’s doesn’
   await zoomAt(ben, 'c1');
   await dragCar(ben, 'c1', 3, 3);
   await expect.poll(async () => (await cutsOnServer(page, layout.id!))['cut-c1'], { timeout: 15000 }).not.toBe('1372@8');
+  // Picked, its bar shows under the session's banner, never over it.
+  await zoomAt(ben, 'c1');
+  await dragCar(ben, 'c1', 0, 0);
+  const [banner, bar] = [await ben.getByTestId('ops-session-banner').boundingBox(), await ben.getByTestId('car-bar').boundingBox()];
+  expect(bar!.y).toBeGreaterThanOrEqual(banner!.y + banner!.height);
+  await ben.getByTestId('car-bar').getByRole('button', { name: 'Close' }).click();
+  // Undo puts it back, and Redo moves it again: neither is refused, nothing is loaded again.
+  const moved = (await cutsOnServer(page, layout.id!))['cut-c1'];
+  await ben.keyboard.press('Control+z');
+  await expect.poll(async () => (await cutsOnServer(page, layout.id!))['cut-c1'], { timeout: 15000 }).toBe('1372@8');
+  await ben.keyboard.press('Control+Shift+z');
+  await expect.poll(async () => (await cutsOnServer(page, layout.id!))['cut-c1'], { timeout: 15000 }).toBe(moved);
+  await expect(ben.getByText(/wasn’t taken/)).toHaveCount(0);
   // The mill's car is another job's: it stays, and he is told why.
   await ben.getByRole('button', { name: 'Fit', exact: true }).click();
   await zoomAt(ben, 'c2');
@@ -158,6 +171,36 @@ test('a session with a viewer as crew: their car moves, another job’s doesn’
   await front.getByTestId('ops-session-next').click();
   await expect(front.getByTestId('ops-session-status')).toHaveText('Being set up: give people their roles, then start.');
   await expect(front.getByLabel('Ben Crew’s job')).toHaveValue('j1');
+  // It starts with every job waiting: the one that was out last time can be sent out again.
+  await front.getByTestId('ops-session-start').click();
+  await expect(front.locator('[data-board-job="j1"]').getByTestId('ops-board-status')).toHaveText('Waiting');
+  await front.locator('[data-board-job="j1"]').getByRole('button', { name: 'Send out' }).click();
+  await expect(front.locator('[data-board-job="j1"]').getByTestId('ops-board-status')).toHaveText('Out');
+  await benContext.close();
+});
+
+test('a club’s layout: a member who isn’t shared on it by name can be crew', async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  await signIn(page, ADA, 'Ada Host');
+  const benContext = await browser.newContext();
+  const ben = await benContext.newPage();
+  await signIn(ben, BEN, 'Ben Crew');
+  const club = await post(page, '/api/orgs', { name: `Ops Club ${ts}` });
+  const invite = await post(page, `/api/orgs/${club.slug}/invites`, { email: BEN, role: 'member' });
+  await post(ben, `/api/org-invites/${invite.token}`, {});
+  const layout = await post(page, '/api/layouts', { title: `Club night ${ts}`, bbm: BBM, sidecar: SIDECAR, orgSlug: club.slug });
+  await page.goto(`/editor/${layout.id}`);
+  await expect(page.locator('canvas').first()).toBeVisible({ timeout: 20000 });
+  await page.waitForTimeout(1000);
+  await mapMenu(page, 'Modules & sets', 'Live Ops');
+  const panel = page.getByTestId('ops-panel');
+  await panel.getByTestId('ops-tab-session').click();
+  await panel.getByTestId('ops-session-new').click();
+  await panel.getByTestId('ops-crew-pick').selectOption({ label: 'Ben Crew' });
+  await panel.getByTestId('ops-crew-add').click();
+  await panel.getByTestId('ops-session-start').click();
+  await ben.goto(`/editor/${layout.id}`);
+  await expect(ben.getByTestId('ops-session-banner')).toContainText('you’re the Crew', { timeout: 30000 });
   await benContext.close();
 });
 
