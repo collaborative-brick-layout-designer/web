@@ -24,6 +24,7 @@ export function catalogFromParts(parts: readonly PartWire[] | undefined): Catalo
       // would read as BlueBrick's "ignorable" (sleeper plates) in maps.
       spritePath: p.spritePath || (p.source === 'custom' && p.customPartId ? `custom:${p.customPartId}` : ''),
       pxPerStud: p.pxPerStud,
+      ...(p.sizedByGif ? { sizedByGif: true as const } : {}),
       connections: p.connections.map((c) => ({
         type: c.type,
         x: c.x,

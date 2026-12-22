@@ -73,6 +73,7 @@ export function parsePartXml(xml: string, input: ParseInput): PartMetadata {
   const snapMargin = readSnapMargin(root.SnapMargin);
   const pickShape = readPickShape(root.PickShape);
   const designer = readDesigner(root.Designer);
+  const imported = isImported(root, descriptions.en ?? '');
   const oldNames = readOldNames(root.OldNameList);
   const ldraw = readLDraw(root.LDraw);
   const trackDesigner = readTrackDesigner(root.TrackDesigner);
@@ -96,6 +97,7 @@ export function parsePartXml(xml: string, input: ParseInput): PartMetadata {
     xmlRelPath: input.xmlRelPath ?? '',
     // The desktop's range (PartsLibrary.cpp parsePartXml): 4 to 256, else 8.
     pxPerStud: Number.isFinite(pxPerStud) && pxPerStud >= 4 && pxPerStud <= 256 ? pxPerStud : 8,
+    ...(imported ? { imported: true as const } : {}),
     connections,
     subparts,
     canUngroup,
@@ -110,6 +112,19 @@ export function parsePartXml(xml: string, input: ParseInput): PartMetadata {
     ...(trackDesigner ? { trackDesigner } : {}),
     ...(fourDBrix ? { fourDBrix } : {}),
   };
+}
+
+/**
+ * As the desktop tells them: `<ImportedFrom file="...">`, `<ImportSource>`
+ * with a path, or the description desktop 1.2 gave its imports, which had
+ * neither ("Imported from yard.ldr (32 × 16 studs)").
+ */
+function isImported(root: RawNode, english: string): boolean {
+  if (/^Imported from .+ studs\)$/.test(english)) return true;
+  const from = root.ImportedFrom;
+  if (from && typeof from === 'object' && String((from as RawNode)['@file'] ?? '')) return true;
+  const source = root.ImportSource;
+  return !!source && typeof source === 'object' && text((source as RawNode).SourcePath).trim() !== '';
 }
 
 const num = (v: unknown): number => {

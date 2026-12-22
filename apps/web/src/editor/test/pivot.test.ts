@@ -34,7 +34,9 @@ const HULL = {
   ],
   subparts: [],
 } as unknown as PartWire;
-const parts = new Map([['hull.1', HULL]]);
+/** The same part with a 32 px a stud picture beside its .gif, which its <hull> is measured in. */
+const HD = { ...HULL, key: 'hd.1', partNumber: 'hd', pxPerStud: 32, spriteSize: { w: 128, h: 64 }, sizedByGif: true } as PartWire;
+const parts = new Map([['hull.1', HULL], ['hd.1', HD]]);
 const partOf = (pn: string) => parts.get(pn.toLowerCase());
 
 /** The hull brick with its pivot at (px, py). */
@@ -97,6 +99,29 @@ describe('pivot and box', () => {
     const fixed = staleAreaFix(stale, HULL)!;
     expect(fixed).toEqual({ x: 8, y: 4, width: 2, height: 2 });
     close(pivotOf({ displayArea: fixed, orientation: 0 }, HULL), 10, 5);
+  });
+});
+
+describe('a library part with a sharper picture beside its .gif', () => {
+  it('sits, connects and turns exactly as with the .gif alone', () => {
+    for (const o of [0, 22.5, 45, 90, 201]) {
+      const a = areaForPivot(HULL, o, { x: 10, y: 5 });
+      expect(areaForPivot(HD, o, { x: 10, y: 5 })).toEqual(a);
+      const b = { displayArea: a, orientation: o };
+      expect(connectionWorld(b, HD, 0)).toEqual(connectionWorld(b, HULL, 0));
+      expect(rotateAroundPivots([{ brick: b, part: HD }], 33)).toEqual(rotateAroundPivots([{ brick: b, part: HULL }], 33));
+      // A layout saved with the .gif (by vanilla BlueBrick, say) needs no fixing.
+      expect(staleAreaFix(b, HD)).toBeNull();
+    }
+  });
+
+  it('is left alone when a layout opens', () => {
+    const doc = createDefaultLayoutDoc();
+    const layerId = docToBbm(doc).layers.find((l) => l.type === 'brick')!.id;
+    const a = areaForPivot(HULL, 22.5, { x: 10, y: 5 });
+    placeBrick(doc, layerId, { partNumber: 'hd.1', x: a.x, y: a.y, width: a.width, height: a.height, orientation: 22.5 });
+    expect(fixStaleAreasInDoc(doc, parts)).toBe(0);
+    expect(docToBbm(doc).layers.flatMap((l) => (l.type === 'brick' ? l.bricks : []))[0]!.displayArea).toEqual(a);
   });
 });
 

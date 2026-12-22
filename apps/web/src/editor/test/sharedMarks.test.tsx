@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import type { BbmMap, Brick } from '@cld/model';
 import type { SharedPlaced } from '@cld/modules';
-import { clipConvex, convexHull, marksNote, marksText, polygonArea, sharedMarks, type MarkPart } from '../sharedMarks';
+import { clipConvex, convexHull, marksNote, marksText, partOutline, polygonArea, sharedMarks, type MarkPart } from '../sharedMarks';
 import { SharedModulesBar } from '../SharedModulesBar';
 
 const brick = (id: string, x: number, y: number, partNumber = 'plate.1', width = 4, height = 4, orientation = 0, linked: string[] = []): Brick =>
@@ -35,6 +35,19 @@ describe('polygons', () => {
     const shifted = sq.map((p) => ({ x: p.x + 1, y: p.y + 1 }));
     expect(polygonArea(clipConvex(sq, shifted))).toBeCloseTo(1, 9);
     expect(polygonArea(clipConvex(sq, shifted.map((p) => ({ x: p.x + 5, y: p.y }))))).toBe(0);
+  });
+});
+
+describe('a part’s outline', () => {
+  // No picture is loaded here, so it comes from the XML <hull>.
+  it('is the same with a sharper picture beside the .gif its <hull> is measured in', () => {
+    const hullPts = [{ x: 0, y: 0 }, { x: 63, y: 0 }, { x: 20, y: 15 }];
+    const gif: MarkPart = { pxPerStud: 8, spriteSize: { w: 64, h: 16 }, hullPts };
+    const hd: MarkPart = { pxPerStud: 32, spriteSize: { w: 256, h: 64 }, hullPts, sizedByGif: true };
+    const b = brick('a', 3, 5, 'x.1', 8, 2, 30);
+    const outline = partOutline(b, gif);
+    expect(outline).toHaveLength(3);
+    expect(partOutline(b, hd)).toEqual(outline);
   });
 });
 
