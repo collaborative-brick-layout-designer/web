@@ -103,7 +103,8 @@ function History({ layoutId }: { layoutId: string }) {
     onError: (e: Error) => setError(e.message),
   });
 
-  if (layout.isError || list.isError) {
+  // (Asked again after every edit: one that fails, the server restarting, leaves what is shown as it is.)
+  if ((layout.isError && !layout.data) || (list.isError && !list.data)) {
     return (
       <div className="grid min-h-screen place-items-center p-8 text-center">
         <div>

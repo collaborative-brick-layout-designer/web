@@ -4,6 +4,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import * as Y from 'yjs';
 import networkFile from '../../../../../fixtures/contracts/route-search.json?raw';
 import { readSidecar, writeSidecar, type Place } from '@cld/bbm';
@@ -17,6 +18,7 @@ import {
 } from '../ops';
 import { placeGroups, removePlace, savePlace, spotKey, spotNow } from '../places';
 import { forRoster, fromRoster, removeStock, saveStock, updatedFromRoster } from '../trains';
+import { newSession, readSessionState, startSession } from '../sessions';
 import { createUndoManager, stepWhole } from '../useUndoManager';
 
 afterEach(cleanup);
@@ -436,6 +438,21 @@ describe('the panel', () => {
     expect(readOps(doc).waybills.get(w)!.leg).toBe(1);
     expect(readStanding(doc).stock.get('a')!.opsLoad).toBe('loaded');
     restartWaybill(doc, 'nothing');
+  });
+
+  it('in a session, a car standing where your role doesn’t reach isn’t taken off the track from here (the server would refuse it)', () => {
+    const doc = layout();
+    bound(doc, 'a', 'world');
+    const id = newSession(doc);
+    startSession(doc, id, 'host', 'L1');
+    const as = (userId: string) => {
+      const r = render(<QueryClientProvider client={new QueryClient()}><LiveOpsPanel doc={doc} net={net} states={{}} view={view(doc)} isViewer={false} open={{ tab: 'waybills', waybill: view(doc).pockets.get('a')!.id, n: 1 }} onTrains={() => undefined} sessions={{ state: readSessionState(doc, userId, 'L1', false), canEdit: true, userId, layoutId: 'L1' }} /></QueryClientProvider>);
+      const said = [r.queryByTestId('ops-delivered') !== null, r.getByTestId('ops-waybill').textContent!.includes('another role’s in this session')];
+      r.unmount();
+      return said;
+    };
+    expect(as('host')).toEqual([true, false]);
+    expect(as('someone-who-edits')).toEqual([false, true]);
   });
 
   it('has no dead ends: no places, no cars; and a viewer changes nothing', () => {

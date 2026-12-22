@@ -88,9 +88,13 @@ describe('Delete my account', () => {
     const bobs = (await app.inject({ method: 'POST', url: '/api/layouts', headers: h(bob), payload: { title: 'Bob’s' } })).json().id;
     await db.insert(schema.layoutCollaborators).values({ layoutId: bobs, userId: ann.id, role: 'editor', addedAt: new Date() });
 
+    const stock = { ownerUserId: ann.id, number: '4014', name: 'Big Boy', data: '{}', createdBy: ann.id, createdAt: new Date(), updatedAt: new Date() };
+    await db.insert(schema.rollingStock).values([{ ...stock, id: 'rs-1' }, { ...stock, id: 'rs-2', ownerUserId: null, ownerOrgId: org!.id }]);
+
     const s = await summary(app, ann);
+    expect(s.ownedAlone.rollingStock).toEqual([{ id: 'rs-1', name: '4014 Big Boy' }]);
     expect(s.ownedAlone.layouts.map((l: { name: string }) => l.name)).toEqual(['Mine']);
-    expect(s.madeForClubs).toBe(1);
+    expect(s.madeForClubs).toBe(2);
     expect(s.sharedWithThem).toBe(1);
     expect(s.clubs).toEqual([expect.objectContaining({ name: 'Train Club', role: 'member', onlyMember: false, lastAdmin: false })]);
     expect(s.blockers).toEqual([]);

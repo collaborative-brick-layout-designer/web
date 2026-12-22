@@ -1014,7 +1014,7 @@ function Editor({ layoutId, docState, moduleMode }: { layoutId: string; docState
         states={editorSwitchStates}
         view={opsNow}
         isViewer={viewOnly}
-        sessions={moduleMode || !sessionState ? null : { state: sessionState, canEdit: role === 'owner' || role === 'editor', userId: me.data?.user?.id ?? '', layoutId }}
+        sessions={moduleMode || !sessionState ? null : { state: sessionState, canEdit: role === 'owner' || role === 'editor', userId: me.data?.user?.id ?? '', layoutId, clubSlug: myOrgs.data?.orgs.find((o) => o.id === meta.data?.layout.ownerOrgId)?.slug }}
         open={opsOpen}
         touch={touch}
         onPrint={moduleMode ? undefined : () => setShowPrintPaperwork(true)}
@@ -5680,10 +5680,16 @@ function Canvas({
       )}
       </Suspense>
       {runMode && !opsBanner && <RunModeBanner />}
-      {opsBanner && <OpsSessionBanner text={opsBanner} clock={opsSession?.clock ?? null} />}
+      {/* In a session a picked car's bar goes under the banner, not over it. */}
+      {opsBanner && (
+        <div className="pointer-events-none absolute left-1/2 top-3 z-20 flex w-[95%] -translate-x-1/2 flex-col items-center gap-2">
+          <OpsSessionBanner text={opsBanner} clock={opsSession?.clock ?? null} />
+          {carsMove && trackNet && <CarBar doc={doc} net={trackNet} trains={trains} stock={stockById} states={switchStates} groups={placeGroups} under />}
+        </div>
+      )}
       {runMode && <RunPanel doc={doc} trains={runnable} routes={routes} statuses={routeStatuses} placed={placedTrains} scale={trainScale} isViewer={isViewer} top={phone} />}
       {placingTrain && <TrainPlaceBanner name={placingName} />}
-      {carsMove && trackNet && <CarBar doc={doc} net={trackNet} trains={trains} stock={stockById} states={switchStates} groups={placeGroups} />}
+      {!opsBanner && carsMove && trackNet && <CarBar doc={doc} net={trackNet} trains={trains} stock={stockById} states={switchStates} groups={placeGroups} />}
       {placePick && <PlacePickBanner newOne={!placePick.place} module={typeof placePick.owner === 'string' ? placeGroups.find((g) => g.owner === placePick.owner)?.name : undefined} />}
       {routeDraft && <RouteDraftBanner doc={doc} draft={routeDraft} found={draftFound} routes={routes} trainName={routeDraft.train ? trains.find((t) => t.id === routeDraft.train)?.name : undefined} />}
       <SetUpdatesBar updates={setUpdates} onUpdate={updatePlacedSets} onShow={showPlacedSets} top={phone} />
@@ -7512,8 +7518,9 @@ function TrainPlaceBanner({ name }: { name: string }) {
 /** A session runs (Live Ops design 4.4): who you are in it; the sheets are locked. */
 function OpsSessionBanner({ text, clock }: { text: string; clock: { session: OpsSession; log: LogEntry[] } | null }) {
   return (
-    <div role="status" data-testid="ops-session-banner" className="pointer-events-auto absolute left-1/2 top-3 z-20 flex max-w-[95%] -translate-x-1/2 flex-wrap items-center gap-2 rounded-2xl border border-line bg-panel px-4 py-2 text-sm shadow-pop">
-      <span>
+    <div data-testid="ops-session-banner" className="pointer-events-auto flex max-w-full flex-wrap items-center gap-2 rounded-2xl border border-line bg-panel px-4 py-2 text-sm shadow-pop">
+      {/* (Only the words are read out: the clock ticks.) */}
+      <span role="status">
         <b>{text}.</b> The track is locked while it runs.
       </span>
       {clock && <FastClock session={clock.session} log={clock.log} className="font-semibold tabular-nums" />}

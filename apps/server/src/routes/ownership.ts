@@ -45,6 +45,7 @@ import { postClubNote } from './warnings.js';
 import { perPerson } from '../utils/rateLimits.js';
 import { clearPendingLayoutShares, clearPendingModuleShares, clearPendingPartShares, handedOverIds } from '../access/pendingShares.js';
 import { notifyAccessChanged } from '../ws/liveAccess.js';
+import { syncStoredLayout } from '../sharedModules/placed.js';
 import { emptyPlan, planSetCopy, planSetMove, type SetMovePlan } from '../access/setMoves.js';
 
 const KINDS: { kind: CreditKind; path: string; token: 'layouts:write' | 'parts:write' | 'venues:write'; word: string }[] = [
@@ -141,7 +142,7 @@ export async function returnToAuthor(
   const org = await db.select().from(schema.orgs).where(eq(schema.orgs.id, orgId)).get();
   if (!org) return refuse(404, 'not_found');
   const toAuthor: Subject = { kind: 'user', id: authorUser.id };
-  const copyId = randomUUID();
+  let copyId: string = randomUUID();
   const now = new Date();
   // Each kind: check the author has room, then in one transaction write
   // the club's copy, hand the original over and point the club's catalog
@@ -154,13 +155,15 @@ export async function returnToAuthor(
     const refusal = await checkGrowth({ actor, owner: toAuthor, add: { layouts: 1, bytes } });
     if (refusal) return refuse(refusal.status, (refusal.body as { error?: string }).error ?? 'limit', (refusal.body as { message?: string }).message);
     const prepared = await prepareLayoutCopy(src, { title: src.title, ownerUserId: null, ownerOrgId: orgId, createdBy: authorUser.id });
-    prepared.values.id = copyId;
+    // (The copy's own id: its background picture is stored and served by it.)
+    copyId = prepared.values.id;
     db.transaction((tx) => {
       tx.insert(schema.layouts).values(prepared.values).run();
       tx.update(schema.layouts).set({ ownerUserId: authorUser.id, ownerOrgId: null, updatedAt: now }).where(eq(schema.layouts.id, id)).run();
     });
     notifyAccessChanged({ layoutId: id });
     await prepared.copyBackground();
+    await syncStoredLayout(copyId);
     await clearPendingLayoutShares(id);
   } else if (kind === 'module') {
     const src = await db.select().from(schema.modules).where(eq(schema.modules.id, id)).get();

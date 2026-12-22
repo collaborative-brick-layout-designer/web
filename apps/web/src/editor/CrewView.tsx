@@ -149,7 +149,7 @@ export function CrewView({ view, state, userId, open = false }: Props) {
           )}
           {!list ? (
             <p className="text-xs text-muted">
-              {me.some((c) => c.role === 'crew') ? 'The host hasn’t given you a job yet.' : 'None of the jobs stop at your yard yet.'}
+              {view.jobs.length === 0 ? 'There are no jobs on this layout yet.' : me.some((c) => c.role === 'crew') ? 'The host hasn’t given you a job yet.' : 'None of the jobs stop at your yard yet.'}
             </p>
           ) : (
             <>

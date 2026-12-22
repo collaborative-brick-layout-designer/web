@@ -4,20 +4,27 @@
 // switch outside your role's reach left as it was with the reason; the
 // Session tab's words.
 
-import { describe, expect, it } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import * as Y from 'yjs';
 import networkFile from '../../../../../fixtures/contracts/route-search.json?raw';
 import { ensureRecordMaps, OPS_JOBS_KEY, OPS_LOG_KEY, OPS_SESSIONS_KEY, readRecordsFromDoc, readSwitchStatesFromDoc, TRAINS_KEY, writeRecord } from '@cld/ydoc';
-import { asStock, startDrag, TrackNetwork } from '@cld/parts-catalog/browser';
+import { asStock, replayLog, startDrag, TrackNetwork } from '@cld/parts-catalog/browser';
 import { putCarsOnTrack, readStanding, writeCutChange } from '../cuts';
 import { setSwitch } from '../mutations';
 import { outOfReach } from '../render/CarDragLayer';
 import { bannerText, crewMember, endSession, newSession, nextSession, pauseSession, readSessionState, setJobStatus, setSession, startSession } from '../sessions';
 import { saveStock } from '../trains';
+import { LOCAL_ORIGIN } from '../useLayoutDoc';
 import { OpsSessionTab } from '../OpsSessionTab';
-import type { OpsView } from '../ops';
+import { readOps, type OpsView } from '../ops';
+import { api } from '../../api';
+import { CarBar } from '../CarBar';
+import { useEditorStore } from '../editorStore';
+import { createUndoManager, undoAndPick, useUndoManager } from '../useUndoManager';
+
+afterEach(cleanup);
 
 const net0 = JSON.parse(networkFile) as { parts: Record<string, never>; bricks: { id: string; part: string; points: number[][]; connexions: never }[] };
 const net = new TrackNetwork(net0.bricks.map((b) => ({ id: b.id, partKey: b.part, conns: net0.parts[b.part]!, points: b.points.flat(), orientation: 0, connexions: b.connexions })));
@@ -135,6 +142,24 @@ describe('the Session tab', () => {
     expect(sessionOf(doc).status).toBe('setup');
   });
 
+  it('a club’s members can be crew of the club’s layout, beside the people it is shared with', async () => {
+    const doc = layout();
+    newSession(doc);
+    vi.spyOn(api.collaborators, 'list').mockResolvedValue({ collaborators: [{ userId: 'vic', displayName: 'Vic' }], invites: [] } as never);
+    vi.spyOn(api.orgs, 'members').mockResolvedValue({ members: [{ userId: 'mel', displayName: 'Mel' }, { userId: 'vic', displayName: 'Vic' }], invites: [] } as never);
+    const r = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <OpsSessionTab doc={doc} view={view} state={readSessionState(doc, 'alice', 'lay-1', false)} canEdit userId="alice" layoutId="lay-1" clubSlug="train-club" touch={false} />
+      </QueryClientProvider>,
+    );
+    await r.findByRole('option', { name: 'Mel' });
+    await r.findByRole('option', { name: 'Vic' });
+    fireEvent.change(r.getByTestId('ops-crew-pick'), { target: { value: 'mel' } });
+    fireEvent.click(r.getByTestId('ops-crew-add'));
+    expect(sessionOf(doc).crew).toMatchObject([{ userId: 'mel', name: 'Mel', role: 'crew' }]);
+    vi.restoreAllMocks();
+  });
+
   it('a running session: the host pauses and ends it with a choice; the dispatcher’s board', () => {
     const doc = layout();
     const id = newSession(doc);
@@ -145,5 +170,137 @@ describe('the Session tab', () => {
     expect(r.getByTestId('ops-end-dialog').textContent).toMatch(/Put every car back/);
     fireEvent.click(r.getByTestId('ops-end-leave'));
     expect(sessionOf(doc).status).toBe('ended');
+  });
+});
+
+describe('Undo while a session runs', () => {
+  afterEach(() => useEditorStore.setState({ opsSession: null }));
+  const logOf = (doc: Y.Doc, kind: string) => readRecordsFromDoc(doc, OPS_LOG_KEY).filter((e) => e.kind === kind);
+  /** The session as the editor holds it, for this person. */
+  const hold = (doc: Y.Doc, id: string, userId: string) => {
+    const session = { reach: readSessionState(doc, userId, 'lay-1', false).reach, id, userId, name: 'Session 1', clock: null };
+    act(() => useEditorStore.getState().setOpsSession(session));
+    return session;
+  };
+  const moveFirst = (doc: Y.Doc, session: Parameters<typeof writeCutChange>[3]) => {
+    const { trains, stock } = readStanding(doc);
+    writeCutChange(doc, startDrag(net, trains, stock, {}, trains[0]!.id, 0, 'new')!.to({ x: 10, y: 0 })!.change, Date.now(), session);
+  };
+
+  it('puts the cars back and leaves the log as it was, with the move back added', () => {
+    const doc = layout();
+    const id = newSession(doc);
+    startSession(doc, id, 'alice', 'lay-1');
+    const session = hold(doc, id, 'alice');
+    const um = createUndoManager(doc);
+    const was = readStanding(doc).trains.filter((t) => t.units.length > 0).map((t) => [t.id, t.position]);
+    moveFirst(doc, session);
+    const entries = readRecordsFromDoc(doc, OPS_LOG_KEY);
+    expect(entries.length).toBeGreaterThan(0);
+    undoAndPick(doc, um, 'undo');
+    expect(readStanding(doc).trains.filter((t) => t.units.length > 0).map((t) => [t.id, t.position])).toEqual(was);
+    // Each entry that was there still is, unchanged (the server refuses anything else).
+    const now = new Map(readRecordsFromDoc(doc, OPS_LOG_KEY).map((e) => [e.id, e]));
+    for (const e of entries) expect(now.get(e.id)).toEqual(e);
+    expect(replayLog(readSessionState(doc, 'alice', 'lay-1', false).running!.start!, readSessionState(doc, 'alice', 'lay-1', false).log, id)[was[0]![0] as string]).toEqual(was[0]![1]);
+    // A switch too, there and back.
+    setSwitch(doc, 'M/0', 1, session);
+    undoAndPick(doc, um, 'undo');
+    expect(readSwitchStatesFromDoc(doc)).toEqual({});
+    expect(logOf(doc, 'switch').map((e) => e.to)).toEqual(expect.arrayContaining([1, null]));
+    expect(logOf(doc, 'switch')).toHaveLength(2);
+  });
+
+  it('never reaches back to before the session (the track is locked); that work can be undone again once it is over', () => {
+    const doc = layout();
+    const { result } = renderHook(() => useUndoManager(doc));
+    act(() => doc.transact(() => doc.getMap('meta').set('author', 'Ada'), LOCAL_ORIGIN));
+    // (Edits within a moment are one step.)
+    act(() => result.current.manager!.stopCapturing());
+    let id = '';
+    act(() => void (id = newSession(doc)));
+    act(() => void startSession(doc, id, 'alice', 'lay-1'));
+    const session = hold(doc, id, 'alice');
+    expect(result.current.canUndo).toBe(false);
+    act(() => result.current.undo());
+    expect(sessionOf(doc, id).status).toBe('running');
+    act(() => moveFirst(doc, session));
+    expect(result.current.canUndo).toBe(true);
+    act(() => endSession(doc, id, 'alice', false));
+    act(() => useEditorStore.getState().setOpsSession(null));
+    // The move, then what was done before the session; never the session itself.
+    act(() => result.current.undo());
+    expect(doc.getMap('meta').get('author')).toBe('Ada');
+    act(() => result.current.undo());
+    expect(doc.getMap('meta').get('author')).toBeUndefined();
+    expect(sessionOf(doc, id).status).toBe('ended');
+  });
+});
+
+describe('a session after the last one', () => {
+  const board = (doc: Y.Doc) => {
+    const jobs = readOps(doc).jobs;
+    const view = { places: [], jobs, trains: [] } as unknown as OpsView;
+    return (
+      <QueryClientProvider client={new QueryClient()}>
+        <OpsSessionTab doc={doc} view={view} state={readSessionState(doc, 'alice', 'lay-1', false)} canEdit userId="alice" layoutId="lay-1" touch={false} />
+      </QueryClientProvider>
+    );
+  };
+
+  it('starts with every job waiting, and a job marked done by mistake goes out again', () => {
+    const doc = layout();
+    const first = newSession(doc);
+    startSession(doc, first, 'alice', 'lay-1');
+    setJobStatus(doc, 'j1', 'out', first, 'alice');
+    setJobStatus(doc, 'j1', 'done', first, 'alice');
+    endSession(doc, first, 'alice', false);
+    startSession(doc, nextSession(doc, readSessionState(doc, 'alice', 'lay-1', false).past[0]!), 'alice', 'lay-1');
+    const r = render(board(doc));
+    expect(r.getByTestId('ops-board-status').textContent).toBe('Waiting');
+    for (const [press, then] of [['Send out', 'Out'], ['Done', 'Done'], ['Send out again', 'Out']] as const) {
+      const b = r.getByRole('button', { name: press });
+      b.focus();
+      fireEvent.click(b);
+      r.rerender(board(doc));
+      expect(r.getByTestId('ops-board-status').textContent).toBe(then);
+      // The keyboard stays on the job's button.
+      expect(document.activeElement).toBe(b);
+    }
+  });
+
+  it('doesn’t ask to end the next session because the last one was ended meanwhile by someone else', () => {
+    const doc = layout();
+    const first = newSession(doc);
+    startSession(doc, first, 'alice', 'lay-1');
+    const r = render(board(doc));
+    fireEvent.click(r.getByTestId('ops-session-end'));
+    expect(r.getByTestId('ops-end-dialog')).toBeTruthy();
+    endSession(doc, first, 'owner', false);
+    r.rerender(board(doc));
+    newSession(doc);
+    r.rerender(board(doc));
+    expect(r.getByTestId('ops-session')).toBeTruthy();
+    expect(r.queryByTestId('ops-end-dialog')).toBeNull();
+  });
+});
+
+describe('a car’s bar in a session', () => {
+  afterEach(() => useEditorStore.setState({ opsSession: null, pickedCar: null }));
+  it('a dispatcher isn’t offered its load (the server refuses it from one who only views the layout)', () => {
+    const doc = layout();
+    const id = newSession(doc);
+    setSession(doc, id, { crew: [crewMember('dan', 'Dan', 'dispatcher')] });
+    startSession(doc, id, 'alice', 'lay-1');
+    const { trains, stock } = readStanding(doc);
+    const bar = (userId: string) => {
+      useEditorStore.setState({ pickedCar: 'a', opsSession: { reach: readSessionState(doc, userId, 'lay-1', false).reach, id, userId, name: 'S', clock: null } });
+      const r = render(<CarBar doc={doc} net={net} trains={trains} stock={stock} states={{}} groups={[]} />);
+      const offered = r.queryByTestId('car-load-loaded') !== null;
+      r.unmount();
+      return offered;
+    };
+    expect(bar('alice')).toBe(true);
+    expect(bar('dan')).toBe(false);
   });
 });
