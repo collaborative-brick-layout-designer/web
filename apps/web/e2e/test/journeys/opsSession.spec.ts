@@ -6,6 +6,9 @@
 // The board shows the job out; while the session runs Ada can't change
 // the track, and when she ends it every car goes back where it started.
 // The next session starts from it, with Ben as its crew again.
+//
+// And a yard on loose track: its yardmaster moves a car standing two pieces
+// of track from the yard's spot; a car past the crossover isn't theirs.
 
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -155,5 +158,51 @@ test('a session with a viewer as crew: their car moves, another job’s doesn’
   await front.getByTestId('ops-session-next').click();
   await expect(front.getByTestId('ops-session-status')).toHaveText('Being set up: give people their roles, then start.');
   await expect(front.getByLabel('Ben Crew’s job')).toHaveValue('j1');
+  await benContext.close();
+});
+
+test('a yardmaster works all of a yard’s loose track, as far as the crossover and no farther', async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  await signIn(page, ADA, 'Ada Host');
+  const benContext = await browser.newContext();
+  const ben = await benContext.newPage();
+  await signIn(ben, BEN, 'Ben Crew');
+  // The two loops meet only at the crossover (2098): the yard's spot is on 604 on the inner one, a car two
+  // pieces along it (604, 607, 574), another on the outer one.
+  const yard = { ...place('yard', 'East Yard', '604'), kind: 'yard' };
+  const sidecar = JSON.stringify({ schemaVersion: 1, bbmHashSha256: '', layoutPlaces: [yard], rollingStock: [car('c1', '101'), car('c2', '102')], trains: [cut('c1', '574'), cut('c2', '571')] });
+  const layout = await post(page, '/api/layouts', { title: `Yard night ${ts}`, bbm: BBM, sidecar });
+  const invite = await post(page, `/api/layouts/${layout.id}/invites`, { email: BEN, role: 'viewer' });
+  await post(ben, `/api/invites/${invite.token}`, {});
+  expect(await cutsOnServer(page, layout.id!)).toEqual({ 'cut-c1': '574@8', 'cut-c2': '571@8' });
+
+  await page.goto(`/editor/${layout.id}`);
+  await expect(page.locator('canvas').first()).toBeVisible({ timeout: 20000 });
+  await page.waitForTimeout(1000);
+  await mapMenu(page, 'Modules & sets', 'Live Ops');
+  const panel = page.getByTestId('ops-panel');
+  await panel.getByTestId('ops-tab-session').click();
+  await panel.getByTestId('ops-session-new').click();
+  await panel.getByTestId('ops-crew-pick').selectOption({ label: 'Ben Crew' });
+  await panel.getByTestId('ops-crew-add').click();
+  await panel.getByLabel('Ben Crew’s role').selectOption({ label: 'Yardmaster' });
+  await panel.getByLabel('Ben Crew’s yard').selectOption({ label: 'East Yard' });
+  await panel.getByTestId('ops-session-start').click();
+  await expect(page.getByTestId('ops-session-banner')).toContainText('you’re the Host');
+
+  await ben.goto(`/editor/${layout.id}`);
+  await expect(ben.locator('canvas').first()).toBeVisible({ timeout: 20000 });
+  await expect(ben.getByTestId('ops-session-banner')).toContainText('you’re the Yardmaster', { timeout: 15000 });
+  await expect.poll(async () => Object.keys(await cars(ben)).sort(), { timeout: 30000 }).toEqual(['c1', 'c2']);
+  await zoomAt(ben, 'c1');
+  await dragCar(ben, 'c1', 4, 0);
+  await expect.poll(async () => (await cutsOnServer(page, layout.id!))['cut-c1'], { timeout: 15000 }).not.toBe('574@8');
+  await expect(ben.getByText(/outside your role’s reach/)).toHaveCount(0);
+  // Past the crossover: it stays, and Ben is told why.
+  await ben.keyboard.press('f');
+  await zoomAt(ben, 'c2');
+  await dragCar(ben, 'c2', 4, 0);
+  await expect(ben.getByText(/outside your role’s reach/)).toBeVisible();
+  expect((await cutsOnServer(page, layout.id!))['cut-c2']).toBe('571@8');
   await benContext.close();
 });
