@@ -45,6 +45,7 @@ import { SettingsPage } from './settings/SettingsPage';
 import { PrefsProvider } from './theme/PrefsProvider';
 import { FileOpener } from './open/FileOpener';
 import { installModalFocus } from './ui/modalFocus';
+import { installRowFocus } from './ui/rowFocus';
 import './styles.css';
 
 // Heavy routes are code-split so the landing / auth pages don't download
@@ -83,6 +84,8 @@ watchKeyboard();
 reportDisplayMode();
 // Dialogs take the focus, keep Tab inside, and hand it back when they close.
 installModalFocus();
+// The focus moves on to the next row when the one it's in is deleted.
+installRowFocus();
 
 createRoot(root).render(
   <StrictMode>

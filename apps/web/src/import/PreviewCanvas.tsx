@@ -185,7 +185,7 @@ export function PreviewCanvas({ src, frame, turns, pxPerStud, dropped, onNudge, 
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
         onKeyDown={onKeyDown}
-        className="relative min-h-[45vh] flex-1 cursor-grab touch-none select-none overflow-hidden rounded-lg border border-line outline-none focus-visible:ring-2 focus-visible:ring-accent active:cursor-grabbing md:min-h-0"
+        className="relative min-h-[45vh] flex-1 cursor-grab touch-none select-none overflow-hidden rounded-lg border border-line outline-none focus-visible:ring-2 focus-visible:ring-accent-text active:cursor-grabbing md:min-h-0"
         // A checkerboard behind the picture, so its see-through parts show (as the desktop's preview).
         style={{ background: 'repeating-conic-gradient(#dcdcdc 0% 25%, #ffffff 0% 50%) 0 0 / 16px 16px' }}
       >

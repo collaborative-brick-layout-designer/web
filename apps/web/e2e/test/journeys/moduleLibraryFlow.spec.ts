@@ -104,7 +104,7 @@ test('make a module, save it to the Module library, and keep the copies in step 
   await page.keyboard.press('Escape');
   const parts = await bricks(page);
   await page.mouse.click(parts[0]!.sx, parts[0]!.sy, { button: 'right' });
-  await page.getByRole('button', { name: 'Save to Module library…' }).click();
+  await page.getByRole('menuitem', { name: 'Save to Module library…' }).click();
   const save = page.getByRole('dialog', { name: `Save “${NAME}” to the Module library` });
   await expect(save.getByLabel('Module name')).toHaveValue(NAME);
   await shot(page, 'save-to-library');

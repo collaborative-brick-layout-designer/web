@@ -118,6 +118,7 @@ export function VenuePropertiesDialog({ doc, venue, onClose }: Props) {
                       <td className="px-2 py-1 text-muted">{i + 1}</td>
                       <td className="px-2 py-1">
                         <select
+                          aria-label={`Edge ${i + 1}: kind`}
                           value={edge.kind}
                           onChange={(e) => patchEdge(i, { kind: Number(e.target.value) as 0|1|2 })}
                           className="rounded-lg border border-border bg-soft px-1 py-0.5"
@@ -129,6 +130,7 @@ export function VenuePropertiesDialog({ doc, venue, onClose }: Props) {
                       </td>
                       <td className="px-2 py-1">
                         <input
+                          aria-label={`Edge ${i + 1}: door width in feet`}
                           type="number"
                           min="0"
                           step="0.5"
@@ -142,6 +144,7 @@ export function VenuePropertiesDialog({ doc, venue, onClose }: Props) {
                       </td>
                       <td className="px-2 py-1">
                         <input
+                          aria-label={`Edge ${i + 1}: label`}
                           value={edge.label}
                           onChange={(e) => patchEdge(i, { label: e.target.value })}
                           className="w-full rounded-lg border border-border bg-soft px-1 py-0.5"

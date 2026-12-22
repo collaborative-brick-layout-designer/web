@@ -95,6 +95,8 @@ import { useElementSize } from './useElementSize';
 import { useTouchView } from './useTouchView';
 import { TouchToolsSheet } from './TouchTools';
 import { besideTarget, readPhoneEdit, safeSessionStorage, writePhoneEdit, type Pt } from './touchGesture';
+import { useOnScreen } from './menuPosition';
+import { useMenuRoles } from '../ui/menu/useMenuRoles';
 import { AddPartSheet, ModeSwitch, TouchActionBar, TouchUndoRedo } from './TouchEdit';
 import { TouchPickedSheet } from './TouchPickedSheet';
 import { SheetsSheet, TextEditSheet } from './TouchSheets';
@@ -5927,6 +5929,7 @@ function CanvasContextMenu({
   const hasSel = selection.length > 0;
   const singleSel = selection.length === 1;
   const multiSel = selection.length >= 2;
+  const menuRef = useRef<HTMLDivElement>(null);
 
   // Close on outside click, scroll, or Escape.
   useEffect(() => {
@@ -5935,7 +5938,8 @@ function CanvasContextMenu({
       if (!el) onClose();
     }
     function onKey(e: KeyboardEvent) { if (e.key === 'Escape') onClose(); }
-    function onScroll() { onClose(); }
+    // (The menu's own scrolling, when it's taller than the window, keeps it open.)
+    function onScroll(e: Event) { if (!(e.target instanceof Node && menuRef.current?.contains(e.target))) onClose(); }
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
     window.addEventListener('scroll', onScroll, { capture: true });
@@ -5946,11 +5950,11 @@ function CanvasContextMenu({
     };
   }, [onClose]);
 
-  // Clamp so menu stays inside the viewport.
-  const menuW = 200;
-  const menuH = 320;
-  const left = Math.min(x, window.innerWidth - menuW - 4);
-  const top = Math.min(y, window.innerHeight - menuH - 4);
+  // Kept inside the window at its real size: with a module or several sheets it is far
+  // taller than a plain part's, and its end (Cut, Delete, Undo) was past the bottom edge.
+  const at = useMemo(() => ({ x, y }), [x, y]);
+  const place = useOnScreen(menuRef, at);
+  useMenuRoles(menuRef, true, 'Map menu', onClose);
 
   function item(label: string, handler: () => void, disabled = false) {
     return (
@@ -6149,9 +6153,10 @@ function CanvasContextMenu({
 
   return (
     <div
+      ref={menuRef}
       data-ctx-menu="1"
-      style={{ position: 'fixed', left, top, zIndex: 9999, minWidth: menuW }}
-      className="flex flex-col rounded-lg border border-border bg-panel py-1 shadow-xl text-ink"
+      style={{ ...place, minWidth: 200 }}
+      className="max-h-[calc(100dvh-8px)] overflow-y-auto rounded-lg border border-border bg-panel py-1 shadow-xl text-ink"
     >
       {entries}
     </div>
@@ -6673,7 +6678,7 @@ function StatusBar({ gridSpan, status, venue, budgetLimits, budgetMap, onZoomIn,
         <span className="flex items-center gap-1.5">
           <span title="Active sheet: new parts are placed here">
             Sheet:{' '}
-            <span className={activeLayer ? 'text-ink' : 'text-neutral-600'}>
+            <span className={activeLayer ? 'text-ink' : 'text-muted'}>
               {activeLayer ? (activeLayer.name ? displaySheetName(activeLayer.name) : 'unnamed') : 'none'}
             </span>
           </span>
@@ -7544,7 +7549,7 @@ function OpsSessionBanner({ text, clock }: { text: string; clock: { session: Ops
 function RunModeBanner() {
   return (
     <div role="status" data-testid="run-mode-banner" className="pointer-events-auto absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-3 rounded-full border border-line bg-panel px-4 py-2 text-sm shadow-pop">
-      <span aria-hidden className="text-accent">&#x25B6;&#xFE0E;</span>
+      <span aria-hidden className="text-accent-text">&#x25B6;&#xFE0E;</span>
       <span>
         <b>Run mode:</b> press Play to run the trains; click a switch to flip it. Parts can&apos;t be moved.
       </span>

@@ -614,6 +614,7 @@ export function PartLibrariesTab() {
                         disabled={lib.locked}
                         onChange={(e) => !lib.locked && patchLib.mutate({ id: lib.id, body: { defaultEnabled: e.target.checked } })}
                         className="accent-accent disabled:opacity-40"
+                        aria-label={`Enable ${lib.name} for all clubs by default`}
                         title={lib.locked ? 'Always enabled — cannot be changed' : 'Enable for all clubs by default'}
                       />
                     </Td>
@@ -621,7 +622,7 @@ export function PartLibrariesTab() {
                       {lib.sourceUrl ? (
                         <span title={lib.sourceUrl}>{lib.sourceUrl}</span>
                       ) : (
-                        <span className="italic text-neutral-600">upload</span>
+                        <span className="italic text-muted">upload</span>
                       )}
                     </Td>
                     <Td className="max-w-[20rem] truncate font-mono text-[11px] text-muted">

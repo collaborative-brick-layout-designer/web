@@ -93,6 +93,7 @@ export function InsertModuleDialog({ doc, onClose }: Props) {
             </p>
           </div>
           <button
+            aria-label="Close"
             onClick={onClose}
             className="rounded-lg p-1 text-muted hover:bg-soft"
           >

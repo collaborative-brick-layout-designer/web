@@ -68,12 +68,12 @@ export function DemoBanner({ placement = 'floating' }: { placement?: 'floating' 
                 href={`/api/layouts/${layoutId}/export.bld-layout`}
                 download
                 data-testid="demo-banner-download"
-                className="font-semibold text-accent underline"
+                className="font-semibold text-accent-text underline"
               >
                 Download this layout
               </a>
             ) : (
-              <a href="/" data-testid="demo-banner-download" className="font-semibold text-accent underline">
+              <a href="/" data-testid="demo-banner-download" className="font-semibold text-accent-text underline">
                 Open your layout to download it
               </a>
             )}

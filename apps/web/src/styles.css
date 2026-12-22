@@ -1,5 +1,10 @@
 @import 'tailwindcss';
 
+/* `dark:` follows the theme picked in the app, not the computer's: with the
+   app dark on a light computer (or the other way round) it drew dark red
+   words on the dark panel. */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
 /* Fonts ship with the app (no Google Fonts request: servers are
    self-hosted and sometimes offline). Latin + Latin Extended only. */
 @import '@fontsource/figtree/latin-400.css';
@@ -292,7 +297,7 @@
   input::placeholder,
   textarea::placeholder {
     color: var(--muted);
-    opacity: 0.8;
+    opacity: 1;
   }
 
   body {

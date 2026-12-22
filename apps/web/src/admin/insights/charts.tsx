@@ -123,7 +123,7 @@ export function LineChart({ title, values, starts, bucket, format = formatCompac
         <svg
           ref={svgRef}
           viewBox={`0 0 ${W} ${H}`}
-          className="block h-auto w-full touch-pan-y outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="block h-auto w-full touch-pan-y outline-none focus-visible:ring-2 focus-visible:ring-accent-text"
           role="img"
           aria-label={summary}
           tabIndex={0}

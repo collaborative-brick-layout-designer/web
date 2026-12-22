@@ -273,7 +273,7 @@ export function CoverPicker({
                 aria-label="Cover preview, as cards show it. Drag to move it, pinch or use the slider to zoom; arrow keys move it too."
                 data-testid="cover-preview"
                 style={{ width: PREVIEW_W, maxWidth: '100%', aspectRatio: `${CARD_W} / ${CARD_H}`, touchAction: 'none' }}
-                className="cursor-grab rounded-lg border border-line bg-soft active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                className="cursor-grab rounded-lg border border-line bg-soft active:cursor-grabbing focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-text"
                 onPointerDown={(e) => {
                   e.currentTarget.setPointerCapture?.(e.pointerId);
                   pointers.current.set(e.pointerId, toCard(e.clientX, e.clientY));

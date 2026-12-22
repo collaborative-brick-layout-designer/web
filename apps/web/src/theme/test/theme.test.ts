@@ -203,6 +203,29 @@ describe('contrast (WCAG AA)', () => {
   });
 });
 
+describe('the theme in the screens', () => {
+  const screens = import.meta.glob(['../../**/*.tsx', '!../../**/test/**', '!../../**/*.test.tsx'], { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+  const using = (re: RegExp) => Object.entries(screens).flatMap(([f, src]) => src.split('\n').flatMap((l, i) => (re.test(l) ? [`${f}:${i + 1}`] : [])));
+
+  it('`dark:` follows the theme picked in the app, not the computer’s', () => {
+    expect(css).toMatch(/@custom-variant dark \(&:where\(\[data-theme='dark'\], \[data-theme='dark'\] \*\)\);/);
+  });
+
+  it('words never use a color made for lines and fills', () => {
+    // The gray for lines is 3.3:1 on a panel; an accent's fill is as low as 2.3:1 on a dark one.
+    expect(contrast(block(":root[data-theme='dark']")['--n-600']!, NEUTRALS.dark.panel)).toBeLessThan(4.5);
+    expect(contrast(ACCENTS.slate.main, NEUTRALS.dark.panel)).toBeLessThan(3);
+    expect(using(/(?<![\w-])text-neutral-600\b/)).toEqual([]);
+    // (Fine on the button's own ink, where the fill's contrast is checked above.)
+    expect(using(/^(?!.*bg-accent-ink).*(?<![\w-])text-accent(?![\w-])/)).toEqual([]);
+  });
+
+  it('the keyboard focus shows: no control drops its outline for a faint fill', () => {
+    expect(using(/focus-visible:outline-none/)).toEqual([]);
+    expect(using(/focus-visible:ring-accent(?!-text)/)).toEqual([]);
+  });
+});
+
 describe('cached preferences', () => {
   it('round-trips through storage and ignores junk', () => {
     const store = new Map<string, string>();

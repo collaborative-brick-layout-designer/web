@@ -346,11 +346,11 @@ export function ToastHost() {
     const timer = window.setTimeout(hideToast, DELETED_TOAST_MS);
     return () => window.clearTimeout(timer);
   }, [t]);
-  if (!t) return null;
+  // The live region is always there and only its words come and go: a screen reader
+  // doesn't read one that arrives together with its words.
   return (
-    <div className="notice-dock pointer-events-none fixed inset-x-0 bottom-4 z-[60] flex justify-center px-4">
-      <div
-        role="status"
+    <div role="status" className="notice-dock pointer-events-none fixed inset-x-0 bottom-4 z-[60] flex justify-center px-4">
+      {t && <div
         data-testid="toast"
         className="pointer-events-auto flex max-w-md flex-wrap items-center gap-3 rounded-section border border-line bg-panel px-4 py-3 text-sm text-ink shadow-lg"
       >
@@ -370,7 +370,7 @@ export function ToastHost() {
         <button type="button" aria-label="Close" onClick={hideToast} className="tap-target rounded px-2 text-muted hover:text-ink">
           ✕
         </button>
-      </div>
+      </div>}
     </div>
   );
 }

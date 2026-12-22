@@ -9,6 +9,7 @@ import { FindClubSection } from './ClubDirectory';
 import { yourRolesText } from './clubRoles';
 import { BeingDeletedSection } from './DeleteClub';
 import { useHashScroll } from '../ui/useHashScroll';
+import { useEscape } from '../editor/useEscape';
 
 /** /orgs landing: the clubs the user is in, a create button, and Find a club. */
 export function OrgsPage() {
@@ -130,6 +131,7 @@ export function slugifyOrgName(name: string): string {
 }
 
 function CreateOrgDialog({ onClose }: { onClose: () => void }) {
+  useEscape(onClose);
   const qc = useQueryClient();
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -156,6 +158,9 @@ function CreateOrgDialog({ onClose }: { onClose: () => void }) {
   return (
     <div className="fixed inset-0 grid place-items-center bg-black/60 p-4">
       <form
+        role="dialog"
+        aria-modal="true"
+        aria-label="New club"
         onSubmit={submit}
         className="w-full max-w-md space-y-4 rounded-lg border border-line bg-panel p-6"
       >

@@ -60,4 +60,21 @@ describe('renaming a layout', () => {
     fireEvent.click(viewer.getByRole('button', { name: /Yard/ }));
     expect(viewer.queryByRole('menuitem', { name: 'Rename…' })).toBeNull();
   });
+
+  it('the layout name menu works from the keyboard', () => {
+    const view = render(
+      <MemoryRouter>
+        <LayoutNameMenu title="Yard" onRename={() => undefined} />
+      </MemoryRouter>,
+    );
+    const button = view.getByRole('button', { name: /Yard/ });
+    button.focus();
+    fireEvent.click(button);
+    expect(document.activeElement?.textContent).toBe('Home');
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    expect(document.activeElement?.textContent).toBe('Rename…');
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    expect(view.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
 });
