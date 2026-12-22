@@ -146,7 +146,7 @@ export function VenueLibraryPanel({ doc, isViewer, onDrawOutline, onDimensions, 
       {!isViewer && list.isLoading && <p className="p-2 text-muted">Loading…</p>}
       {!isViewer && failedToLoad(list) && <LoadFailed what="The venue library" query={list} className="m-2 text-xs" />}
 
-      <div className="min-h-[4.5rem] flex-1 overflow-y-auto" {...(filtered.length > 0 ? { role: 'listbox', 'aria-label': 'Saved venues' } : {})}>
+      <div className="min-h-[4.5rem] flex-1 overflow-y-auto" {...(filtered.length > 0 ? { role: 'listbox', 'aria-label': 'Saved venues' } : { tabIndex: 0, role: 'region', 'aria-label': 'Saved venues' })}>
         {filtered.length === 0 && !list.isLoading && !failedToLoad(list) && (
           <p className="p-2 text-muted">{filter ? 'No matches.' : '(no saved venues)'}</p>
         )}

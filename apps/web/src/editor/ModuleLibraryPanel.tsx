@@ -204,7 +204,12 @@ export function ModuleLibraryPanel({ doc, isViewer, editingModuleId = null }: Pr
         </div>
         <HelpButton helpKey="module.shared" />
       </div>
-      <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto touch-pan-y">
+      <div
+        ref={listRef}
+        // With no module to go to, the words themselves have to be scrollable from the keyboard in a short panel.
+        {...(modules.length === 0 ? { tabIndex: 0, role: 'region', 'aria-label': 'Modules' } : {})}
+        className="flex-1 min-h-0 overflow-y-auto touch-pan-y"
+      >
         {list.isLoading && <p className="p-3 text-xs text-muted">Loading…</p>}
         {failedToLoad(list) && <LoadFailed what="The module library" query={list} className="m-2 text-xs" />}
         {!list.isLoading && !failedToLoad(list) && modules.length === 0 && (
