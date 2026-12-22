@@ -18,6 +18,8 @@ import { indexParts } from './partIndex';
 import { askConfirm } from '../ui/ConfirmDialog';
 
 interface Props {
+  /** Can't change the layout now (viewing, or a session runs): find only. */
+  readOnly?: boolean;
   map: BbmMap;
   doc: Y.Doc;
   onClose: () => void;
@@ -79,7 +81,8 @@ function useClearBox(): { top: number; maxHeight: number } {
   return box;
 }
 
-export function FindDialog({ map, doc, onClose }: Props) {
+export function FindDialog({ map, doc, readOnly = false, onClose }: Props) {
+  const title = readOnly ? 'Find' : 'Find & Replace';
   const box = useClearBox();
   const setMixedSelection = useEditorStore((s) => s.setMixedSelection);
   const [needle, setNeedle] = useState('');
@@ -158,14 +161,14 @@ export function FindDialog({ map, doc, onClose }: Props) {
     <div
       role="dialog"
       aria-modal="false"
-      aria-label="Find & Replace"
+      aria-label={title}
       onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } }}
       // Below the toolbar and above a phone's touch bar, never over their buttons.
       style={{ top: box.top, maxHeight: box.maxHeight }}
       className="fixed right-4 z-40 w-152 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-lg border border-line bg-panel p-5 shadow-xl"
     >
       <div>
-        <h2 className="text-base font-semibold">Find &amp; Replace</h2>
+        <h2 className="text-base font-semibold">{title}</h2>
 
         {/* Scope + options row */}
         <div className="mt-3 flex items-center gap-3 text-xs">
@@ -202,6 +205,7 @@ export function FindDialog({ map, doc, onClose }: Props) {
         </div>
 
         {/* Replace row */}
+        {!readOnly && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <label htmlFor="find-replacement" className="w-16 text-right text-xs text-muted">Replace</label>
           <input
@@ -228,6 +232,7 @@ export function FindDialog({ map, doc, onClose }: Props) {
             Replace all
           </button>
         </div>
+        )}
 
         {/* Results */}
         <div className="mt-3 max-h-64 min-h-24 overflow-y-auto rounded-lg border border-line">

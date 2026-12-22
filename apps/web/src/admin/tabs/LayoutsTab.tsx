@@ -7,9 +7,10 @@ import { Link } from 'react-router-dom';
 import { formatBytes } from '../insights/format';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api';
-import { confirmDelete, toastDeleted } from '../../ui/ConfirmDialog';
+import { confirmDelete, toastDeleted, toastFailed } from '../../ui/ConfirmDialog';
 import { Loading, Td, Th, Toolbar } from './shared';
 import { HelpButton } from '../../help/HelpButton';
+import { failedToLoad, LoadFailed } from '../../ui/LoadFailed';
 
 export function LayoutsTab() {
   const [which, setWhich] = useState<'live' | 'deleted'>('live');
@@ -50,6 +51,7 @@ function LiveLayouts() {
   const removeLayout = useMutation({
     mutationFn: (id: string) => api.admin.deleteLayout(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['admin-layouts'] }),
+    onError: toastFailed('delete the layout'),
   });
   return (
     <section>
@@ -67,6 +69,8 @@ function LiveLayouts() {
       />
       {list.isLoading ? (
         <Loading />
+      ) : failedToLoad(list) ? (
+        <LoadFailed what="The layouts" query={list} />
       ) : (
         <div className="overflow-x-auto rounded-lg border border-line">
           <table className="w-full text-sm">
@@ -146,6 +150,8 @@ function TrashedLayouts() {
       />
       {list.isLoading ? (
         <Loading />
+      ) : failedToLoad(list) ? (
+        <LoadFailed what="The layouts" query={list} />
       ) : list.data && list.data.layouts.length === 0 ? (
         <p className="rounded-lg border border-line p-4 text-sm text-muted">No deleted layouts are waiting in Recently deleted.</p>
       ) : (

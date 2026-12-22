@@ -41,7 +41,7 @@ const KIND_NAME: Record<CatalogKind, string> = { module: 'Module', part: 'Part',
 import { AddToCollectionDialog, type CollectionTarget } from './AddToCollection';
 import { TrustedBadge } from './TrustedBadge';
 import { useIsDemo } from './ShareToCatalog';
-import { askConfirm, askReason, confirmDelete, deleteOptions, toastDeleted, type DeleteWording } from '../ui/ConfirmDialog';
+import { askConfirm, askReason, confirmDelete, deleteOptions, toastDeleted, type DeleteWording, toastFailed } from '../ui/ConfirmDialog';
 import { CoverPicker, type CoverMode, type CoverPickerHandle } from '../ui/CoverPicker';
 import { useEscape } from '../editor/useEscape';
 
@@ -292,10 +292,12 @@ export function MyCollections() {
   const dismiss = useMutation({
     mutationFn: api.catalog.dismissCollectionNote,
     onSuccess: () => invalidateFor(qc, 'catalog'),
+    onError: toastFailed('hide the note'),
   });
   const remove = useMutation({
     mutationFn: api.catalog.deleteCollection,
     onSuccess: () => invalidateFor(qc, 'catalog'),
+    onError: toastFailed('delete the collection'),
   });
   const rows = mine.data?.collections ?? [];
   return (
@@ -850,12 +852,13 @@ export function CollectionPage() {
     const club = data.data?.collection.clubInfo;
     navigate(club ? `/orgs/${club.slug}` : '/catalog?kind=collections');
   };
-  const withdraw = useMutation({ mutationFn: () => api.catalog.withdrawCollection(id), onSuccess: gone });
-  const remove = useMutation({ mutationFn: () => api.catalog.deleteCollection(id), onSuccess: gone });
-  const modRemove = useMutation({ mutationFn: (reason: string) => api.moderation.removeCollection(id, reason), onSuccess: gone });
+  const withdraw = useMutation({ mutationFn: () => api.catalog.withdrawCollection(id), onSuccess: gone, onError: toastFailed('withdraw the collection') });
+  const remove = useMutation({ mutationFn: () => api.catalog.deleteCollection(id), onSuccess: gone, onError: toastFailed('delete the collection') });
+  const modRemove = useMutation({ mutationFn: (reason: string) => api.moderation.removeCollection(id, reason), onSuccess: gone, onError: toastFailed('remove the collection') });
   const pin = useMutation({
     mutationFn: (pinned: boolean) => api.catalog.updateCollection(id, { pinned }),
     onSuccess: () => invalidateFor(qc, 'catalog'),
+    onError: toastFailed('change that'),
   });
   const user = me.data?.user ?? null;
   // Gone (deleted, or you left its club) after it was shown: say so, don't keep showing it.

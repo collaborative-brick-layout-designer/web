@@ -20,6 +20,7 @@ import { RenameDialog } from '../ui/RenameDialog';
 import { VENUE_DELETE_WORDING } from '../ui/deleteWording';
 import { CatalogBadge, ShareToCatalogDialog, useCatalogStatus } from '../catalog/ShareToCatalog';
 import { restoreDeleted } from '../trash/RecentlyDeleted';
+import { failedToLoad, LoadFailed } from '../ui/LoadFailed';
 
 /** May change it: the server says so; older servers: yours, or a club you manage. */
 export function canManageVenue(v: VenueSummary, orgs: readonly OrgSummary[] | undefined): boolean {
@@ -129,6 +130,7 @@ export function VenueList({
         </button>
       </div>
       {venues.isLoading && <p className="text-sm text-muted">Loading…</p>}
+      {failedToLoad(venues) && <LoadFailed what="Your venues" query={venues} />}
       {venues.data &&
         (list.length === 0 ? (
           <p className="rounded-lg border border-dashed border-line p-4 text-sm text-muted">

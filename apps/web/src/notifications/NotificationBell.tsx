@@ -12,6 +12,7 @@ import { HelpButton } from '../help/HelpButton';
 import { NotificationList } from './NotificationList';
 import { PushPrompt } from './PushDevices';
 import { CATEGORY_LABEL, badgeText, useNotificationCount, useNotificationTypes } from './model';
+import { toastFailed } from '../ui/ConfirmDialog';
 
 export function NotificationBell() {
   const [open, setOpen] = useState(false);
@@ -84,7 +85,7 @@ function Panel({ onClose }: { onClose: () => void }) {
     queryKey: ['notifications', 'panel', filter, type],
     queryFn: () => api.notifications.list({ unread: filter === 'unread', ...(type ? typeFilter(type) : {}), limit: 25 }),
   });
-  const readAll = useMutation({ mutationFn: () => api.notifications.readAll() });
+  const readAll = useMutation({ mutationFn: () => api.notifications.readAll(), onError: toastFailed('mark them as read') });
   const items = list.data?.notifications ?? [];
   const unread = list.data?.unread ?? 0;
   const categories = types.data?.categories ?? [];

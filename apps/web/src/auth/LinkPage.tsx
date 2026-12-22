@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, type ProviderId } from '../api';
+import { toastFailed } from '../ui/ConfirmDialog';
 
 const LABELS: Record<ProviderId, string> = { github: 'GitHub', google: 'Google', oidc: 'single sign-on' };
 
@@ -31,6 +32,7 @@ export function LinkPage() {
       await qc.invalidateQueries({ queryKey: ['pending-link'] });
       navigate('/');
     },
+    onError: toastFailed('cancel that'),
   });
 
   const label = pending.data ? LABELS[pending.data.provider] : '';

@@ -309,3 +309,28 @@ describe('unreachable server', () => {
     await expect(api.modules.list()).rejects.toMatchObject({ name: 'AbortError' });
   });
 });
+
+describe('why the server said no', () => {
+  const says = async (status: number, body: unknown) => {
+    stubFetch(() => okResponse(body, status));
+    return api.layouts.list().then(
+      () => '',
+      (e: Error) => e.message,
+    );
+  };
+
+  it('a code without words of its own shows the server’s sentence, not the code', async () => {
+    expect(await says(429, { error: 'declined_recently', message: 'That club declined this module. You can offer it again a day after it declined.' })).toBe(
+      'That club declined this module. You can offer it again a day after it declined.',
+    );
+    expect(await says(413, { error: 'file_too_large', message: 'This model is bigger than this site takes (64 MB at most).' })).toBe('This model is bigger than this site takes (64 MB at most).');
+    // Words kept here still win, and a code alone is still made readable.
+    expect(await says(409, { error: 'slug_taken', message: 'x' })).toBe('Another club already uses that address.');
+    expect(await says(400, { error: 'invalid_title' })).toBe('Invalid title.');
+  });
+
+  it('refusals before any route answers say what they mean', async () => {
+    expect(await says(413, { statusCode: 413, code: 'FST_ERR_CTP_BODY_TOO_LARGE', error: 'Payload Too Large', message: 'Request body is too large' })).toBe('That file is too large.');
+    expect(await says(429, { error: 'too_many_open_imports', max: 3 })).toBe('You have three imports open already. Finish or cancel one first.');
+  });
+});

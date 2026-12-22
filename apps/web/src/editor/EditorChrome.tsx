@@ -56,9 +56,12 @@ export function LayoutNameMenu({
   onNew,
   onOpen,
   onRename,
+  onHome,
   children,
 }: {
   title: string;
+  /** Home, asking first about changes that aren't saved yet. */
+  onHome?: (() => void) | undefined;
   /** "by Sam · in ArkLUG · based on …", shown at the top of the menu. */
   credit?: string | null | undefined;
   onNew?: (() => void) | undefined;
@@ -90,7 +93,7 @@ export function LayoutNameMenu({
               {credit}
             </p>
           )}
-          <Link role="menuitem" to="/" className={MENU_ITEM}>
+          <Link role="menuitem" to="/" onClick={onHome ? leaving(onHome) : undefined} className={MENU_ITEM}>
             Home
           </Link>
           {onNew && (
@@ -348,10 +351,17 @@ export function SettingsButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-/** The app's logo, linking back to the layouts list. */
-export function AppMark() {
+/** A link Home from the editor: a plain click asks first (`leave`); a new tab leaves nothing. */
+const leaving = (leave: () => void) => (e: React.MouseEvent) => {
+  if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  leave();
+};
+
+/** The app's logo, going back to the layouts list. */
+export function AppMark({ onLeave }: { onLeave: () => void }) {
   return (
-    <Link to="/" title="Home: all your layouts" aria-label="Home" className="flex h-[34px] w-[34px] pointer-coarse:h-11 pointer-coarse:w-11 shrink-0 items-center justify-center">
+    <Link to="/" onClick={leaving(onLeave)} title="Home: all your layouts" aria-label="Home" className="flex h-[34px] w-[34px] pointer-coarse:h-11 pointer-coarse:w-11 shrink-0 items-center justify-center">
       <img src="/logo.png" alt="" className="h-full w-full rounded-[9px]" />
     </Link>
   );

@@ -2,9 +2,9 @@
 
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, type AdminGlobalPart, type OrgSummary } from '../../api';
+import { api, toBase64, type AdminGlobalPart, type OrgSummary } from '../../api';
 import { CategoryPicker } from '../../parts/CategoryPicker';
-import { confirmDelete, toastDeleted } from '../../ui/ConfirmDialog';
+import { confirmDelete, toastDeleted, toastFailed } from '../../ui/ConfirmDialog';
 import { Loading, Td, Th, Toolbar } from './shared';
 
 export function GlobalPartsTab() {
@@ -40,6 +40,7 @@ export function GlobalPartsTab() {
   const deletePart = useMutation({
     mutationFn: (id: string) => api.admin.deleteGlobalPart(id),
     onSuccess: invalidateAll,
+    onError: toastFailed('delete the part'),
   });
 
   async function handleUpload(e: React.FormEvent) {
@@ -53,7 +54,7 @@ export function GlobalPartsTab() {
       setUploadErr('Sprite must be a GIF or PNG'); return;
     }
     const spriteBytes = await spriteFile.arrayBuffer();
-    const spriteBase64 = btoa(String.fromCharCode(...new Uint8Array(spriteBytes)));
+    const spriteBase64 = toBase64(new Uint8Array(spriteBytes));
     const xmlText = await xmlFile.text();
     const xmlBase64 = btoa(unescape(encodeURIComponent(xmlText)));
     setUploading(true);

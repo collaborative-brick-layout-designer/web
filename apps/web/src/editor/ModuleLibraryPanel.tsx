@@ -34,6 +34,7 @@ import { LibraryModuleSetupDialog } from './ModuleSetupDialog';
 import { powerText, tableText } from './moduleSetupText';
 import { countsText } from './places';
 import { useLengthUnit } from '../theme/PrefsProvider';
+import { failedToLoad, LoadFailed } from '../ui/LoadFailed';
 export { MODULE_MIME };
 
 type LibraryTab = 'mine' | 'clubs' | 'shared';
@@ -201,7 +202,8 @@ export function ModuleLibraryPanel({ doc, isViewer, editingModuleId = null }: Pr
       </div>
       <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto touch-pan-y">
         {list.isLoading && <p className="p-3 text-xs text-muted">Loading…</p>}
-        {!list.isLoading && modules.length === 0 && (
+        {failedToLoad(list) && <LoadFailed what="The module library" query={list} className="m-2 text-xs" />}
+        {!list.isLoading && !failedToLoad(list) && modules.length === 0 && (
           <p className="p-3 text-xs text-muted">
             {filter
               ? 'No modules match.'

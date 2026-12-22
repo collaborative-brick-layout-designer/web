@@ -16,11 +16,12 @@ import { readSidecarFromDoc } from '@cld/ydoc';
 import { useEditorStore } from './editorStore';
 import { askOverwrite, saveVenueToLibrary, venueDetail, venueNamed } from './venueLibrary';
 import { VenueSaveLibraryDialog } from './VenueSaveLibraryDialog';
-import { confirmDelete, toastDeleted } from '../ui/ConfirmDialog';
+import { confirmDelete, toastDeleted, toastFailed } from '../ui/ConfirmDialog';
 import { VENUE_DELETE_WORDING } from '../ui/deleteWording';
 import { RenameDialog } from '../ui/RenameDialog';
 import { useYjsSnapshot } from './useYjsSnapshot';
 import { restoreDeleted } from '../trash/RecentlyDeleted';
+import { failedToLoad, LoadFailed } from '../ui/LoadFailed';
 
 interface Props {
   doc: Y.Doc;
@@ -63,6 +64,7 @@ export function VenueLibraryPanel({ doc, isViewer, onDrawOutline, onDimensions, 
       if (id === selectedId) setSelectedId(null);
       void refresh();
     },
+    onError: toastFailed('delete the venue'),
   });
 
   const rename = useMutation({
@@ -140,10 +142,10 @@ export function VenueLibraryPanel({ doc, isViewer, onDrawOutline, onDimensions, 
 
       {isViewer && <p className="p-2 text-muted">Sign in to access the venue library.</p>}
       {!isViewer && list.isLoading && <p className="p-2 text-muted">Loading…</p>}
-      {!isViewer && list.isError && <p className="p-2 text-danger">Failed to load venue library.</p>}
+      {!isViewer && failedToLoad(list) && <LoadFailed what="The venue library" query={list} className="m-2 text-xs" />}
 
       <div className="min-h-[4.5rem] flex-1 overflow-y-auto" role="listbox" aria-label="Saved venues">
-        {filtered.length === 0 && !list.isLoading && (
+        {filtered.length === 0 && !list.isLoading && !failedToLoad(list) && (
           <p className="p-2 text-muted">{filter ? 'No matches.' : '(no saved venues)'}</p>
         )}
         {filtered.map((v) => (

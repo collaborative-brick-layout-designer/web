@@ -1,5 +1,6 @@
 // Bits the admin sections share: the list toolbar (search, paging), table cells, loading.
 
+import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 
 export function Toolbar({
@@ -21,6 +22,12 @@ export function Toolbar({
 }) {
   const start = total === 0 ? 0 : offset + 1;
   const end = Math.min(offset + limit, total);
+  // The last page's last row was deleted: back to the page before, not an empty one ("51–50 of 50").
+  const past = total > 0 && offset >= total;
+  useEffect(() => {
+    if (past) setOffset(Math.floor((total - 1) / limit) * limit);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- setOffset is a new function each render
+  }, [past, total, limit]);
   return (
     <div className="mb-3 flex flex-wrap items-center gap-3">
       <input

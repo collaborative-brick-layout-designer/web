@@ -36,11 +36,12 @@ import { lastLayoutToReopen } from './reopenLast';
 import { useEditorStore } from '../editor/editorStore';
 import { ModuleThumb } from '../modules/ModuleThumb';
 import { ModuleVersionsDialog } from '../modules/ModuleVersionsDialog';
-import { askConfirm, confirmDelete, toastDeleted } from '../ui/ConfirmDialog';
+import { askConfirm, confirmDelete, toastDeleted, toastFailed } from '../ui/ConfirmDialog';
 import { LAYOUT_DELETE_WORDING, MODULE_DELETE_WORDING } from '../ui/deleteWording';
 import { RecentlyDeleted, restoreDeleted } from '../trash/RecentlyDeleted';
 import { CatalogBadge, ShareToCatalogDialog, UpdateAvailable, useCatalogStatus } from '../catalog/ShareToCatalog';
 import { useEscape } from '../editor/useEscape';
+import { failedToLoad, LoadFailed } from '../ui/LoadFailed';
 const ShareDialog = lazyRetry(() => import('./ShareDialog').then((m) => ({ default: m.ShareDialog })));
 const ModuleShareDialog = lazyRetry(() => import('../modules/ModuleShareDialog').then((m) => ({ default: m.ModuleShareDialog })));
 
@@ -81,6 +82,7 @@ export function LayoutsPage() {
   const withdraw = useMutation({
     mutationFn: api.catalog.withdraw,
     onSuccess: () => qc.invalidateQueries({ queryKey: ['catalog-mine'] }),
+    onError: toastFailed('withdraw the module'),
   });
   const [shareLayout, setShareLayout] = useState<LayoutSummary | null>(null);
   const [renameLayout, setRenameLayout] = useState<LayoutSummary | null>(null);
@@ -89,10 +91,12 @@ export function LayoutsPage() {
   const remove = useMutation({
     mutationFn: api.layouts.remove,
     onSuccess: () => qc.invalidateQueries({ queryKey: ['layouts'] }),
+    onError: toastFailed('delete the layout'),
   });
   const removeModule = useMutation({
     mutationFn: api.modules.remove,
     onSuccess: () => qc.invalidateQueries({ queryKey: ['modules'] }),
+    onError: toastFailed('delete the module'),
   });
 
   // "Reopen last layout on startup" (Preferences): once per visit, and
@@ -196,7 +200,9 @@ export function LayoutsPage() {
           <span>{OPEN_FORMATS_LINE} You can also drop a file anywhere on this page.</span>
           <HelpButton helpKey="open.formats" />
         </p>
-        {layouts.length === 0 ? (
+        {failedToLoad(list) ? (
+          <LoadFailed what="Your layouts" query={list} />
+        ) : layouts.length === 0 ? (
           <p className="rounded-lg border border-dashed border-border p-8 text-center text-muted">
             {where} no layouts yet. Click <em>New layout</em> to start one, or <em>Open a file…</em> to bring one in.
           </p>
@@ -259,6 +265,8 @@ export function LayoutsPage() {
         </div>
         {modules.isLoading ? (
           <p className="text-sm text-muted">Loading…</p>
+        ) : failedToLoad(modules) ? (
+          <LoadFailed what="Your modules" query={modules} />
         ) : moduleList.length === 0 ? (
           <p className="rounded-lg border border-dashed border-line p-4 text-sm text-muted">
             {where} no saved modules yet. Click <em>New module</em> to build one from parts, or make a module in a layout and choose <em>Save to Module library…</em> from its ⋯ menu.

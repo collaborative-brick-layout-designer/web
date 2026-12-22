@@ -112,6 +112,9 @@ async function availability(): Promise<{ available: boolean; reason: string | nu
   return { available: !reason, reason, message: reason ? REASONS[reason] ?? null : null, converter };
 }
 
+/** A model over the site's limit. */
+const tooLarge = (maxMb: number) => `This model is bigger than this site takes (${maxMb} MB at most). The desktop app can import it.`;
+
 /** What the person sees of a job. Paths on the server never leave it. */
 function jobView(job: Job) {
   const a = job.analysis;
@@ -295,7 +298,7 @@ class ForcedByEnv extends Error {}
 
 function refusedFile(reply: FastifyReply, e: unknown) {
   if (e instanceof ForcedByEnv) return reply.code(409).send({ error: 'forced_by_env', message: e.message });
-  if (e instanceof UploadTooBig) return reply.code(413).send({ error: 'file_too_large' });
+  if (e instanceof UploadTooBig) return reply.code(413).send({ error: 'file_too_large', message: 'That file is bigger than this site takes.' });
   if (e instanceof NotThatKindOfFile || e instanceof ZipRefused) return reply.code(422).send({ error: 'not_that_kind_of_file', message: e.message });
   throw e;
 }
@@ -343,7 +346,7 @@ export async function importRoutes(app: FastifyInstance): Promise<void> {
     try {
       if (!(await saveUpload(data.file, job.input))) {
         await cancelJob(job);
-        return reply.code(413).send({ error: 'file_too_large', maxBytes });
+        return reply.code(413).send({ error: 'file_too_large', maxBytes, message: tooLarge(limits.maxUploadMb) });
       }
       if ((await stat(job.input)).size === 0) {
         await cancelJob(job);
@@ -484,7 +487,7 @@ export async function importRoutes(app: FastifyInstance): Promise<void> {
       }
       const bbm = typeof body.bbm === 'string' ? body.bbm : '';
       if (!bbm) return reply.code(400).send({ error: 'missing_files' });
-      if (Buffer.byteLength(bbm) > settings.limits.maxUploadMb * 1024 * 1024) return reply.code(413).send({ error: 'file_too_large' });
+      if (Buffer.byteLength(bbm) > settings.limits.maxUploadMb * 1024 * 1024) return reply.code(413).send({ error: 'file_too_large', message: tooLarge(settings.limits.maxUploadMb) });
       const applied = await applyLayoutText(user, bbm, target, s(body.title, 200) || 'Imported model');
       if (!applied.ok) return reply.code(applied.status).send({ error: applied.error, ...(applied.permission ? { permission: applied.permission } : {}) });
       const sheets = Number.isInteger(body.sheets) ? (body.sheets as number) : null;

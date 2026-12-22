@@ -11,13 +11,15 @@ import { SignInLink } from '../auth/signIn';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { createDefaultLayoutDoc, decodeDoc } from '@cld/ydoc';
 import type * as Y from 'yjs';
-import { api, type CatalogItem, type CatalogSummary } from '../api';
+import { api, isGone, type CatalogItem, type CatalogSummary } from '../api';
 import { LayoutViewer } from '../layouts/PublicLayoutPage';
 import { AddDialog, KIND_LABEL, summaryText } from './CatalogPage';
 import { AddToCollectionDialog, type CollectionTarget } from './AddToCollection';
 import { ItemCoverDialog } from './ItemCover';
 import { TrustedBadge } from './TrustedBadge';
 import { useIsDemo } from './ShareToCatalog';
+import { LoadFailed } from '../ui/LoadFailed';
+import { CopyLinkButton } from '../layouts/ShareDialog';
 
 const btn = 'tap-target rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-soft';
 const primary = 'tap-target rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-accent-ink hover:bg-accent-hover';
@@ -52,7 +54,15 @@ function ItemPage({ id }: { id: string }) {
     return d;
   }, [isLayout, snapshot.data, venue.data]);
 
-  if (detail.isError || snapshot.isError || venue.isError) {
+  const failed = [detail, snapshot, venue].find((q) => q.isError);
+  if (failed && !isGone(failed.error)) {
+    return (
+      <div className="grid min-h-screen place-items-center p-8">
+        <LoadFailed what="This page" query={failed} className="max-w-md" />
+      </div>
+    );
+  }
+  if (failed) {
     return (
       <div className="grid min-h-screen place-items-center p-8 text-center">
         <div>
@@ -94,7 +104,6 @@ function InfoPanel({ item, signedIn }: { item: CatalogItem & { club?: { slug: st
   const [adding, setAdding] = useState(false);
   const [toCollection, setToCollection] = useState<CollectionTarget | null>(null);
   const [cover, setCover] = useState(false);
-  const [copied, setCopied] = useState(false);
   const mine = useQuery({ queryKey: ['catalog-mine'], queryFn: api.catalog.mine, enabled: signedIn });
   const isMine = !!mine.data?.items.some((i) => i.id === item.id);
   const start = useMutation({
@@ -175,15 +184,7 @@ function InfoPanel({ item, signedIn }: { item: CatalogItem & { club?: { slug: st
             )}
             <div className="flex items-center gap-2">
               <input readOnly value={shareUrl} aria-label="Share link" className="min-h-9 min-w-0 flex-1 rounded-lg border border-border bg-soft px-2 text-xs" onFocus={(e) => e.target.select()} />
-              <button
-                type="button"
-                className={btn}
-                onClick={() => {
-                  void navigator.clipboard?.writeText(shareUrl).then(() => setCopied(true));
-                }}
-              >
-                {copied ? 'Copied' : 'Copy link'}
-              </button>
+              <CopyLinkButton url={shareUrl} />
             </div>
           </div>
         )}

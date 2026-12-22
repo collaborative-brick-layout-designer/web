@@ -232,6 +232,7 @@ import { annoDragShift, grabSnapCorner, nudgeCorner, snapPoint } from './gridSna
 import { liveSnapReach } from './liveSnapReach';
 import { LAST_LAYOUT_KEY } from '../layouts/reopenLast';
 import { askConfirm, askLeaveUnsaved, askLeaveUnsavedModule } from '../ui/ConfirmDialog';
+import { setLeaveGuard } from './leaveGuard';
 import { creditText } from '../owners/owners';
 import type { Credit } from '../api';
 import { useShallow } from 'zustand/react/shallow';
@@ -944,6 +945,12 @@ function Editor({ layoutId, docState, moduleMode }: { layoutId: string; docState
 
   // Leaving the editor (leaveLayout, below); the canvas's Alt+N and Ctrl+O go the same way.
   const leaveRef = useRef<(to?: string) => Promise<void>>(async () => undefined);
+  const mayLeaveRef = useRef<() => Promise<boolean>>(async () => true);
+  // Opening a file from here asks first too (open/FileOpener.tsx).
+  useEffect(() => {
+    setLeaveGuard(() => mayLeaveRef.current());
+    return () => setLeaveGuard(null);
+  }, []);
   useEffect(() => {
     const onLeave = (e: Event) => void leaveRef.current((e as CustomEvent<string>).detail);
     window.addEventListener('cld:leave-editor', onLeave);
@@ -1129,24 +1136,28 @@ function Editor({ layoutId, docState, moduleMode }: { layoutId: string; docState
   // In the app, not a page load: a layout's unsent changes keep sending
   // (useLayoutDoc finishSending), and there's no second browser question.
   // A module isn't saved by itself: save it, leave it, or stay.
-  const leaveLayout = async (to = '/') => {
+  const mayLeave = async (): Promise<boolean> => {
     const unsent = status.kind === 'reconnecting' || status.kind === 'offline' || status.kind === 'error' || status.kind === 'unsaved' || status.kind === 'saving';
     if (unsent && moduleMode) {
       const choice = await askLeaveUnsavedModule();
-      if (choice === null) return;
+      if (choice === null) return false;
       if (choice === 'confirm') {
         try {
           await checkSaved();
         } catch (e) {
           useEditorStore.getState().showNotice(`The module couldn’t be saved, so you’re still here: ${(e as Error).message}`, 'error', 10000);
-          return;
+          return false;
         }
         void qc.invalidateQueries({ queryKey: ['modules'] });
       }
-    } else if (unsent && !(await askLeaveUnsaved())) return;
-    navigate(to);
+    } else if (unsent && !(await askLeaveUnsaved())) return false;
+    return true;
+  };
+  const leaveLayout = async (to = '/') => {
+    if (await mayLeave()) navigate(to);
   };
   leaveRef.current = leaveLayout;
+  mayLeaveRef.current = mayLeave;
   // Task tabs are shortcuts onto the existing panels and dialogs.
   const onTask = (t: EditorTask) => {
     const show = (id: string) => {
@@ -1242,7 +1253,7 @@ function Editor({ layoutId, docState, moduleMode }: { layoutId: string; docState
           className="theme-chrome flex min-h-14 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-panel px-3 py-1.5 pt-[max(0.375rem,env(safe-area-inset-top))] sm:px-4"
           style={{ gridColumn: '1 / -1' }}
         >
-          <AppMark />
+          <AppMark onLeave={() => void leaveLayout()} />
           <button type="button" onClick={() => void leaveLayout()} className="tap-target shrink-0 rounded-lg px-2 py-1.5 text-sm font-semibold text-accent-text hover:bg-soft">
             Home
           </button>
@@ -1318,9 +1329,10 @@ function Editor({ layoutId, docState, moduleMode }: { layoutId: string; docState
           style={{ gridColumn: '1 / -1' }}
         >
           <div className="flex min-w-0 items-center gap-2 sm:flex-1">
-            <AppMark />
+            <AppMark onLeave={() => void leaveLayout()} />
             <div className="min-w-0 flex-1">
               <LayoutNameMenu
+                onHome={() => void leaveLayout()}
                 title={meta.data?.layout.title ?? 'Untitled'}
                 onNew={isViewer ? undefined : () => void leaveLayout('/?new=1')}
                 onOpen={isViewer ? undefined : () => void leaveLayout('/?open=1')}
@@ -1339,8 +1351,9 @@ function Editor({ layoutId, docState, moduleMode }: { layoutId: string; docState
                     Map…
                   </button>
                 )}
-                {role !== 'viewer' && (
+                {!isViewer && (
                   // Also with parts picked (the bar's Sheets button is only there with none): move them to a sheet.
+                  // (The sheets list changes the layout, so only while editing: in View it didn't open.)
                   <button role="menuitem" type="button" data-testid="phone-sheets" onClick={() => setShowTouchSheets(true)} className="block w-full px-3.5 py-3 text-left hover:bg-soft">
                     Sheets…
                   </button>
@@ -1447,8 +1460,9 @@ function Editor({ layoutId, docState, moduleMode }: { layoutId: string; docState
         style={{ gridColumn: '1 / -1' }}
       >
         <div className="flex min-w-0 items-center gap-3">
-          <AppMark />
+          <AppMark onLeave={() => void leaveLayout()} />
           <LayoutNameMenu
+                onHome={() => void leaveLayout()}
             title={meta.data?.layout.title ?? 'Untitled'}
             credit={creditLabel(meta.data?.layout.credit)}
             onNew={isViewer ? undefined : () => void leaveLayout('/?new=1')}
@@ -1913,7 +1927,7 @@ function Editor({ layoutId, docState, moduleMode }: { layoutId: string; docState
         />
       )}
       {showFind && docMap && (
-        <FindDialog map={docMap} doc={doc} onClose={() => setShowFind(false)} />
+        <FindDialog map={docMap} doc={doc} readOnly={isViewer} onClose={() => setShowFind(false)} />
       )}
       {showPrintPaperwork && opsNow && (
         <PrintPaperworkDialog

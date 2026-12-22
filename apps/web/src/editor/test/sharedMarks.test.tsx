@@ -4,8 +4,8 @@
 // someone else's, the words for them, and the notices that say so with
 // Go back, Put back and Make it mine.
 
-import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { BbmMap, Brick } from '@cld/model';
 import type { SharedPlaced } from '@cld/modules';
 import { clipConvex, convexHull, marksNote, marksText, partOutline, polygonArea, sharedMarks, type MarkPart } from '../sharedMarks';
@@ -90,6 +90,8 @@ describe('the marks after an update', () => {
   });
 });
 
+afterEach(cleanup);
+
 describe('the notices', () => {
   const placed = (o: Partial<SharedPlaced> = {}): SharedPlaced => ({
     placedId: 'p1', name: 'Harbor crane', moduleId: 'm', version: 8, by: 'Alice', server: null, placement: null, review: { from: 7, to: 8, at: 1 }, members: ['a'], ...o,
@@ -104,6 +106,16 @@ describe('the notices', () => {
     expect(screen.getByTestId('shared-module-updated').textContent).toContain('“Harbor crane” is now version 8. It overlaps 2 parts. 1 track end no longer meets.');
     fireEvent.click(screen.getByRole('button', { name: 'Go back to version 7' }));
     expect(onGoBack).toHaveBeenCalledWith(expect.objectContaining({ placedId: 'p1' }), 7);
+  });
+
+  it('someone who only views the layout can close “is now version 8”, until the next version', () => {
+    const bar = (p = placed()) => <SharedModulesBar updates={[]} reviews={[p]} canUpdate={false} busy={false} onShow={noop} onUpdate={noop} onGoBack={noop} onOk={noop} />;
+    const { rerender } = render(bar());
+    expect(screen.queryByRole('button', { name: 'OK' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByTestId('shared-module-updated')).toBeNull();
+    rerender(bar(placed({ version: 9 })));
+    expect(screen.getByTestId('shared-module-updated')).toBeTruthy();
   });
 
   it('a copy changed outside the app: Put back Alice’s version, Make it mine, Not now', () => {
