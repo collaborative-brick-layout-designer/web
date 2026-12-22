@@ -60,6 +60,13 @@ describe('the backup zip', () => {
     expect(new TextDecoder().decode(opened.files.get('README.txt'))).toContain('Restore from a backup');
   });
 
+  it('fails, saying so, when a thing can’t be fetched, rather than leaving it out of the backup', async () => {
+    fakeServer();
+    const ok = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => (String(input) === '/api/venues/v1' ? new Response('{}', { status: 500 }) : ok(input)));
+    await expect(buildAccountBackup(ME)).rejects.toThrow(/went wrong/);
+  });
+
   it('refuses a file that isn’t a backup, and one from a newer site', async () => {
     await expect(openAccountBackup(enc.encode('hello'))).rejects.toThrow(/isn’t a backup/);
     const other = buildZip([{ name: 'manifest.json', data: enc.encode(JSON.stringify({ format: 'bld-layout' })) }]);
