@@ -37,7 +37,7 @@
 // layout. So whatever can't be placed exactly is refused.
 
 import * as Y from 'yjs';
-import { readPlacesFromDoc, readRecordsFromDoc, readSidecarCache, OPS_JOBS_KEY, OPS_LOG_KEY, OPS_SESSIONS_KEY, ROLLING_STOCK_KEY, SWITCH_STATES_KEY, TRAINS_KEY } from '@cld/ydoc';
+import { readPartLinksFromDoc, readPlacesFromDoc, readRecordsFromDoc, readSidecarCache, OPS_JOBS_KEY, OPS_LOG_KEY, OPS_SESSIONS_KEY, ROLLING_STOCK_KEY, SWITCH_STATES_KEY, TRAINS_KEY } from '@cld/ydoc';
 import { asJob, asSession, mayFlip, mayMove, mayPut, opsReach, reachPlaces, runningSessions, type OpsReach, type OpsSession } from '@cld/parts-catalog/browser';
 import { findStruct, type DecodedUpdate } from './decoded.js';
 import { pendingMayLand } from './pending.js';
@@ -95,7 +95,12 @@ export function sessionRuns(doc: Y.Doc): boolean {
   return false;
 }
 
-/** What `userId` reaches in the room as it is (before the update). */
+/**
+ * What `userId` reaches in the room as it is (before the update): worked
+ * out once an update. The track joined to a place on loose track comes from
+ * the parts' stored links, which nobody changes while a session runs (they
+ * are on the locked sheets).
+ */
 export function roomReach(doc: Y.Doc, layoutId: string, userId: string, owner: boolean): OpsReach {
   const sessions = roomSessions(doc);
   const cache = readSidecarCache(doc);
@@ -103,7 +108,7 @@ export function roomReach(doc: Y.Doc, layoutId: string, userId: string, owner: b
     members: Array.isArray(m?.members) ? (m.members as unknown[]).filter((x): x is string => typeof x === 'string') : [],
     places: Array.isArray(m?.places) ? (m.places as unknown[]).filter((p): p is { id: string } => !!p && typeof (p as { id?: unknown }).id === 'string') : [],
   }));
-  const places = reachPlaces(modules, readPlacesFromDoc(doc));
+  const places = reachPlaces(modules, readPlacesFromDoc(doc), () => readPartLinksFromDoc(doc));
   const jobs = readRecordsFromDoc(doc, OPS_JOBS_KEY).map((r) => ({ ...asJob(r), status: r.status }));
   return opsReach({ sessions, jobs, places, userId, layoutId, owner });
 }
