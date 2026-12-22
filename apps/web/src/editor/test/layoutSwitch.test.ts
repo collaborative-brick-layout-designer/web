@@ -285,6 +285,22 @@ describe('switching layouts', () => {
     dropRefusedCopy(copy!.key);
   });
 
+  it('offline changes a session started meanwhile doesn’t allow: says so, and keeps the copy', () => {
+    const { result, unmount } = renderHook(() => useLayoutDoc('F'));
+    const p = providers.at(-1)!;
+    act(() => p.emit('sync', true));
+    p.wsconnected = false;
+    act(() => p.emit('sync', false));
+    act(() => addLayer(p.doc, 'offline-edit'));
+    act(() => p.emit('connection-close', { code: 1008, reason: 'ops_refused' }));
+    expect(result.current.loadError?.message).toMatch(/An operating session is running/);
+    unmount();
+    const copy = useRefusedCopies.getState().copies.find((c) => c.layoutId === 'F');
+    expect(copy?.why).toBe('session');
+    expect(copy?.doc.getArray('layers').toArray()).toEqual(['offline-edit']);
+    dropRefusedCopy(copy!.key);
+  });
+
   it('a refusal before the layout arrived has nothing to keep', () => {
     const { unmount } = renderHook(() => useLayoutDoc('D'));
     const p = providers.at(-1)!;
