@@ -158,12 +158,12 @@ export function publishLayoutDoc(docBytes: Uint8Array, sidecarSnapshot: Uint8Arr
  * A published copy as it's handed out. Copies made before the budget was
  * left out still hold one, so those are cleaned again on the way out; any
  * other copy goes as it is (the key's name is in the bytes of a document
- * that has it, so most are never opened here).
+ * that has it, so most are never opened here). Null when it can't be made.
  */
-export function publishedDoc(stored: Uint8Array): Buffer {
+export function publishedDoc(stored: Uint8Array): Buffer | null {
   const bytes = Buffer.from(stored);
   if (!bytes.includes(BUDGET_LIMITS_KEY)) return bytes;
-  return publishLayoutDoc(bytes, null)?.doc ?? bytes;
+  return publishLayoutDoc(bytes, null)?.doc ?? null;
 }
 
 const WALL = 0;
@@ -267,9 +267,11 @@ export async function catalogDocRoutes(app: FastifyInstance): Promise<void> {
   app.get<Req>('/api/catalog/items/:id/snapshot', { config: { ...TOKEN_READ, rateLimit: perPerson(30, '1 minute') } }, async (req, reply) => {
     const r = await versionFor(req, 'layout');
     if ('code' in r) return reply.code(r.code).send({ error: r.error });
+    const doc = publishedDoc(r.v.docSnapshot as Uint8Array);
+    if (!doc) return reply.code(404).send({ error: 'not_found' });
     reply.header('Cache-Control', 'private, max-age=300');
     reply.header('Content-Type', 'application/octet-stream');
-    return reply.send(publishedDoc(r.v.docSnapshot as Uint8Array));
+    return reply.send(doc);
   });
 
   // "Download .bld-layout" / ".bbm": the published layout as a file.
@@ -290,7 +292,9 @@ export async function catalogDocRoutes(app: FastifyInstance): Promise<void> {
       }
     }
     // Named with the parts its owner could use when they published it.
-    const bytes = await layoutFileBytes(publishedDoc(r.v.docSnapshot as Uint8Array), null, null, null, smallZip, {
+    const doc = publishedDoc(r.v.docSnapshot as Uint8Array);
+    if (!doc) return reply.code(404).send({ error: 'not_found' });
+    const bytes = await layoutFileBytes(doc, null, null, null, smallZip, {
       userId: r.item.ownerUserId,
       orgId: r.item.ownerOrgId,
     });

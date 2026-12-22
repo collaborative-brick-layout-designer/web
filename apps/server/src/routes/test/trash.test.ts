@@ -247,8 +247,8 @@ describe('Recently deleted: restoring is safe', () => {
     const { id } = (await call(ada, 'POST', '/api/layouts', { title: 'Shared' })).json() as { id: string };
     const share = (await call(ada, 'POST', `/api/layouts/${id}/public-share`)).json() as { token: string };
     // A link that has stopped answers 200 with no layout (so old links don't add up to a burst of 404s).
-    const open = async () => ((await app.inject({ method: 'GET', url: `/api/public-layouts/${share.token}` })).json() as { layout: { id: string } | null }).layout;
-    expect((await open())?.id).toBe(id);
+    const open = async () => ((await app.inject({ method: 'GET', url: `/api/public-layouts/${share.token}` })).json() as { layout: { title: string } | null }).layout;
+    expect((await open())?.title).toBe('Shared');
     const t = trashIdOf(await call(ada, 'DELETE', `/api/layouts/${id}`));
     expect(await open()).toBeNull();
     expect((await call(ada, 'POST', `/api/trash/${t}/restore`)).statusCode).toBe(200);

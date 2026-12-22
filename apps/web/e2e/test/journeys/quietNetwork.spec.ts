@@ -222,7 +222,8 @@ test('a shared Fordyce opens quietly for a visitor, and an old link says it is s
   await signIn(page, `j-quiet-share-${ts}@example.com`, 'Quiet Sharer');
   const id = await newLayoutFromFile(page, 'Fordyce 2026.bbm', FORDYCE);
   const { token } = await post<{ token: string }>(page, `/api/layouts/${id}/public-share`, {});
-  const old = await post<{ token: string }>(page, `/api/layouts/${(await post(page, '/api/layouts', { title: 'Gone yard' })).id}/public-share`, {});
+  const gone = await post(page, '/api/layouts', { title: 'Gone yard' });
+  const old = await post<{ token: string }>(page, `/api/layouts/${gone.id}/public-share`, {});
   const visitor = await browserFor(browser);
   try {
     const net = watch4xx(visitor.page);
@@ -232,7 +233,7 @@ test('a shared Fordyce opens quietly for a visitor, and an old link says it is s
     await settle(visitor.page);
     net.expectQuiet();
     net.stage('an old link');
-    expect((await page.request.delete(`/api/layouts/${(await (await page.request.get(`/api/public-layouts/${old.token}`)).json()).layout.id}/public-share`)).ok()).toBe(true);
+    expect((await page.request.delete(`/api/layouts/${gone.id}/public-share`)).ok()).toBe(true);
     await visitor.page.goto(`/p/${old.token}`);
     await expect(visitor.page.getByText('Layout not found').first()).toBeVisible({ timeout: 15000 });
     net.expectQuiet();

@@ -383,6 +383,7 @@ export async function copyItemTo(user: User, item: typeof schema.catalogItems.$i
   const id = randomUUID();
   if (item.kind === 'layout') {
     const doc = publishedDoc(v.docSnapshot as Uint8Array);
+    if (!doc) return { ok: false, code: 404, body: { error: 'not_found' } };
     const refusal = await checkGrowth({ actor: user, owner, add: { layouts: 1, bytes: doc.length } });
     if (refusal) return { ok: false, code: refusal.status, body: refusal.body };
     await db.insert(schema.layouts).values({

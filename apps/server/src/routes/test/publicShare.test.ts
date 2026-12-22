@@ -161,19 +161,14 @@ describe('public-share — anonymous viewer', () => {
   beforeEach(async () => { resetDb(); app = await buildApp(); });
   afterEach(async () => { await app.close(); });
 
-  it('GET /api/public-layouts/:token returns title, docVersion, hasSidecar', async () => {
+  it('GET /api/public-layouts/:token returns what the page shows: the title', async () => {
     const cookie = await registerAndLogin(app, 'alice@example.com');
     const id = await createLayout(app, cookie, 'Public Layout');
     const { token } = (await app.inject({ method: 'POST', url: `/api/layouts/${id}/public-share`, headers: { cookie } })).json() as { token: string };
 
     const res = await app.inject({ method: 'GET', url: `/api/public-layouts/${token}` });
     expect(res.statusCode).toBe(200);
-    const body = res.json() as { layout: { title: string; docVersion: number; hasSidecar: boolean } };
-    expect(body.layout.title).toBe('Public Layout');
-    expect(typeof body.layout.docVersion).toBe('number');
-    expect(body.layout.hasSidecar).toBe(false);
-    // Response must not contain owner identifiers.
-    expect((body.layout as Record<string, unknown>).ownerUserId).toBeUndefined();
+    expect(res.json()).toEqual({ layout: { title: 'Public Layout' } });
   });
 
   it('returns 404 for something that is not a share token', async () => {
