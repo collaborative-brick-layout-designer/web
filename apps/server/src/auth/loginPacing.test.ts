@@ -1,11 +1,22 @@
 // Sign-in pacing per account: free tries, then waits that double up to a
-// cap, never a lock; the right password clears the count.
+// cap, never a lock; the right password clears the count. A browser that
+// signed in to the account before (its device cookie) has a count of its
+// own; guessing from anywhere else is paced as one, as ever.
 
 import Fastify, { type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
 import rateLimit from '@fastify/rate-limit';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LOGIN_PACING, loginWaitMs, noteLoginFailure, noteLoginSuccess, resetLoginPacing, trackedLoginCount } from './loginPacing.js';
+import {
+  changePacing,
+  LOGIN_PACING,
+  loginWaitMs,
+  noteLoginFailure,
+  noteLoginSuccess,
+  resetLoginPacing,
+  trackedDeviceCount,
+  trackedLoginCount,
+} from './loginPacing.js';
 import { attachUser } from './cookie.js';
 import { loginAs, resetDb } from '../test/helpers.js';
 import { passwordRoutes } from '../routes/auth/password.js';
@@ -56,6 +67,48 @@ describe('login pacing rules', () => {
     // The oldest went first.
     noteLoginFailure('u0@example.com', 0);
     expect(trackedLoginCount()).toBe(LOGIN_PACING.MAX_TRACKED);
+  });
+});
+
+describe('a known browser', () => {
+  const A = 'owner@example.com';
+  beforeEach(() => resetLoginPacing());
+  const fail = (n: number, device: string | null, now = 0) => {
+    for (let i = 0; i < n; i++) noteLoginFailure(A, now, device);
+  };
+
+  it('isn’t held by wrong passwords typed elsewhere, nor they by its own', () => {
+    fail(30, null);
+    expect(loginWaitMs(A, 0)).toBe(LOGIN_PACING.MAX_DELAY_MS);
+    expect(loginWaitMs(A, 0, 'u/laptop')).toBe(0);
+    // Signing in there doesn't start the others' count over.
+    noteLoginSuccess(A, 'u/laptop');
+    expect(loginWaitMs(A, 0)).toBe(LOGIN_PACING.MAX_DELAY_MS);
+  });
+
+  it('is paced the same way by its own wrong passwords', () => {
+    fail(LOGIN_PACING.FREE_FAILURES, 'u/laptop');
+    expect(loginWaitMs(A, 0, 'u/laptop')).toBe(1000);
+    fail(1, 'u/laptop', 1000);
+    expect(loginWaitMs(A, 1000, 'u/laptop')).toBe(2000);
+    expect(loginWaitMs(A, 1000)).toBe(0);
+    expect(loginWaitMs(A, 1000, 'u/phone')).toBe(0);
+    noteLoginSuccess(A, 'u/laptop');
+    expect(loginWaitMs(A, 1000, 'u/laptop')).toBe(0);
+  });
+
+  it('keeps a bounded number of counts', () => {
+    for (let i = 0; i < LOGIN_PACING.MAX_TRACKED + 25; i++) noteLoginFailure(A, 0, `u/${i}`);
+    expect(trackedDeviceCount()).toBe(LOGIN_PACING.MAX_TRACKED);
+    expect(trackedLoginCount()).toBe(0);
+  });
+
+  it('"change password" has its own count, per person', () => {
+    for (let i = 0; i < 10; i++) changePacing.noteFailure('u1', 0);
+    expect(changePacing.waitMs('u1', 0)).toBe(1000);
+    expect(changePacing.waitMs('u2', 0)).toBe(0);
+    changePacing.noteSuccess('u1');
+    expect(changePacing.waitMs('u1', 0)).toBe(0);
   });
 });
 

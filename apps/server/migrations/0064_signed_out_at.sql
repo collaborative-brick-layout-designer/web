@@ -1,0 +1,1 @@
+ALTER TABLE `users` ADD `signed_out_at` integer;

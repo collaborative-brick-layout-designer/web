@@ -324,8 +324,12 @@ describe('data safety on a full, mixed database', () => {
         if (t === 'users') continue;
         expect(after[t], t).toEqual(before[t]);
       }
-      const strip = (rows: string[]) => rows.map((r) => ({ ...JSON.parse(r), last_seen_at: null }));
-      expect(strip(after.users!)).toEqual(strip(before.users!));
+      const people = (rows: string[]) => new Map(rows.map((r) => JSON.parse(r) as { id: string; signed_out_at: number | null }).map((u) => [u.id, { ...u, last_seen_at: null }]));
+      const [was, now] = [people(before.users!), people(after.users!)];
+      // Asking signed her out everywhere: that time moves, for her alone; nothing else does.
+      const [annWas, annNow] = [was.get(ann.id)!, now.get(ann.id)!];
+      expect(annNow.signed_out_at).toBeGreaterThan(annWas.signed_out_at ?? 0);
+      expect(now).toEqual(new Map(was).set(ann.id, { ...annWas, signed_out_at: annNow.signed_out_at }));
       // Her desktop sign-in still works.
       expect((await app.inject({ method: 'GET', url: '/api/layouts', headers: { authorization: `Bearer ${w.annToken}` } })).statusCode).toBe(200);
     });

@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { and, eq, gte } from 'drizzle-orm';
+import { setDeviceCookie } from '../../auth/deviceCookie.js';
 import { demoSpaceEnd, invalidateOtherSessions, invalidateSession, publicSessionId, SESSION_COOKIE, sessionIdForToken } from '../../auth/session.js';
 import { notifyCredentialRevoked } from '../../auth/revocation.js';
 import { clearSessionCookie, requireUser } from '../../auth/cookie.js';
@@ -132,7 +133,10 @@ export async function sessionRoutes(app: FastifyInstance) {
     if (user.isDemoAccount) return reply.code(403).send({ error: 'demo_account_cannot_change_profile' });
     const here = currentSessionId(req);
     if (!here) return reply.code(400).send({ error: 'browser_only' });
-    return { ok: true, signedOut: await invalidateOtherSessions(user.id, here) };
+    const signedOut = await invalidateOtherSessions(user.id, here);
+    // This browser stays a known one (deviceCookie.ts); the others no longer are.
+    await setDeviceCookie(req, reply, user.id);
+    return { ok: true, signedOut };
   });
 
   app.post('/api/auth/logout', async (req, reply) => {

@@ -146,6 +146,7 @@ export async function resolveOauthUser(
     deletionRequestedAt: null,
     deletionDueAt: null,
     restrictedAt: null,
+    signedOutAt: null,
   };
   await db.insert(schema.users).values(created);
   await db.insert(schema.oauthAccounts).values({

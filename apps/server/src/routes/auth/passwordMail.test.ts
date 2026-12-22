@@ -1,5 +1,6 @@
-// Sign-up, resend and "Forgot password?" answer first and send their
-// email afterwards, and every sign-up does one argon2 pass.
+// Sign-up, resend and "Forgot password?" answer first, then store their link
+// and send their email, and every sign-up does one argon2 pass before its
+// answer.
 
 import Fastify, { type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
@@ -52,7 +53,7 @@ vi.mock('@node-rs/argon2', async (importOriginal) => {
 import { resetDb, signupCookieOf } from '../../test/helpers.js';
 import { attachUser } from '../../auth/cookie.js';
 import { db, schema } from '../../db/index.js';
-import { outgoingMailSettled, passwordRoutes, resetPasswordResetThrottleForTests, resetSignupNoticesForTests } from './password.js';
+import { finishOutgoingMail, outgoingMailSettled, passwordRoutes, resetPasswordResetThrottleForTests, resetSignupNoticesForTests } from './password.js';
 
 const PASS = 'correct horse battery';
 const COST = { memoryCost: 19456, timeCost: 2, outputLen: 32, parallelism: 1 };
@@ -140,16 +141,87 @@ describe('email after the answer, and one password pass per sign-up', () => {
     for (const res of [verified, unverified, noPassword, again]) expect(res.body).toBe(fresh.body);
   });
 
-  it('the link in the email works: it is stored before the answer', async () => {
+  /** The stored links (their hashes) as they are when each answer is about to go out. */
+  async function appThatNotesLinks(): Promise<string[][]> {
+    const seen: string[][] = [];
+    await app.close();
+    app = Fastify();
+    await app.register(cookie);
+    app.addHook('preHandler', attachUser);
+    app.addHook('onSend', async () => void seen.push(links()));
+    await app.register(passwordRoutes);
+    return seen;
+  }
+  const links = () => db.select().from(schema.emailVerifications).all().map((r) => r.token).sort();
+
+  it('the link is stored after the answer, whatever the address, and before its email goes out', async () => {
+    const seen = await appThatNotesLinks();
+    await verifiedAccount('vera@example.com');
+    const browser = await unverifiedAccount('uma@example.com');
+    await accountWithoutPassword('nora@example.com');
+    for (const send of [
+      () => register('new@example.com'),
+      () => register('uma@example.com'),
+      () => register('uma@example.com', PASS, browser),
+      () => register('nora@example.com'),
+      () => post('resend-verification', { email: 'uma@example.com' }),
+      () => post('resend-verification', { email: 'nora@example.com' }),
+    ]) {
+      const before = links();
+      seen.length = 0;
+      mail.sent.length = 0;
+      mail.hold = true;
+      expect((await send()).statusCode).toBe(200);
+      expect(seen).toEqual([before]);
+      // Its email is on its way: the link it carries is there already.
+      await vi.waitFor(() => expect(mail.waiting).toHaveLength(1));
+      expect(links()).not.toEqual(before);
+      mail.release();
+      await outgoingMailSettled();
+    }
+    // The last one's link works.
+    expect((await post(`verify-email/${tokenOf(mail.sent.at(-1)!.url!)}`, {})).statusCode).toBe(200);
+  });
+
+  it('asked twice at once, an account has one link, and the last email carries it', async () => {
+    await unverifiedAccount('uma@example.com');
+    const before = links();
+    await Promise.all([1, 2, 3].map(() => post('resend-verification', { email: 'uma@example.com' })));
+    await outgoingMailSettled();
+    expect(mail.sent).toHaveLength(3);
+    expect(links()).toHaveLength(1);
+    expect(links()).not.toEqual(before);
+    const codes = [];
+    for (const m of mail.sent) codes.push((await post(`verify-email/${tokenOf(m.url!)}`, {})).statusCode);
+    expect(codes).toEqual([404, 404, 200]);
+  });
+
+  it('stopping the server waits for links and emails still on their way, but not for ever', async () => {
     mail.hold = true;
     await register('ida@example.com');
-    const user = await db.select().from(schema.users).where(eq(schema.users.email, 'ida@example.com')).get();
-    const rows = await db.select().from(schema.emailVerifications).where(eq(schema.emailVerifications.userId, user!.id));
-    expect(rows).toHaveLength(1);
-    mail.release();
+    expect(await finishOutgoingMail(30)).toBe(false);
+    // The link itself was stored: only the mail server is slow.
+    expect(links()).toHaveLength(1);
+    setTimeout(() => mail.release(), 30);
+    expect(await finishOutgoingMail(10_000)).toBe(true);
+    expect(mail.sent.map((m) => m.to)).toEqual(['ida@example.com']);
+    expect(await finishOutgoingMail(0)).toBe(true);
+  });
+
+  it('a link that can’t be stored is logged, and the next request is as ever', async () => {
+    const lines: string[] = [];
+    await app.close();
+    app = Fastify({ logger: { level: 'error', stream: { write: (l: string) => void lines.push(l) } } });
+    await app.register(cookie);
+    app.addHook('preHandler', attachUser);
+    // The account goes as its answer does.
+    app.addHook('onSend', async () => void db.delete(schema.users).run());
+    await app.register(passwordRoutes);
+    expect((await register('ida@example.com')).statusCode).toBe(200);
     await outgoingMailSettled();
-    const res = await post(`verify-email/${tokenOf(mail.sent.at(-1)!.url!)}`, {});
-    expect(res.statusCode).toBe(200);
+    expect(mail.sent).toEqual([]);
+    expect(lines.join('')).toMatch(/verification email failed/);
+    expect((await post('resend-verification', { email: 'ida@example.com' })).statusCode).toBe(200);
   });
 
   it('resend answers before its email is sent, whatever the address', async () => {
@@ -192,31 +264,28 @@ describe('email after the answer, and one password pass per sign-up', () => {
     expect(await db.select().from(schema.users).where(eq(schema.users.email, 'new@example.com')).get()).toBeTruthy();
   });
 
-  it('every sign-up makes exactly one argon2 pass, at the same cost', async () => {
+  it('every sign-up makes one argon2 pass before its answer, at the same cost', async () => {
     await verifiedAccount('vera@example.com');
     const browser = await unverifiedAccount('uma@example.com');
     await accountWithoutPassword('nora@example.com');
 
-    /** The argon2 passes one sign-up makes. */
+    /** The argon2 passes one sign-up makes, those after its answer too. */
     const passesFor = async (email: string, password = PASS, cookieStr = '') => {
       argon.length = 0;
-      const res = await register(email, password, cookieStr);
-      expect(res.statusCode).toBe(200);
-      const passes = [...argon];
+      expect((await register(email, password, cookieStr)).statusCode).toBe(200);
       await outgoingMailSettled();
-      // Nothing more after the answer either.
-      expect(argon).toEqual(passes);
-      return passes;
+      return [...argon];
     };
+    const one = [{ kind: 'hash', options: COST }];
 
-    expect(await passesFor('new@example.com')).toEqual([{ kind: 'hash', options: COST }]);
-    expect(await passesFor('vera@example.com')).toEqual([{ kind: 'hash', options: COST }]);
-    expect(await passesFor('nora@example.com')).toEqual([{ kind: 'hash', options: COST }]);
-    // Never verified, asked from the browser that signed up: its password is checked instead.
-    expect(await passesFor('uma@example.com', PASS, browser)).toEqual([{ kind: 'verify', options: COST }]);
-    expect(await passesFor('uma@example.com', 'a different password', browser)).toEqual([{ kind: 'verify', options: COST }]);
+    expect(await passesFor('new@example.com')).toEqual(one);
+    expect(await passesFor('vera@example.com')).toEqual(one);
+    expect(await passesFor('nora@example.com')).toEqual(one);
+    // Never verified, asked from the browser that signed up: its password is checked too, after the answer.
+    expect(await passesFor('uma@example.com', PASS, browser)).toEqual([...one, { kind: 'verify', options: COST }]);
+    expect(await passesFor('uma@example.com', 'a different password', browser)).toEqual([...one, { kind: 'verify', options: COST }]);
     // Never verified, asked from another browser (the link above no longer belongs to the first one).
-    expect(await passesFor('uma@example.com', PASS, browser)).toEqual([{ kind: 'hash', options: COST }]);
-    expect(await passesFor('uma@example.com')).toEqual([{ kind: 'hash', options: COST }]);
+    expect(await passesFor('uma@example.com', PASS, browser)).toEqual(one);
+    expect(await passesFor('uma@example.com')).toEqual(one);
   });
 });

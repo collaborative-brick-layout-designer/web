@@ -1,5 +1,5 @@
 import { randomBytes, createHash } from 'node:crypto';
-import { and, eq, ne } from 'drizzle-orm';
+import { and, eq, ne, sql } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
 import type { User } from '../db/schema.js';
 import { notifyCredentialRevoked } from './revocation.js';
@@ -184,8 +184,17 @@ export async function invalidateSession(token: string): Promise<void> {
   notifyCredentialRevoked({ sessionId });
 }
 
+/** Note when the account's browsers were signed out: their device cookies (deviceCookie.ts) stop working. Always later than before. */
+async function noteSignedOut(userId: string): Promise<void> {
+  await db
+    .update(schema.users)
+    .set({ signedOutAt: sql`max(${Date.now()}, coalesce(${schema.users.signedOutAt}, 0) + 1)` })
+    .where(eq(schema.users.id, userId));
+}
+
 /** Sign `userId` out of every browser. `reason`, when given, is what their open layouts are told (the WebSocket close reason). */
 export async function invalidateAllSessions(userId: string, reason?: 'demo_reset' | 'demo_off'): Promise<void> {
+  await noteSignedOut(userId);
   await db.delete(schema.sessions).where(eq(schema.sessions.userId, userId));
   notifyCredentialRevoked(reason ? { userId, reason } : { userId });
 }
@@ -197,6 +206,7 @@ export async function invalidateAllSessions(userId: string, reason?: 'demo_reset
  */
 export async function invalidateOtherSessions(userId: string, keepSessionId: string | null): Promise<number> {
   const where = keepSessionId ? and(eq(schema.sessions.userId, userId), ne(schema.sessions.id, keepSessionId)) : eq(schema.sessions.userId, userId);
+  await noteSignedOut(userId);
   const gone = await db.delete(schema.sessions).where(where).returning({ id: schema.sessions.id });
   for (const { id } of gone) notifyCredentialRevoked({ sessionId: id });
   return gone.length;

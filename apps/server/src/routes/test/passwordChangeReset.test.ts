@@ -131,6 +131,21 @@ describe('change password', () => {
       if (last === 429) break;
     }
     expect(last).toBe(429);
+    // Counted apart from sign-in, both ways.
+    expect((await login('cy@example.com', PASS)).statusCode).toBe(200);
+  });
+
+  it('isn’t held up by wrong passwords at the sign-in page', async () => {
+    const u = await loginAs(app, 'di@example.com');
+    const guess = (i: number) => app.inject({ method: 'POST', url: '/api/auth/password/login', payload: { email: 'di@example.com', password: `guess-${i}` }, remoteAddress: `203.0.113.${i}` });
+    for (let i = 0; i < 10; i++) expect((await guess(i)).statusCode).toBe(401);
+    expect((await guess(11)).statusCode).toBe(429);
+    const ok = await app.inject({ method: 'POST', url: '/api/auth/password/change', headers: { cookie: u.cookie }, payload: { currentPassword: PASS, newPassword: NEW } });
+    expect(ok.statusCode, ok.body).toBe(200);
+    // Changing it gives the guessers no new tries, and this browser signs in with the new one.
+    expect((await guess(12)).statusCode).toBe(429);
+    const mine = ([] as string[]).concat(ok.headers['set-cookie'] ?? []).join('; ');
+    expect((await app.inject({ method: 'POST', url: '/api/auth/password/login', payload: { email: 'di@example.com', password: NEW }, headers: { cookie: mine } })).statusCode).toBe(200);
   });
 });
 
