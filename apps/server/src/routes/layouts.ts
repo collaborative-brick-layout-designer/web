@@ -35,7 +35,7 @@ import { clampTitle, titleTooLong, trimmed } from '../utils/validate.js';
 import { allowedBackgroundUrl, backgroundImageUrl, dropForeignBackgroundUrl } from '../ws/backgroundGuard.js';
 import { applyStoredUpdate } from '../ws/yjsWork.js';
 import { trashLayout } from '../trash/trash.js';
-import { publicPageDoc } from '../share/publicPage.js';
+import { publicPageFor } from '../share/publicPage.js';
 import { syncStoredLayout } from '../sharedModules/placed.js';
 import { pauseSessions } from '../history/pauseSessions.js';
 
@@ -860,7 +860,7 @@ export async function layoutRoutes(app: FastifyInstance) {
         .where(eq(schema.layouts.publicShareToken, req.params.token))
         .get();
       if (!layout || (await inDeletingClub(layout.ownerOrgId))) return reply.code(404).send({ error: 'not_found' });
-      const page = publicPageDoc(await currentDocBytes(layout.id, layout.docSnapshot as Uint8Array));
+      const page = publicPageFor(layout.id, await currentDocBytes(layout.id, layout.docSnapshot as Uint8Array));
       reply.header('Cache-Control', 'no-store');
       if (!page) return reply.code(422).send({ error: 'layout_unreadable', message: 'This layout can’t be shown right now.' });
       reply.header('Content-Type', 'application/octet-stream');
