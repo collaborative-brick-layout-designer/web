@@ -11,6 +11,7 @@ import { XMLParser } from 'fast-xml-parser';
 import type { BbmMap, Brick, Group, LayerBrick } from '@cld/model';
 import { formatNumber, stripInvalidXmlChars } from '@cld/bbm/browser';
 import { rebuildConnectivity } from '../connectivity.js';
+import { measuredPicture } from '../footprint.js';
 import type { PartMetadata } from '../types.js';
 import { MapLibrary, makeId, newBrickLayer, newGridLayer, newMap, type MapReadResult } from './library.js';
 
@@ -359,7 +360,7 @@ export function writeFourDBrixMap(map: BbmMap, lib: MapLibrary, opts: FourDBrixW
       line(`      <angle value="${fmt(orientation)}"/>`);
       line(`      <svgfile value="${fd.partName}"/>`);
       if (tagName !== 'table') {
-        const s = meta.spriteSize ?? { w: 0, h: 0 };
+        const s = measuredPicture(meta) ?? { w: 0, h: 0 };
         line(`      <size height="${s.h}" width="${s.w}"/>`);
       }
       line(`   </${tagName}>`);

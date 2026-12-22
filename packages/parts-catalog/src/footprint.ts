@@ -8,14 +8,41 @@
 // sits `imageOffset` from the box centre; that is non-zero only for parts
 // with a <hull> (up to ~3 studs for 9V switches).
 
+import { VANILLA_PX_PER_STUD } from './spriteScale.js';
+
 const f = Math.fround;
 
 export interface FootprintPart {
   pxPerStud: number;
   /** Sprite size in pixels; no footprint without it. */
   spriteSize?: { w: number; h: number } | undefined;
-  /** XML <hull> points in sprite pixels (as written in the XML). */
+  /** XML <hull> points in sprite pixels (as written in the XML), the .gif's for a part sized by it. */
   hullPts?: readonly { x: number; y: number }[] | undefined;
+  /** Sized by the .gif beside its sharper .png (spriteScale.ts isSizedByGif). */
+  sizedByGif?: true | undefined;
+}
+
+/**
+ * The picture a part's box and <hull> are measured in: its sprite, or for a
+ * part sized by its .gif that .gif, whose pixels are the sprite's scaled to
+ * 8 a stud. Null without a sprite size. Everything that turns sprite
+ * pixels into studs for geometry starts here.
+ */
+export function measuredPicture(part: FootprintPart): { w: number; h: number; pxPerStud: number } | null {
+  const sprite = part.spriteSize;
+  if (!sprite || sprite.w <= 0 || sprite.h <= 0) return null;
+  const pxPerStud = part.pxPerStud > 0 ? part.pxPerStud : VANILLA_PX_PER_STUD;
+  if (!part.sizedByGif) return { w: sprite.w, h: sprite.h, pxPerStud };
+  const k = VANILLA_PX_PER_STUD / pxPerStud;
+  return { w: sprite.w * k, h: sprite.h * k, pxPerStud: VANILLA_PX_PER_STUD };
+}
+
+/** The part's XML <hull> in studs around its sprite centre; empty without one. */
+export function hullStuds(part: FootprintPart): { x: number; y: number }[] {
+  const picture = measuredPicture(part);
+  if (!picture || !part.hullPts?.length) return [];
+  const { w, h, pxPerStud } = picture;
+  return part.hullPts.map((p) => ({ x: (p.x + 0.5 - w / 2) / pxPerStud, y: (p.y + 0.5 - h / 2) / pxPerStud }));
 }
 
 export interface Footprint {
@@ -50,11 +77,11 @@ function bounds(points: readonly { x: number; y: number }[], c: number, s: numbe
 }
 
 export function footprint(part: FootprintPart, orientationDegrees: number): Footprint | null {
-  const sprite = part.spriteSize;
-  if (!sprite || sprite.w <= 0 || sprite.h <= 0) return null;
-  const pps = f(part.pxPerStud > 0 ? part.pxPerStud : 8);
-  const lastX = f(sprite.w - 0.5);
-  const lastY = f(sprite.h - 0.5);
+  const picture = measuredPicture(part);
+  if (!picture) return null;
+  const pps = f(picture.pxPerStud);
+  const lastX = f(picture.w - 0.5);
+  const lastY = f(picture.h - 0.5);
   const box = [
     { x: 0.5, y: 0.5 },
     { x: lastX, y: 0.5 },

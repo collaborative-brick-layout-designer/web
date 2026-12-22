@@ -108,6 +108,18 @@ describe('an uploaded part keeps its size in studs', () => {
     expect(xml).toContain('3 × 2 studs');
   });
 
+  // One picture is kept, so nothing says a <hull> is in other pixels than its own.
+  it('a .png with a <hull> in its own pixels', async () => {
+    const pt = (x: number, y: number) => `<point><x>${x}</x><y>${y}</y></point>`;
+    const size = imageSize(file('.png'))!;
+    const hull = `<hull>${pt(0, 0)}${pt(size.w - 1, 0)}${pt(size.w - 1, size.h - 1)}${pt(0, size.h - 1)}</hull>`;
+    await send('SCALEHULL', file('.png'), 'image/png', 'POST', '', Buffer.from(file('.xml').toString('utf8').replace('</part>', `${hull}</part>`)));
+    const part = await wire('SCALEHULL');
+    expect(part).not.toHaveProperty('sizedByGif');
+    expect(footprint(part, 0)?.size).toEqual(expected.studs);
+    expect(footprint(part, 0)?.imageOffset).toEqual({ x: 0, y: 0 });
+  });
+
   it('a part replaced with a .gif is stored the same way', async () => {
     const id = await send('SCALESWAP', file('.png'), 'image/png');
     await send('SCALESWAP', file('.gif'), 'image/gif', 'PUT', id);

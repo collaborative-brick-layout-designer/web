@@ -5,7 +5,7 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { parsePartXml } from './parse.js';
-import { effectivePxPerStud, spriteExtensionsFor } from './spriteScale.js';
+import { effectivePxPerStud, isSizedByGif, spriteExtensionsFor } from './spriteScale.js';
 import type { Catalog, PartMetadata } from './types.js';
 import { imageSize } from './imageSize.js';
 
@@ -73,6 +73,9 @@ async function parseOne(rootDir: string, xmlPath: string): Promise<PartMetadata>
 
   part.spritePath = spritePath;
   part.pxPerStud = effectivePxPerStud(part.pxPerStud, spritePath);
+  if (isSizedByGif({ pxPerStud: part.pxPerStud, spritePath, gifBeside: existsSync(`${xmlBase}.gif`), imported: part.imported === true })) {
+    part.sizedByGif = true;
+  }
   if (spritePath) {
     const size = imageSize(await readFile(join(rootDir, spritePath)));
     if (size) part.spriteSize = size;
