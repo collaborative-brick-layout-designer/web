@@ -13,7 +13,8 @@ import { attachUser } from '../../auth/cookie.js';
 import { passwordRoutes } from '../auth/password.js';
 import { layoutRoutes } from '../layouts.js';
 import { layoutVersionRoutes } from '../layoutVersions.js';
-import { createDefaultLayoutDoc, OPS_JOBS_KEY, readRecordsFromDoc, WAYBILLS_KEY, writeRecord } from '@cld/ydoc';
+import { asLogEntry, asSession, fastClockText } from '@cld/parts-catalog/browser';
+import { createDefaultLayoutDoc, OPS_JOBS_KEY, OPS_LOG_KEY, OPS_SESSIONS_KEY, readRecordsFromDoc, WAYBILLS_KEY, writeRecord } from '@cld/ydoc';
 import { docHub } from '../../ws/docHub.js';
 import { autoVersion, takeVersion, versionsToDrop } from '../../history/layoutVersions.js';
 import { syncDocTo } from '../../history/syncDoc.js';
@@ -148,6 +149,46 @@ describe('restore and copy', () => {
     Y.applyUpdate(d, row.docSnapshot as Uint8Array);
     expect(d.getMap('meta').get('author')).toBe('then');
     expect(await meta('author')).toBe('now');
+  });
+});
+
+// A session runs where and when it was started: a copy that holds a running one must not lock the track for people who can't end it.
+describe('a session that was running then', () => {
+  async function running(): Promise<void> {
+    const session = await docHub.getOrCreate(layoutId);
+    session.doc.transact(() => {
+      writeRecord(session.doc, OPS_SESSIONS_KEY, { id: 'os-1', name: 'Session 1', status: 'running', layout: layoutId, host: owner.id, crew: [], clockFast: 4, clockStart: '06:00', startedAt: 1_000_000, endedAt: 0, start: null });
+      writeRecord(session.doc, OPS_LOG_KEY, { id: 'log-1', session: 'os-1', at: 1_600_000, by: owner.id, kind: 'job', what: 'j1', from: null, to: 'out', note: '' });
+    });
+    await session.flushBatch();
+  }
+  const stored = (id: string) => {
+    const d = new Y.Doc();
+    Y.applyUpdate(d, db.select().from(schema.layouts).where(eq(schema.layouts.id, id)).get()!.docSnapshot as Uint8Array);
+    return d;
+  };
+  const statusIn = (d: Y.Doc) => readRecordsFromDoc(d, OPS_SESSIONS_KEY).map((s) => s.status);
+
+  it('is paused in a copy, and in a copy of an earlier version; the layout’s own goes on', async () => {
+    await running();
+    const { id: vid } = (await keep(owner, {})).json() as { id: string };
+    for (const url of [`/api/layouts/${layoutId}/copy`, `/api/layouts/${layoutId}/versions/${vid}/copy`]) {
+      const res = await app.inject({ method: 'POST', url, headers: as(viewer), payload: {} });
+      expect(res.statusCode).toBe(201);
+      const copy = stored((res.json() as { id: string }).id);
+      expect(statusIn(copy), url).toEqual(['paused']);
+      // Its clock stopped at the last thing that happened in it: 10 minutes at ×4 from 06:00.
+      const s = asSession(readRecordsFromDoc(copy, OPS_SESSIONS_KEY)[0]!);
+      expect(fastClockText(s, readRecordsFromDoc(copy, OPS_LOG_KEY).map((e) => asLogEntry(e)), Date.now())).toBe('Fast clock 06:40 (×4) · paused');
+    }
+    expect(statusIn((await docHub.getOrCreate(layoutId)).doc)).toEqual(['running']);
+  });
+
+  it('is paused in a new layout made from a file', async () => {
+    const sidecar = JSON.stringify({ schemaVersion: 1, bbmHashSha256: '', opsSessions: [{ id: 'os-1', name: 'Session 1', status: 'running', layout: 'elsewhere', host: 'someone', crew: [], clockFast: 0, clockStart: '', startedAt: 5, endedAt: 0, start: null }] });
+    const res = await app.inject({ method: 'POST', url: '/api/layouts', headers: as(viewer), payload: { title: 'From a file', sidecar } });
+    expect(res.statusCode).toBe(201);
+    expect(statusIn(stored((res.json() as { id: string }).id))).toEqual(['paused']);
   });
 });
 
