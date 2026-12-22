@@ -527,7 +527,7 @@ when they fall behind.
 | `SMTP_USER` | — | Admin › Site settings › SMTP server |  |
 | `SMTP_PASS` | — | Admin › Site settings › SMTP server |  |
 | `SMTP_FROM` | — | Admin › Site settings › SMTP server | The sender address. |
-| `CBLD_SECRET_KEY` | unset (the key file is used) | — | The key the saved SMTP password is encrypted with, at least 16 characters (for example from `openssl rand -base64 32`). Unset, the server makes and uses the key file `cbld-secret.key` beside the database (`/data` in Docker). Change or lose the key and the SMTP password has to be entered again in Admin › Site settings. |
+| `CBLD_SECRET_KEY` | unset (the key file is used) | — | The key the saved SMTP password is encrypted with (and links in emails and the device cookie are signed with), at least 16 characters (for example from `openssl rand -base64 32`). Unset, the server makes and uses the key file `cbld-secret.key` beside the database (`/data` in Docker). Change or lose the key and the SMTP password has to be entered again in Admin › Site settings. |
 | `BACKUPS_ENABLED` | unset (the switch decides; on) | Admin › Site settings › Background jobs | When set, forces the daily database backup on or off. |
 | `BACKUPS_DIR` | `/backups` | — | Where backups go. |
 | `PUSH_ENABLED` | unset (the switch decides; on) | Admin › Site settings › Notifications | When set, forces browser pop-up notifications (Web Push) on or off for the whole site. |

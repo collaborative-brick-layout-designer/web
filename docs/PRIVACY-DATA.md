@@ -15,11 +15,26 @@ count browser vs desktop requests (`metrics/activity.ts`, counts only) and
 to check the desktop app's version, and its web server log (stdout) is the
 host's to keep or not.
 
+## Cookies
+
+All are set by the server for itself, can't be read by scripts, and none is
+used to follow anyone.
+
+| Cookie | What it is for | How long |
+|---|---|---|
+| `cld_session` | keeps you signed in | as long as the sign-in lasts (Admin › Site settings › Sign-in) |
+| `cld_signup` | lets a "confirm your email" link keep the password chosen at sign-up, in the browser that signed up | 24 hours |
+| `cld_oauth_…`, `cld_pending_link` | carry one sign-in with GitHub, Google or single sign-on from its start to its end, and linking it to an account | minutes |
+| `cld_device` | marks a browser that signed in with the account's password before, so wrong passwords typed elsewhere don't make it wait at sign-in; it signs nobody in | a year after the last sign-in; it stops working when the password changes or the account's other browsers are signed out |
+
+`cld_device` holds a random id, the time and a signature. Nothing about it is
+stored: only a count of its wrong passwords, in memory, for a while.
+
 ## Accounts and sign-in
 
 | Table | Personal data | Export | Notes |
 |---|---|---|---|
-| `users` | email, display name, avatar URL, password hash, admin/moderator flags, created and last-seen times, when the email address was confirmed (`email_proven_at`), deletion and restriction dates | yes (no hash) | `last_seen_at` is one time, rounded, no history. `email_proven_at` is one time: when the person first opened a link sent to their address or signed in with a provider that vouches for it (accounts linked to GitHub before it existed got the upgrade's time); null until then. Invites and hand-overs sent to an address only reach an account with it set. |
+| `users` | email, display name, avatar URL, password hash, admin/moderator flags, created and last-seen times, when the email address was confirmed (`email_proven_at`), deletion and restriction dates, when their browsers were last signed out all together (`signed_out_at`) | yes (no hash) | `last_seen_at` is one time, rounded, no history. `email_proven_at` is one time: when the person first opened a link sent to their address or signed in with a provider that vouches for it (accounts linked to GitHub before it existed got the upgrade's time); null until then. Invites and hand-overs sent to an address only reach an account with it set. |
 | `sessions` | which browsers are signed in, since when (`created_at`) and until when, when each was last used (`last_used_at`, to the nearest 5 minutes) and a rough browser name (`device`, e.g. "Firefox on Linux") | yes (no ids) | The id is a hash of the cookie: a secret. `created_at` is kept so a sign-in ends at its longest (Admin › Site settings › Sign-in); sessions from before it existed got the upgrade's time. The full user agent is never stored. Shown to the person under Profile › Browsers and devices, where they can sign each out. |
 | `api_tokens` | desktop sign-ins: name, prefix and last 4 characters, scopes, last used | yes (no hash) | Revoked rows are kept so the Devices list can show them. |
 | `device_codes` | desktop sign-in codes a person approved or denied | yes (no codes) | Expire after minutes. |

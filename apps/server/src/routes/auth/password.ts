@@ -7,7 +7,8 @@ import type { EmailVerification, User } from '../../db/schema.js';
 import { createSession, hashToken, invalidateAllSessions, invalidateOtherSessions, SESSION_COOKIE, sessionIdForToken } from '../../auth/session.js';
 import { requireUser, setSessionCookie } from '../../auth/cookie.js';
 import { revokeAllApiTokens } from '../../auth/apiTokens.js';
-import { changePacing, forgetAddresses, loginWaitMs, noteLoginFailure, noteLoginSuccess, pacingAddress, rememberAddress } from '../../auth/loginPacing.js';
+import { changePacing, loginWaitMs, noteLoginFailure, noteLoginSuccess } from '../../auth/loginPacing.js';
+import { knownDevice, setDeviceCookie } from '../../auth/deviceCookie.js';
 import { sendVerificationEmail } from '../../email/sendVerification.js';
 import { emailConfigured } from '../../email/transporter.js';
 import { sendSignupNoticeEmail } from '../../email/sendSignupNotice.js';
@@ -585,12 +586,12 @@ export async function passwordRoutes(app: FastifyInstance) {
       changePacing.noteSuccess(user.id);
       const passwordHash = await hash(newPassword, ARGON_OPTS);
       await db.update(schema.users).set({ passwordHash }).where(eq(schema.users.id, user.id));
-      forgetAddresses(user.email);
-      rememberAddress(user.email, pacingAddress(req.ip, env.trustProxy));
       await db.delete(schema.passwordResets).where(eq(schema.passwordResets.userId, user.id));
       const cookie = req.cookies[SESSION_COOKIE];
       const browsers = await invalidateOtherSessions(user.id, cookie ? sessionIdForToken(cookie) : null);
       const desktops = await revokeAllApiTokens(user.id);
+      // (The other browsers' device cookies stopped working with the old password.)
+      await setDeviceCookie(req, reply, user.id);
       return reply.send({ ok: true, signedOutBrowsers: browsers, signedOutDesktops: desktops });
     },
   );
@@ -674,8 +675,7 @@ export async function passwordRoutes(app: FastifyInstance) {
       await invalidateAllSessions(user.id);
       await revokeAllApiTokens(user.id);
       noteLoginSuccess(user.email);
-      forgetAddresses(user.email);
-      rememberAddress(user.email, pacingAddress(req.ip, env.trustProxy));
+      await setDeviceCookie(req, reply, user.id);
       const { token, expiresAt } = await createSession(user.id);
       setSessionCookie(reply, token, expiresAt);
       return reply.send({ ok: true });
@@ -697,27 +697,28 @@ export async function passwordRoutes(app: FastifyInstance) {
       // Many wrong passwords for one account in a row: each further try
       // waits a little longer (see auth/loginPacing.ts). Answered at once,
       // the same for every address, whether it has an account or not.
-      // An address that signed in to the account lately is counted on its
-      // own, so other people's wrong passwords don't make its owner wait.
-      const from = pacingAddress(req.ip, env.trustProxy);
-      const waitMs = loginWaitMs(email, Date.now(), from);
+      // A browser that signed in to the account before is counted on its own
+      // (deviceCookie.ts), so other people's wrong passwords don't make its
+      // owner wait. Nothing in the answer says whether it was known.
+      const user = await findUserByEmail(email);
+      const device = knownDevice(req, user);
+      const waitMs = loginWaitMs(email, Date.now(), device);
       if (waitMs > 0) {
         const retryAfter = Math.ceil(waitMs / 1000);
         return reply.code(429).header('retry-after', String(retryAfter)).send({ error: 'login_paced', retryAfter });
       }
-      const user = await findUserByEmail(email);
       if (!user || !user.passwordHash) {
         // The same argon2 work as a wrong password, so the answer takes as long.
         await verify(await dummyPasswordHash(), password, ARGON_OPTS);
-        noteLoginFailure(email, Date.now(), from);
+        noteLoginFailure(email, Date.now(), device);
         return reply.code(401).send({ error: 'invalid_credentials' });
       }
       const ok = await verify(user.passwordHash, password, ARGON_OPTS);
       if (!ok) {
-        noteLoginFailure(email, Date.now(), from);
+        noteLoginFailure(email, Date.now(), device);
         return reply.code(401).send({ error: 'invalid_credentials' });
       }
-      noteLoginSuccess(email, from);
+      noteLoginSuccess(email, device);
       if (!user.emailVerified) {
         // Re-check live: an admin may have turned verification off
         // after this account registered while it was still on. Don't
@@ -727,7 +728,7 @@ export async function passwordRoutes(app: FastifyInstance) {
           return reply.code(403).send({ error: 'email_not_verified' });
         }
       }
-      rememberAddress(email, from);
+      await setDeviceCookie(req, reply, user.id);
       const { token, expiresAt } = await createSession(user.id);
       setSessionCookie(reply, token, expiresAt);
       return reply.send({ ok: true });

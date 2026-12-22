@@ -1,7 +1,7 @@
 // Sign-in pacing per account: free tries, then waits that double up to a
-// cap, never a lock; the right password clears the count. An address that
-// signed in to the account lately has a count of its own; guessing from any
-// number of others is paced as one, as ever.
+// cap, never a lock; the right password clears the count. A browser that
+// signed in to the account before (its device cookie) has a count of its
+// own; guessing from anywhere else is paced as one, as ever.
 
 import Fastify, { type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
@@ -9,15 +9,12 @@ import rateLimit from '@fastify/rate-limit';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   changePacing,
-  forgetAddresses,
-  knownAddressCount,
   LOGIN_PACING,
   loginWaitMs,
   noteLoginFailure,
   noteLoginSuccess,
-  pacingAddress,
-  rememberAddress,
   resetLoginPacing,
+  trackedDeviceCount,
   trackedLoginCount,
 } from './loginPacing.js';
 import { attachUser } from './cookie.js';
@@ -73,89 +70,37 @@ describe('login pacing rules', () => {
   });
 });
 
-describe('an address that signed in lately', () => {
+describe('a known browser', () => {
   const A = 'owner@example.com';
   beforeEach(() => resetLoginPacing());
-  const fail = (n: number, from: string | null, now = 0) => {
-    for (let i = 0; i < n; i++) noteLoginFailure(A, now, from);
+  const fail = (n: number, device: string | null, now = 0) => {
+    for (let i = 0; i < n; i++) noteLoginFailure(A, now, device);
   };
 
-  it('isn’t held by other addresses’ wrong passwords, nor they by its own', () => {
-    rememberAddress(A, 'home', 0);
-    fail(30, 'elsewhere');
-    expect(loginWaitMs(A, 0, 'home')).toBe(0);
-    expect(loginWaitMs(A, 0, 'elsewhere')).toBe(LOGIN_PACING.MAX_DELAY_MS);
-    expect(loginWaitMs(A, 0, 'new')).toBe(LOGIN_PACING.MAX_DELAY_MS);
-    // The owner signing in at home doesn't start the others' count over.
-    noteLoginSuccess(A, 'home', 0);
-    expect(loginWaitMs(A, 0, 'elsewhere')).toBe(LOGIN_PACING.MAX_DELAY_MS);
+  it('isn’t held by wrong passwords typed elsewhere, nor they by its own', () => {
+    fail(30, null);
+    expect(loginWaitMs(A, 0)).toBe(LOGIN_PACING.MAX_DELAY_MS);
+    expect(loginWaitMs(A, 0, 'u/laptop')).toBe(0);
+    // Signing in there doesn't start the others' count over.
+    noteLoginSuccess(A, 'u/laptop');
+    expect(loginWaitMs(A, 0)).toBe(LOGIN_PACING.MAX_DELAY_MS);
   });
 
   it('is paced the same way by its own wrong passwords', () => {
-    rememberAddress(A, 'home', 0);
-    fail(LOGIN_PACING.FREE_FAILURES, 'home');
-    expect(loginWaitMs(A, 0, 'home')).toBe(1000);
-    fail(1, 'home', 1000);
-    expect(loginWaitMs(A, 1000, 'home')).toBe(2000);
-    expect(loginWaitMs(A, 1000, 'elsewhere')).toBe(0);
-    noteLoginSuccess(A, 'home', 3000);
-    expect(loginWaitMs(A, 3000, 'home')).toBe(0);
+    fail(LOGIN_PACING.FREE_FAILURES, 'u/laptop');
+    expect(loginWaitMs(A, 0, 'u/laptop')).toBe(1000);
+    fail(1, 'u/laptop', 1000);
+    expect(loginWaitMs(A, 1000, 'u/laptop')).toBe(2000);
+    expect(loginWaitMs(A, 1000)).toBe(0);
+    expect(loginWaitMs(A, 1000, 'u/phone')).toBe(0);
+    noteLoginSuccess(A, 'u/laptop');
+    expect(loginWaitMs(A, 1000, 'u/laptop')).toBe(0);
   });
 
-  it('guessing from many addresses is one count: none of them gets free tries of its own', () => {
-    rememberAddress(A, 'home', 0);
-    let taken = 0;
-    for (let i = 0; i < 1000; i++) {
-      if (loginWaitMs(A, 0, `bot-${i}`) > 0) continue;
-      noteLoginFailure(A, 0, `bot-${i}`);
-      taken++;
-    }
-    expect(taken).toBe(LOGIN_PACING.FREE_FAILURES);
-    expect(knownAddressCount(A).addresses).toBe(1);
-  });
-
-  it('is known for that account alone, for a while, and until the password changes', () => {
-    rememberAddress(A, 'home', 0);
-    for (let i = 0; i < 10; i++) noteLoginFailure('other@example.com', 0, 'elsewhere');
-    expect(loginWaitMs('other@example.com', 0, 'home')).toBe(1000);
-
-    const later = LOGIN_PACING.KNOWN_MS + 1;
-    fail(10, 'elsewhere', later);
-    expect(loginWaitMs(A, later, 'home')).toBe(1000);
-    expect(knownAddressCount(A)).toEqual({ accounts: 0, addresses: 0 });
-
-    rememberAddress(A, 'home', later);
-    expect(loginWaitMs(A, later, 'home')).toBe(0);
-    forgetAddresses(A);
-    expect(loginWaitMs(A, later, 'home')).toBe(1000);
-  });
-
-  it('keeps a bounded number of them, the latest', () => {
-    for (let i = 0; i < 20; i++) rememberAddress(A, `at-${i}`, 0);
-    expect(knownAddressCount(A).addresses).toBe(LOGIN_PACING.MAX_KNOWN);
-    fail(10, 'elsewhere');
-    expect(loginWaitMs(A, 0, 'at-19')).toBe(0);
-    expect(loginWaitMs(A, 0, 'at-0')).toBe(1000);
-    for (let i = 0; i < LOGIN_PACING.MAX_KNOWN_ACCOUNTS + 5; i++) rememberAddress(`u${i}@example.com`, 'home', 0);
-    expect(knownAddressCount(A)).toEqual({ accounts: LOGIN_PACING.MAX_KNOWN_ACCOUNTS, addresses: 0 });
-  });
-
-  it('is never one the sender can choose, and is kept as a hash', () => {
-    // TRUST_PROXY=true: X-Forwarded-For is taken as sent.
-    expect(pacingAddress('198.51.100.7', true)).toBeNull();
-    expect(pacingAddress(undefined, false)).toBeNull();
-    expect(pacingAddress('not an address', false)).toBeNull();
-    rememberAddress(A, null, 0);
-    expect(knownAddressCount(A).addresses).toBe(0);
-
-    const at = (ip: string) => pacingAddress(ip, '172.16.0.0/12');
-    expect(at('198.51.100.7')).not.toContain('198.51');
-    expect(at('198.51.100.7')).toBe(at('::ffff:198.51.100.7'));
-    expect(at('198.51.100.7')).not.toBe(at('198.51.100.8'));
-    // IPv6: one network, whichever address in it.
-    expect(at('2001:db8:0:12::1')).toBe(at('2001:0db8::12:aaaa:bbbb:cccc:dddd'));
-    expect(at('2001:db8:0:12::1')).not.toBe(at('2001:db8:0:13::1'));
-    expect(at('2001:db8::1')).toBe(at('2001:db8:0:0:5::'));
+  it('keeps a bounded number of counts', () => {
+    for (let i = 0; i < LOGIN_PACING.MAX_TRACKED + 25; i++) noteLoginFailure(A, 0, `u/${i}`);
+    expect(trackedDeviceCount()).toBe(LOGIN_PACING.MAX_TRACKED);
+    expect(trackedLoginCount()).toBe(0);
   });
 
   it('"change password" has its own count, per person', () => {
@@ -209,22 +154,6 @@ describe('POST /api/auth/password/login pacing', () => {
     expect((await login('pace@example.com', 'correct horse battery')).statusCode).toBe(200);
     expect((await login('pace@example.com', 'wrong-after')).statusCode).toBe(401);
     expect((await login('pace@example.com', 'correct horse battery')).statusCode).toBe(200);
-  });
-
-  it('where its owner signed in, the account isn’t held by wrong passwords from elsewhere; a new place still is', async () => {
-    const HOME = '198.51.100.20';
-    expect((await login('pace@example.com', 'correct horse battery', HOME)).statusCode).toBe(200);
-    for (let i = 0; i < 10; i++) expect((await login('pace@example.com', `wrong-${i}`, `203.0.113.${i}`)).statusCode).toBe(401);
-    expect((await login('pace@example.com', 'wrong-x', '203.0.113.50')).statusCode).toBe(429);
-    expect((await login('pace@example.com', 'correct horse battery', HOME)).statusCode).toBe(200);
-    // The owner signing in gives nobody else new tries.
-    expect((await login('pace@example.com', 'wrong-y', '203.0.113.51')).statusCode).toBe(429);
-    // A forwarded address counts only from a listed proxy (none here).
-    const claimed = await app.inject({ method: 'POST', url: '/api/auth/password/login', payload: { email: 'pace@example.com', password: 'wrong-z' }, remoteAddress: '203.0.113.52', headers: { 'x-forwarded-for': HOME } });
-    expect(claimed.statusCode).toBe(429);
-    // Its own wrong passwords are paced too.
-    for (let i = 0; i < 10; i++) expect((await login('pace@example.com', `typo-${i}`, HOME)).statusCode).toBe(401);
-    expect((await login('pace@example.com', 'correct horse battery', HOME)).statusCode).toBe(429);
   });
 
   it('an address without an account is paced the same way', async () => {
