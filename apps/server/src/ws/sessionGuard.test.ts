@@ -483,6 +483,66 @@ describe('when the session isn’t running, or the role is gone', () => {
   });
 });
 
+describe('a move and its log entry, sent one after the other', () => {
+  /** What `fn` changes on their copy, to send later. */
+  const made = (who: ReturnType<ReturnType<typeof room>['person']>, fn: (d: Y.Doc) => void): Uint8Array => {
+    const sv = Y.encodeStateVector(who.d);
+    who.d.transact(() => fn(who.d));
+    return Y.encodeStateAsUpdate(who.d, sv);
+  };
+  const logIn = (d: Y.Doc) => [...(meta(d).get(OPS_LOG_KEY) as Y.Map<unknown>).keys()].sort();
+  const log = (d: Y.Doc) => (meta(d).get(OPS_LOG_KEY) as Y.Map<unknown>).set('log-2', logEntry('log-2', 'vic'));
+
+  it('each is taken alone, the entry later too: the connection may drop between them', () => {
+    for (const role of ['viewer', 'editor'] as const) {
+      const r = room();
+      const vic = r.person('vic', role);
+      const move = made(vic, (d) => rec(d, TRAINS_KEY, 'cut-can').set('position', pos('B-can', 5)));
+      made(vic, log);
+      expect(vic.sendBytes(move)).toBe('');
+      expect(rec(r.doc, TRAINS_KEY, 'cut-can').get('position')).toEqual(pos('B-can', 5));
+      expect(logIn(r.doc)).toEqual(['log-1']);
+      // Back again: what the layout lacks is sent.
+      expect(vic.sendBytes(Y.encodeStateAsUpdate(vic.d, Y.encodeStateVector(r.doc)))).toBe('');
+      expect(logIn(r.doc)).toEqual(['log-1', 'log-2']);
+      expect(reopened(r.doc)).toBe(json(vic.d));
+    }
+  });
+
+  it('a move that is refused leaves no entry, sent after it or with it', () => {
+    for (const role of ['viewer', 'editor'] as const) {
+      const r = room();
+      const before = json(r.doc);
+      const vic = r.person('vic', role);
+      const move = made(vic, (d) => rec(d, TRAINS_KEY, 'cut-main').set('position', pos('B-main', 4)));
+      const entry = made(vic, log);
+      for (const update of [move, entry, Y.encodeStateAsUpdate(vic.d, Y.encodeStateVector(r.doc))]) {
+        expect(vic.sendBytes(update)).toBe(OPS_REFUSED_REASON);
+        expect(json(r.doc)).toBe(before);
+        expect(reopened(r.doc)).toBe(before);
+      }
+    }
+  });
+
+  it('an undo of the move is taken, and the entry stays', () => {
+    const r = room();
+    const vic = r.person('vic', 'viewer');
+    const undo = new Y.UndoManager([meta(vic.d)], { trackedOrigins: new Set(['mine']), captureTimeout: 0 });
+    const send = (fn: () => void) => {
+      const sv = Y.encodeStateVector(vic.d);
+      fn();
+      return vic.sendBytes(Y.encodeStateAsUpdate(vic.d, sv));
+    };
+    const was = rec(r.doc, TRAINS_KEY, 'cut-can').get('position');
+    expect(send(() => vic.d.transact(() => rec(vic.d, TRAINS_KEY, 'cut-can').set('position', pos('B-can', 5)), 'mine'))).toBe('');
+    expect(send(() => vic.d.transact(() => log(vic.d)))).toBe('');
+    expect(send(() => void undo.undo())).toBe('');
+    expect(rec(r.doc, TRAINS_KEY, 'cut-can').get('position')).toEqual(was);
+    expect(logIn(r.doc)).toEqual(['log-1', 'log-2']);
+    undo.destroy();
+  });
+});
+
 describe('how a viewer’s update arrives', () => {
   const move = (d: Y.Doc) => rec(d, TRAINS_KEY, 'cut-can').set('position', pos('B-can', 6));
   it('out of order: the second of two edits, alone, is refused and nothing is held', () => {
