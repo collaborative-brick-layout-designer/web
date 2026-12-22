@@ -1,7 +1,7 @@
 import { randomUUID, randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyBaseLogger, FastifyReply, FastifyRequest } from 'fastify';
 import { hash, verify } from '@node-rs/argon2';
-import { and, eq, gt, or } from 'drizzle-orm';
+import { and, eq, gt, inArray, or } from 'drizzle-orm';
 import { db, schema } from '../../db/index.js';
 import type { EmailVerification, User } from '../../db/schema.js';
 import { createSession, hashToken, invalidateAllSessions, invalidateOtherSessions, SESSION_COOKIE, sessionIdForToken } from '../../auth/session.js';
@@ -26,9 +26,12 @@ const PASSWORD_MAX = 128;
 /**
  * The browser that signs up gets this cookie. A verification link keeps
  * the password chosen at sign-up only when it is opened in that same
- * browser (the cookie matches the link's row). Opened anywhere else, the
- * person who opened it chooses the password instead. Scoped to the
- * password routes and lives as long as the link.
+ * browser (the cookie and the account match the link's row). Opened
+ * anywhere else, the person who opened it chooses the password instead.
+ * Every sign-up answers with one: the secret the browser has already, or a
+ * new one. On its own it means nothing: only a row made for a new account
+ * ties a secret to it. Scoped to the password routes and lives as long as
+ * the link.
  */
 export const SIGNUP_COOKIE = 'cld_signup';
 const SIGNUP_COOKIE_PATH = '/api/auth/password';
@@ -138,8 +141,20 @@ export function verificationUrl(token: string, next: string | null): string {
   return next && next !== '/' ? `${base}?next=${encodeURIComponent(next)}` : base;
 }
 
-function boundRowId(signupSecret: string): string {
-  return `${BOUND_ID_PREFIX}${hashToken(signupSecret)}`;
+/** The id of the row that ties a browser's secret to one account (a browser may have signed up for several). */
+function boundRowId(signupSecret: string, userId: string): string {
+  return `${BOUND_ID_PREFIX}${hashToken(`${signupSecret}:${userId}`)}`;
+}
+
+/** The ids a row for this browser and account may have: rows from before the account was part of it last a day after an update. */
+function boundRowIds(signupSecret: string, userId: string): string[] {
+  return [boundRowId(signupSecret, userId), `${BOUND_ID_PREFIX}${hashToken(signupSecret)}`];
+}
+
+/** The secret this browser has from an earlier sign-up, or a new one (anything not made here is replaced). */
+function signupSecretFor(req: FastifyRequest): string {
+  const had = req.cookies[SIGNUP_COOKIE];
+  return had && /^[0-9a-f]{48}$/.test(had) ? had : randomBytes(24).toString('hex');
 }
 
 function setSignupCookie(reply: FastifyReply, secret: string): void {
@@ -160,13 +175,12 @@ function clearSignupCookie(reply: FastifyReply): void {
 async function boundIdForRequest(req: FastifyRequest, userId: string): Promise<string | null> {
   const secret = req.cookies[SIGNUP_COOKIE];
   if (!secret) return null;
-  const wanted = boundRowId(secret);
   const row = await db
-    .select({ userId: schema.emailVerifications.userId })
+    .select({ id: schema.emailVerifications.id })
     .from(schema.emailVerifications)
-    .where(eq(schema.emailVerifications.id, wanted))
+    .where(and(inArray(schema.emailVerifications.id, boundRowIds(secret, userId)), eq(schema.emailVerifications.userId, userId)))
     .get();
-  return row && row.userId === userId ? wanted : null;
+  return row?.id ?? null;
 }
 
 /** The verification row behind a raw link token (hashed, or a legacy raw one), if any. */
@@ -368,6 +382,9 @@ export async function passwordRoutes(app: FastifyInstance) {
       // addressed to the first). The answer never says whether the
       // address already had an account; the email does.
       const existing = await findUserByEmail(email);
+      // The answer to every sign-up is the same, this cookie included.
+      const signupSecret = signupSecretFor(req);
+      if (settings.requireEmailVerification) setSignupCookie(reply, signupSecret);
       if (existing) {
         // The same argon2 work as a new sign-up, so the answer takes as long.
         await hash(password, ARGON_OPTS);
@@ -406,9 +423,7 @@ export async function passwordRoutes(app: FastifyInstance) {
       }
 
       // The link keeps this password when it's opened in this browser.
-      const signupSecret = randomBytes(24).toString('hex');
-      setSignupCookie(reply, signupSecret);
-      afterAnswer(req, reply, 'verification email', () => issueVerification(req.log, { id, email }, next, boundRowId(signupSecret)));
+      afterAnswer(req, reply, 'verification email', () => issueVerification(req.log, { id, email }, next, boundRowId(signupSecret, id)));
       // No session cookie yet — the account can't log in until verified.
       return reply.send({ ok: true, verificationRequired: true });
     },
@@ -469,7 +484,7 @@ export async function passwordRoutes(app: FastifyInstance) {
 
       let passwordHash = user.passwordHash;
       const secret = req.cookies[SIGNUP_COOKIE];
-      const sameBrowser = !!secret && verification.id.startsWith(BOUND_ID_PREFIX) && verification.id === boundRowId(secret);
+      const sameBrowser = !!secret && boundRowIds(secret, user.id).includes(verification.id);
       if (!user.emailVerified) {
         // First verification: whoever opened the link controls the
         // mailbox, so the account is theirs from here on. The password

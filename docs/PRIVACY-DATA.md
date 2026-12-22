@@ -23,7 +23,7 @@ used to follow anyone.
 | Cookie | What it is for | How long |
 |---|---|---|
 | `cld_session` | keeps you signed in | as long as the sign-in lasts (Admin › Site settings › Sign-in) |
-| `cld_signup` | lets a "confirm your email" link keep the password chosen at sign-up, in the browser that signed up | 24 hours |
+| `cld_signup` | lets a "confirm your email" link keep the password chosen at sign-up, in the browser that signed up; every sign-up sets one | 24 hours |
 | `cld_oauth_…`, `cld_pending_link` | carry one sign-in with GitHub, Google or single sign-on from its start to its end, and linking it to an account | minutes |
 | `cld_device` | marks a browser that signed in with the account's password before, so wrong passwords typed elsewhere don't make it wait at sign-in; it signs nobody in | a year after the last sign-in; it stops working when the password changes or the account's other browsers are signed out |
 

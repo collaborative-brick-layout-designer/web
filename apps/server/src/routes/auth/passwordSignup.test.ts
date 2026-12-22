@@ -116,7 +116,9 @@ describe('sign-up and email verification', () => {
     expect(again.json()).toEqual(fresh.json());
     expect(again.json()).toEqual({ ok: true, verificationRequired: true });
     expect(cookieHeader(again)).not.toContain('cld_session=');
-    expect(cookieHeader(again)).not.toContain('cld_signup=');
+    // The cookie it got does nothing for the owner's account.
+    const link = await app.inject({ method: 'POST', url: '/api/auth/password/resend-verification', payload: { email: 'owner@example.com' }, headers: { cookie: signupCookieOf(again) } });
+    expect(link.json()).toEqual({ ok: true });
 
     expect(notices).toEqual(['owner@example.com']);
     // No link went to the owner; only the new address got one.
@@ -163,13 +165,13 @@ describe('sign-up and email verification', () => {
     const firstToken = lastToken();
     const second = await register('lee@example.com', 'second-password-2');
     expect(second.json()).toEqual(first.json());
-    expect(cookieHeader(second)).not.toContain('cld_signup=');
+    expect(signupCookieOf(second)).not.toBe(signupCookieOf(first));
     expect(sentLinks).toHaveLength(2);
     expect(notices).toEqual([]);
 
     // Only the newest link works, and it doesn't keep either sign-up password.
     expect((await verify(firstToken, signupCookieOf(first))).statusCode).toBe(404);
-    const res = await verify(lastToken(), signupCookieOf(first));
+    const res = await verify(lastToken(), signupCookieOf(second));
     expect(res.json()).toEqual({ ok: true, needsPassword: true });
     expect((await login('lee@example.com', 'first-password-1')).statusCode).toBe(401);
     expect((await login('lee@example.com', 'second-password-2')).statusCode).toBe(401);
@@ -181,6 +183,73 @@ describe('sign-up and email verification', () => {
     const res = await verify(lastToken(), signupCookieOf(first));
     expect(res.json()).toEqual({ ok: true, needsPassword: false });
     expect((await login('kim@example.com', 'kim-password-1')).statusCode).toBe(200);
+  });
+
+  it('every sign-up answers the same way, cookie included, with or without one already', async () => {
+    const verified = await register('vera@example.com', 'vera-password-1');
+    await verify(lastToken(), signupCookieOf(verified));
+    await register('uma@example.com', 'uma-password-1');
+    await register('nora@example.com', 'nora-password-1');
+    await verify(lastToken()); // opened elsewhere: no password
+    expect((await userRow('nora@example.com')).passwordHash).toBeNull();
+
+    /** All of an answer but the time it was sent; the cookie's secret is given apart. */
+    const shape = (res: Awaited<ReturnType<typeof register>>) => {
+      const { date: _date, 'set-cookie': cookies, ...headers } = res.headers;
+      const list = ([] as string[]).concat(cookies ?? []);
+      expect(list).toHaveLength(1);
+      const secret = /^cld_signup=([0-9a-f]{48});/.exec(list[0]!)?.[1];
+      expect(secret).toBeTruthy();
+      return { secret, answer: { status: res.statusCode, body: res.body, headers, cookie: list[0]!.replace(secret!, 'SECRET').replace(/Expires=[^;]*/, 'Expires') } };
+    };
+    const HAD = 'ab'.repeat(24);
+    let n = 0;
+    for (const [sent, kept] of [['', false], [`cld_signup=${HAD}`, true], ['cld_signup=not-one-of-ours', false]] as const) {
+      const round = n++;
+      const at = (email: string) => register(email, 'other-password-2', sent);
+      const twice = await Promise.all([at(`two-${round}@example.com`), at(`two-${round}@example.com`)]);
+      const all = [await at(`new-${round}@example.com`), await at('vera@example.com'), await at('uma@example.com'), await at('nora@example.com'), ...twice].map(shape);
+      for (const s of all) {
+        expect(s.answer).toEqual(all[0]!.answer);
+        if (kept) expect(s.secret).toBe(HAD);
+      }
+      if (!kept) expect(new Set(all.map((s) => s.secret)).size).toBe(all.length);
+    }
+  });
+
+  it('a browser that signed up keeps its link working through sign-ups with other addresses', async () => {
+    const owner = await register('owner@example.com', 'owner-password-1');
+    await verify(lastToken(), signupCookieOf(owner));
+
+    const mine = signupCookieOf(await register('gus@example.com', 'gus-password-1'));
+    const gus = lastToken();
+    expect(signupCookieOf(await register('owner@example.com', 'gus-password-1', mine))).toBe(mine);
+    // A second account from the same browser: both links keep their own password.
+    expect(signupCookieOf(await register('gus2@example.com', 'gus-password-2', mine))).toBe(mine);
+    const gus2 = lastToken();
+    expect((await verify(gus, mine)).json()).toEqual({ ok: true, needsPassword: false });
+    expect((await verify(gus2, mine)).json()).toEqual({ ok: true, needsPassword: false });
+    expect((await login('gus@example.com', 'gus-password-1')).statusCode).toBe(200);
+    expect((await login('gus2@example.com', 'gus-password-2')).statusCode).toBe(200);
+    expect((await login('owner@example.com', 'gus-password-1')).statusCode).toBe(401);
+  });
+
+  it('the cookie from asking for an account that is there keeps no password and signs nobody in', async () => {
+    await register('ivy@example.com', 'ivy-password-1');
+    const other = signupCookieOf(await register('ivy@example.com', 'other-password-2'));
+    // Asked again with it, with either password, and a resend with it: still tied to nothing.
+    for (const p of ['other-password-2', 'ivy-password-1']) await register('ivy@example.com', p, other);
+    await app.inject({ method: 'POST', url: '/api/auth/password/resend-verification', payload: { email: 'ivy@example.com' }, headers: { cookie: other } });
+    expect((await app.inject({ url: '/api/auth/me', headers: { cookie: other } })).json().user).toBeNull();
+    expect((await verify(lastToken(), other)).json()).toEqual({ ok: true, needsPassword: true });
+    for (const p of ['other-password-2', 'ivy-password-1']) expect((await login('ivy@example.com', p)).statusCode).toBe(401);
+  });
+
+  it('a link from before the update still keeps its password in its browser', async () => {
+    const mine = signupCookieOf(await register('old@example.com', 'old-password-1'));
+    const id = `signup:${hashToken(mine.split('=')[1]!)}`;
+    await db.update(schema.emailVerifications).set({ id });
+    expect((await verify(lastToken(), mine)).json()).toEqual({ ok: true, needsPassword: false });
   });
 
   it('a resend from another browser makes the newest link one that asks for a new password', async () => {
