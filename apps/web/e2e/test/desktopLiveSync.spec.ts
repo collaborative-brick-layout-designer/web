@@ -1205,10 +1205,15 @@ test.describe('desktop and web live editing', () => {
       await panel.locator('[data-board-job="j1"]').getByRole('button', { name: 'Send out' }).click();
       await expect(panel.locator('[data-board-job="j1"]').getByTestId('ops-board-status')).toHaveText('Out');
 
-      // The desktop sees the session: it is the crew, and its job's place is what it reaches.
-      await expect
-        .poll(async () => (JSON.parse(await driver.run('session')) as { reach: { role: string; bricks: string[] }; locked: boolean }), { timeout: 15000 })
-        .toMatchObject({ reach: { role: 'crew', bricks: ['1372'] }, locked: true });
+      // The desktop sees the session: it is the crew, and what it reaches is its job's place: the
+      // cannery's piece (1372) and the track joined to it. One way that runs round to the crossover
+      // (2098), which is the last piece of it; the other way it stops before the mill's piece (1339).
+      const session = async () => JSON.parse(await driver.run('session')) as { reach: { role: string; bricks: string[] }; locked: boolean };
+      await expect.poll(session, { timeout: 15000 }).toMatchObject({ reach: { role: 'crew' }, locked: true });
+      const reached = (await session()).reach.bricks;
+      expect(reached).toEqual(expect.arrayContaining(['1372', '1342', '2095', '2098']));
+      for (const beyond of ['1339', '322', '2078', '2081', '2088']) expect(reached).not.toContain(beyond);
+      expect(new Set(reached).size).toBe(49);
       const before = (await onServer()).cuts;
       const at = await webCars();
 
