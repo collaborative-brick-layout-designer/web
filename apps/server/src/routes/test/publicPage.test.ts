@@ -16,6 +16,7 @@ import { attachUser } from '../../auth/cookie.js';
 import { passwordRoutes } from '../auth/password.js';
 import { layoutRoutes } from '../layouts.js';
 import { publishedDoc } from '../catalogDocs.js';
+import { publicPageFor } from '../../share/publicPage.js';
 
 const FORDYCE = readFileSync(new URL('../../../../../packages/bbm/tests/fixtures/fordyce-2026.bbm', import.meta.url), 'utf8');
 const LIB = '11111111-2222-4333-8444-555555555555';
@@ -123,6 +124,20 @@ describe('the public page', () => {
     expect(side.venue).toMatchObject({ enabled: true, edges: [{ label: 'North', poly: [{ x: 0, y: 0 }, { x: 400, y: 0 }] }] });
     expect(side.venue!.notes).toEqual([{ x: 1, y: 2, text: 'Load in here', estimated: true }]);
     expect(side.views).toEqual([{ id: 'v1', name: 'Yard', fit: false, rect: { x: 0, y: 0, w: 50, h: 40 }, sheets: ['in-a-view'], grid: false, labels: true }]);
+  });
+
+  it('is made once while the layout stays the same, and again after a change', () => {
+    const doc = createDefaultLayoutDoc();
+    const first = publicPageFor('a', encodeDoc(doc))!;
+    expect(publicPageFor('a', encodeDoc(doc))).toBe(first);
+    // Another layout with the same document has its own.
+    expect(publicPageFor('b', encodeDoc(doc))).not.toBe(first);
+    doc.getMap('meta').set('backgroundColor', { kind: 'argb', argb: 'FF123456' });
+    const next = publicPageFor('a', encodeDoc(doc))!;
+    expect(docToBbm(decodeDoc(next)).backgroundColor).toEqual({ kind: 'argb', argb: 'FF123456' });
+    // Only the latest few are kept.
+    for (let i = 0; i < 16; i++) publicPageFor(`other-${i}`, encodeDoc(doc));
+    expect(publicPageFor('a', encodeDoc(doc))).not.toBe(next);
   });
 
   it('works for a new, empty layout', async () => {
