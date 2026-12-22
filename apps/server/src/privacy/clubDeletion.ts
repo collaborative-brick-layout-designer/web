@@ -72,6 +72,8 @@ export interface ClubDeletionSummary {
   modules: Named[];
   parts: Named[];
   venues: Named[];
+  /** How many engines and cars are on its roster. */
+  rollingStock: number;
   /** Collections only the club's members see: they go with it. */
   clubCollections: Named[];
   /** In the public catalog under the club's name: the admin chooses. */
@@ -101,6 +103,7 @@ export async function clubDeletionSummary(org: Org): Promise<ClubDeletionSummary
     modules: await db.select({ id: s.modules.id, name: s.modules.title }).from(s.modules).where(eq(s.modules.ownerOrgId, org.id)).all(),
     parts: await db.select({ id: s.customParts.id, name: s.customParts.displayName }).from(s.customParts).where(eq(s.customParts.ownerOrgId, org.id)).all(),
     venues: await db.select({ id: s.venueLibrary.id, name: s.venueLibrary.name }).from(s.venueLibrary).where(eq(s.venueLibrary.ownerOrgId, org.id)).all(),
+    rollingStock: (await db.select({ n: count() }).from(s.rollingStock).where(eq(s.rollingStock.ownerOrgId, org.id)).get())?.n ?? 0,
     clubCollections: collections.filter((c) => c.audience !== 'everyone').map(({ id, name }) => ({ id, name })),
     publicItems: await db
       .select({ id: s.catalogItems.id, name: s.catalogItems.title })

@@ -26,6 +26,7 @@ export interface ClubDeletionSummary {
   modules: Named[];
   parts: Named[];
   venues: Named[];
+  rollingStock?: number;
   clubCollections: Named[];
   publicItems: Named[];
   publicCollections: Named[];
@@ -226,6 +227,7 @@ function DeletePlan({
             s.modules.length ? `${plural(s.modules.length, 'module')} (${names(s.modules)})` : null,
             s.parts.length ? plural(s.parts.length, 'custom part') : null,
             s.venues.length ? plural(s.venues.length, 'venue') : null,
+            s.rollingStock ? plural(s.rollingStock, 'engine or car', 'engines and cars') : null,
             s.clubCollections.length ? `${plural(s.clubCollections.length, 'members-only collection')} (${names(s.clubCollections)})` : null,
           ]
             .filter(Boolean)

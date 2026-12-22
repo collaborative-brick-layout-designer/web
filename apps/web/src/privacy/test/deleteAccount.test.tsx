@@ -69,6 +69,15 @@ describe('Delete my account', () => {
     expect(plan.textContent).toContain('14 days');
   });
 
+  it('names your engines and cars too, never “you don’t own anything” over a roster', async () => {
+    const none = { layouts: [], modules: [], parts: [], venues: [], collections: [], catalogItems: [] };
+    stub({ ...SUMMARY, ownedAlone: { ...none, rollingStock: [{ id: 's1', name: '4014 Big Boy' }, { id: 's2', name: '101' }] } });
+    wrap(<DeletePlan email="ann@example.com" name="Ann" onCancel={() => {}} />);
+    const plan = await screen.findByTestId('delete-plan');
+    expect(plan.textContent).toContain('2 engines and cars (“4014 Big Boy”, “101”)');
+    expect(plan.textContent).not.toContain('you don’t own anything');
+  });
+
   it('turns Delete on only once the email or name is typed, then goes to sign-in', async () => {
     let sent: unknown = null;
     stub(SUMMARY, (b) => {
