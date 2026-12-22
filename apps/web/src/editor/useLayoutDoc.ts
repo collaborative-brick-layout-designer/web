@@ -114,6 +114,10 @@ const MERGE_REFUSED_REASON = 'layout_merge_refused';
 export const UPDATE_REFUSED =
   "The server didn't take this page's latest changes: they hold something the apps can't read, so the layout on the server wasn't changed. Nothing you did is lost: your copy is kept on this page. Save it as a new layout or download it.";
 
+/** The same for changes made offline that an operating session, started meanwhile, doesn't allow. */
+export const SESSION_REFUSED =
+  "An operating session is running in this layout, and it doesn't allow the changes you made while you were offline, so the layout on the server wasn't changed. Nothing you did is lost: your copy is kept on this page. Save it as a new layout or download it.";
+
 const UPDATE_REFUSED_REASON = 'unreadable_update';
 
 /** The server refused a change an operating session doesn't allow (apps/server/src/ws/opsGuard.ts): the page loads the layout again. */
@@ -138,7 +142,8 @@ function isFinalClose(event: CloseEvent): boolean {
 /** Why a final close ended the layout, for the kept copy's card. */
 function whyEnded(event: CloseEvent): RefusedWhy {
   if (event.reason === MERGE_REFUSED_REASON) return 'merge';
-  if (event.reason === UPDATE_REFUSED_REASON || event.reason === OPS_REFUSED_REASON) return 'unreadable';
+  if (event.reason === UPDATE_REFUSED_REASON) return 'unreadable';
+  if (event.reason === OPS_REFUSED_REASON) return 'session';
   return event.code === 4404 ? 'gone' : 'signed_out';
 }
 
@@ -513,7 +518,7 @@ export function useLayoutDoc(layoutId: string, canEdit?: boolean): LayoutDocStat
         unsent = false;
         provider.disconnect();
         const why = whyEnded(event);
-        if (why === 'merge' || why === 'unreadable' || hadUnsent) refused = keepRefusedCopy(layoutId, fresh, why);
+        if (why === 'merge' || why === 'unreadable' || why === 'session' || hadUnsent) refused = keepRefusedCopy(layoutId, fresh, why);
         if (syncTimer) {
           clearTimeout(syncTimer);
           syncTimer = null;
@@ -531,6 +536,8 @@ export function useLayoutDoc(layoutId: string, canEdit?: boolean): LayoutDocStat
                 ? MERGE_REFUSED
                 : why === 'unreadable'
                   ? UPDATE_REFUSED
+                  : why === 'session'
+                  ? SESSION_REFUSED
                   : event.reason === 'account_pending_deletion'
                     ? 'Your account is being deleted, so you were signed out. Sign in again to keep it.'
                     : SIGN_IN_TO_OPEN,

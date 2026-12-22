@@ -37,6 +37,7 @@ import { applyStoredUpdate } from '../ws/yjsWork.js';
 import { trashLayout } from '../trash/trash.js';
 import { publicPageFor } from '../share/publicPage.js';
 import { syncStoredLayout } from '../sharedModules/placed.js';
+import { pauseSessions } from '../history/pauseSessions.js';
 
 interface CreateLayoutBody {
   title?: string;
@@ -278,7 +279,10 @@ export async function layoutRoutes(app: FastifyInstance) {
     // The editor reads (and edits) the sidecar from the main doc's
     // `meta.cache` (and its budget from `meta.budgetLimits`), so an
     // imported sidecar goes there too.
-    if (sidecar) importSidecarIntoDoc(doc, sidecar);
+    if (sidecar) {
+      importSidecarIntoDoc(doc, sidecar);
+      pauseSessions(doc);
+    }
     const docSnapshot = encodeDoc(doc);
 
     // Resolve owner — personal by default, or a club if `orgSlug` provided
@@ -969,6 +973,7 @@ export async function prepareLayoutCopy(
 ): Promise<{ values: typeof schema.layouts.$inferInsert & { id: string }; copyBackground: () => Promise<void> }> {
   const id = randomUUID();
   const doc = decodeDoc(docBytes ?? (await currentDocBytes(src.id, src.docSnapshot as Uint8Array)));
+  pauseSessions(doc);
   // The background is served per layout: point the copy at its own.
   const oldBg = `/api/layouts/${src.id}/background-image`;
   // Everyone's modules and labels, kept one per key (@cld/ydoc).

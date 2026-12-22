@@ -256,6 +256,15 @@ describe('the crew view', () => {
     expect(window.dispatchEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'cld:show-spot' }));
   });
 
+  it('tells a dispatcher there are no jobs yet, not something about a yard', () => {
+    const { doc } = layout();
+    const id = newSession(doc);
+    setSession(doc, id, { crew: [{ userId: 'dan', name: 'Dan', role: 'dispatcher', places: [], job: '' }] });
+    startSession(doc, id, 'host', 'L1');
+    render(<CrewView view={{ ...view(doc), jobs: [] }} state={readSessionState(doc, 'dan', 'L1', false)} userId="dan" open />);
+    expect(screen.getByTestId('crew-list').textContent).toBe('There are no jobs on this layout yet.');
+  });
+
   it('stays while the session is paused, its clock frozen; not once it has ended', () => {
     const { doc, job } = layout();
     const t0 = Date.now() - 600_000;

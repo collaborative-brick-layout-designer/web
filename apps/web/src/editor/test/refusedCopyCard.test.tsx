@@ -52,6 +52,12 @@ describe('kept copy card', () => {
     expect(screen.queryByText(/another layout's parts/)).toBeNull();
   });
 
+  it('offline changes a running session doesn’t allow: says that, not that the apps can’t read them', () => {
+    show('session');
+    expect(screen.getByText(/An operating session is running in this layout/)).toBeTruthy();
+    expect(screen.queryByText(/can't read/)).toBeNull();
+  });
+
   it('a refused merge keeps its own wording', () => {
     show('merge');
     expect(screen.getByText(/looked like another layout's parts going into it/)).toBeTruthy();

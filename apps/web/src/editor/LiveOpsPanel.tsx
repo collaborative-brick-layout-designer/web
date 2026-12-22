@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type * as Y from 'yjs';
 import {
-  brokenStops, currentLeg, currentSlot, isEngine, JOB_KINDS, OPS_LIMITS, shortIds, WAYBILL_SLOTS,
+  brokenStops, currentLeg, currentSlot, isEngine, JOB_KINDS, mayMove, OPS_LIMITS, shortIds, standingIn, WAYBILL_SLOTS,
   type Job, type RollingStock, type TrackNetwork, type Waybill,
 } from '@cld/parts-catalog/browser';
 import { HelpButton } from '../help/HelpButton';
@@ -39,7 +39,7 @@ interface Props {
   /** On a phone: showing something on the map closes the sheet. */
   onShown?: () => void;
   /** Operating sessions (OpsSessionTab): their state, and whether you may set them up (an owner or editor), and who and where you are. */
-  sessions?: { state: SessionState; canEdit: boolean; userId: string; layoutId: string } | null;
+  sessions?: { state: SessionState; canEdit: boolean; userId: string; layoutId: string; clubSlug?: string | null | undefined } | null;
   /** Live Ops › Print…: car cards, waybills and switch lists. */
   onPrint?: (() => void) | undefined;
 }
@@ -106,7 +106,7 @@ export function LiveOpsPanel(props: Props) {
         </div>
       )}
       {tab === 'session' && props.sessions ? (
-        <OpsSessionTab doc={doc} view={view} state={props.sessions.state} canEdit={props.sessions.canEdit} userId={props.sessions.userId} layoutId={props.sessions.layoutId} touch={touch} />
+        <OpsSessionTab doc={doc} view={view} state={props.sessions.state} canEdit={props.sessions.canEdit} userId={props.sessions.userId} layoutId={props.sessions.layoutId} clubSlug={props.sessions.clubSlug} touch={touch} />
       ) : view.places.length === 0 ? (
         <Nothing text="Cars go to places: industries, yards, staging and interchanges. There are none on this layout yet." button={isViewer ? null : 'Open Places'} onClick={() => openPlaces({ module: null })} />
       ) : cars.length === 0 ? (
@@ -193,13 +193,16 @@ function nextText(view: OpsView, car: string): string {
   return r.jobs > 1 ? `${text}, with ${job} first` : `${text}, with ${job}`;
 }
 
-/** Delivered: the waybill turns. A place off the layout takes the car off the track. */
-function Delivered({ doc, net, states, view, car, touch }: Pick<Props, 'doc' | 'net' | 'states' | 'view' | 'touch'> & { car: string }) {
+/** Delivered: the waybill turns. A place off the layout takes the car off the track: in a running session, only a car your role reaches. */
+function Delivered({ doc, net, states, view, car, touch, sessions }: Pick<Props, 'doc' | 'net' | 'states' | 'view' | 'touch'> & { car: string; sessions: Props['sessions'] | undefined }) {
   const w = view.pockets.get(car);
   if (!w || currentSlot(w) === 0) return null;
   const to = view.to.get(car);
   const place = to ? view.placeById.get(to.place) : undefined;
   const leaves = !!place && place.place.spots.length === 0;
+  const reach = sessions?.state.running ? sessions.state.reach : null;
+  const stands = standingIn(car, view.trains);
+  if (leaves && reach && stands && !mayMove(reach, stands.id, stands.position)) return <span className="text-xs text-muted">Taking it off the track is another role’s in this session.</span>;
   return (
     <button type="button" data-testid="ops-delivered" className={btn + (touch ? ' min-h-11' : '')} title="The waybill turns to its next leg, and the load with it." onClick={() => turnCar(doc, car, leaves ? { place: place.id, net, states } : undefined)}>
       {leaves && !view.routing.arrived.includes(car) ? 'It has left the layout' : 'Delivered'}
@@ -207,7 +210,7 @@ function Delivered({ doc, net, states, view, car, touch }: Pick<Props, 'doc' | '
   );
 }
 
-function Cars({ doc, net, states, view, isViewer, cars, ids, show, openWaybill, touch = false }: Props & { cars: readonly RollingStock[]; ids: ReadonlyMap<string, string>; show: (car: string) => void; openWaybill: (id: string) => void }) {
+function Cars({ doc, net, states, view, sessions, isViewer, cars, ids, show, openWaybill, touch = false }: Props & { cars: readonly RollingStock[]; ids: ReadonlyMap<string, string>; show: (car: string) => void; openWaybill: (id: string) => void }) {
   const arrived = new Set(view.routing.arrived);
   const off = view.places.filter((p) => p.place.spots.length === 0);
   return (
@@ -234,7 +237,7 @@ function Cars({ doc, net, states, view, isViewer, cars, ids, show, openWaybill, 
               <span data-testid="ops-car-next">{nextText(view, s.id)}</span>
             </p>
             <div className="mt-1 flex flex-wrap items-end gap-2">
-              {!isViewer && arrived.has(s.id) && <Delivered doc={doc} net={net} states={states} view={view} car={s.id} touch={touch} />}
+              {!isViewer && arrived.has(s.id) && <Delivered doc={doc} net={net} states={states} view={view} car={s.id} touch={touch} sessions={sessions} />}
               {w ? (
                 <button type="button" className={btn} onClick={() => openWaybill(w.id)}>
                   Waybill
@@ -432,7 +435,7 @@ function Head({ text, onBack, touch, children }: { text: string; onBack: () => v
   );
 }
 
-function WaybillEditor({ doc, net, states, view, isViewer, w, cars, onBack, touch = false }: Props & { w: Waybill; cars: readonly RollingStock[]; onBack: () => void }) {
+function WaybillEditor({ doc, net, states, view, sessions, isViewer, w, cars, onBack, touch = false }: Props & { w: Waybill; cars: readonly RollingStock[]; onBack: () => void }) {
   const car = [...view.pockets].find(([, x]) => x.id === w.id)?.[0] ?? '';
   const slot = currentSlot(w);
   const save = (fields: Record<string, unknown>) => saveWaybill(doc, w.id, fields);
@@ -508,7 +511,7 @@ function WaybillEditor({ doc, net, states, view, isViewer, w, cars, onBack, touc
       </ol>
       {!isViewer && (
         <div className="flex flex-wrap gap-2">
-          {car && <Delivered doc={doc} net={net} states={states} view={view} car={car} touch={touch} />}
+          {car && <Delivered doc={doc} net={net} states={states} view={view} car={car} touch={touch} sessions={sessions} />}
           {slot === 0 && w.legs.some(Boolean) && (
             <button type="button" className={btn} data-testid="ops-restart" onClick={() => restartWaybill(doc, w.id)}>
               Start it again

@@ -27,6 +27,8 @@ import { brickIdsInDoc } from './mixedSelection';
 import type { PartLookup } from '@cld/modules';
 import { keepTrainFields, trainFields } from './cuts';
 import { finishShared, sharedBefore } from './sharedSettle';
+import { logUndone } from './sessions';
+import { OPS_SESSIONS_KEY } from '@cld/ydoc';
 
 export interface UndoState {
   manager: Y.UndoManager | null;
@@ -77,7 +79,8 @@ export function undoAndPick(doc: Y.Doc, manager: Y.UndoManager, which: 'undo' | 
   };
   doc.on('update', onUpdate);
   try {
-    stepWhole(doc, manager, which, partOf);
+    // (In a running session, what it puts back is logged as any move is.)
+    logUndone(doc, useEditorStore.getState().opsSession, () => stepWhole(doc, manager, which, partOf));
   } finally {
     doc.off('update', onUpdate);
   }
@@ -127,6 +130,60 @@ function step(doc: Y.Doc, manager: Y.UndoManager, which: 'undo' | 'redo', partOf
 /** The open editor's parts' geometry, for finishing an undo that moves a shared module (set by the editor's canvas). */
 export const undoPartLookup: { current: PartLookup | undefined } = { current: undefined };
 
+/** On a step that only set up an operating session (its crew, name or clock). */
+const SESSION_SETUP = 'session-setup';
+
+/** Whether these changes are only to the operating sessions' records. */
+function onlySessions(doc: Y.Doc, changed: Iterable<unknown>): boolean {
+  const meta = doc.getMap('meta');
+  const all = meta.get(OPS_SESSIONS_KEY);
+  const types = [...changed].filter((t) => t !== meta);
+  return all instanceof Y.Map && types.length > 0 && types.every((t) => t === all || (t as Y.AbstractType<unknown>).parent === all);
+}
+
+/**
+ * While an operating session runs, only what is done in it can be undone:
+ * the track is locked, so an undo of an earlier edit would be refused and
+ * the layout loaded again. The earlier steps are set aside and come back
+ * once the session is paused or over; the ones that set the session up
+ * don't, so an undo never takes away a session that ran. Returns a
+ * function that stops.
+ */
+export function holdUndoInSession(doc: Y.Doc, manager: Y.UndoManager, changed: () => void): () => void {
+  type Steps = Y.UndoManager['undoStack'];
+  type StepEvent = { stackItem: Steps[number]; changedParentTypes: Map<unknown, unknown> };
+  let held: { undo: Steps; redo: Steps } | null = null;
+  const onStep = ({ stackItem, changedParentTypes }: StepEvent) => stackItem.meta.set(SESSION_SETUP, onlySessions(doc, changedParentTypes.keys()));
+  // (A step added to within a moment is one step with it.)
+  const onMore = ({ stackItem, changedParentTypes }: StepEvent) => {
+    if (stackItem.meta.get(SESSION_SETUP) && !onlySessions(doc, changedParentTypes.keys())) stackItem.meta.set(SESSION_SETUP, false);
+  };
+  const follow = (running: boolean) => {
+    if (running === !!held) return;
+    if (running) {
+      const keep = (steps: Steps) => steps.splice(0).filter((s) => !s.meta.get(SESSION_SETUP));
+      held = { undo: keep(manager.undoStack), redo: keep(manager.redoStack) };
+    } else {
+      // (Something done in the session: what was undone before it can't be redone, as after any edit.)
+      const idle = manager.undoStack.length === 0 && manager.redoStack.length === 0;
+      manager.undoStack.unshift(...held!.undo);
+      if (idle) manager.redoStack.push(...held!.redo);
+      held = null;
+    }
+    manager.stopCapturing();
+    changed();
+  };
+  manager.on('stack-item-added', onStep);
+  manager.on('stack-item-updated', onMore);
+  follow(!!useEditorStore.getState().opsSession);
+  const stop = useEditorStore.subscribe((s) => follow(!!s.opsSession));
+  return () => {
+    stop();
+    manager.off('stack-item-added', onStep);
+    manager.off('stack-item-updated', onMore);
+  };
+}
+
 export function useUndoManager(doc: Y.Doc | null): UndoState {
   const [state, setState] = useState<UndoState>({
     manager: null,
@@ -162,6 +219,7 @@ export function useUndoManager(doc: Y.Doc | null): UndoState {
     manager.on('stack-item-added', updateState);
     manager.on('stack-item-popped', updateState);
     updateState();
+    const stopHolding = holdUndoInSession(d, manager, updateState);
 
     function onKey(e: KeyboardEvent) {
       if (!(e.metaKey || e.ctrlKey)) return;
@@ -179,6 +237,7 @@ export function useUndoManager(doc: Y.Doc | null): UndoState {
 
     return () => {
       window.removeEventListener('keydown', onKey);
+      stopHolding();
       manager.destroy();
     };
   }, [doc]);
