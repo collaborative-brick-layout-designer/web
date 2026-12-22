@@ -139,8 +139,9 @@ export async function buildAccountBackup(me: { id: string; displayName: string }
   }
   for (const [i, v] of vs.entries()) {
     step(v.name);
-    const full = await api.venues.get(v.id).catch(() => null);
-    if (!full) continue;
+    const got = await bytesOf(`/api/venues/${encodeURIComponent(v.id)}`);
+    if (!got) continue; // deleted meanwhile
+    const full = JSON.parse(new TextDecoder().decode(got)) as { name: string; data: unknown };
     const path = `venues/${name(i, v.name, 'venue')}.json`;
     entries.push(await deflatedEntry({ name: path, data: json({ name: full.name, data: full.data }) }));
     items.push({ kind: 'venue', id: v.id, title: v.name, path, updatedAt: v.createdAt ?? null });

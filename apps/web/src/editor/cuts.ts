@@ -71,9 +71,9 @@ export function writeCutChange(doc: Y.Doc, change: CutChange, now = Date.now(), 
       if (t) writeRecord(doc, TRAINS_KEY, plain({ ...t, units: [], emptiedAt: now }));
     }
     for (const [car, cut] of Object.entries(change.cars)) setCarCut(doc, car, cut ?? '');
-    // The session's log: who moved which cut, from where to where.
-    if (session) for (const t of change.trains) writeLog(doc, session.id, session.userId, 'move', t.id, byId.get(t.id)?.position ?? null, t.position, '', now);
   }, LOCAL_ORIGIN);
+  // The session's log: who moved which cut, from where to where.
+  if (session) for (const t of change.trains) writeLog(doc, session.id, session.userId, 'move', t.id, byId.get(t.id)?.position ?? null, t.position, '', now);
 }
 
 /** Fold a later change into an earlier one (the trains it was made from are the earlier one's). */

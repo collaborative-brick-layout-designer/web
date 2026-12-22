@@ -72,6 +72,8 @@ export interface DeletionSummary {
     modules: Named[];
     parts: Named[];
     venues: Named[];
+    /** Engines and cars on their roster. */
+    rollingStock: Named[];
     collections: Named[];
     /** Their public catalog items (people's copies stay). */
     catalogItems: Named[];
@@ -102,6 +104,10 @@ export async function deletionSummary(user: User): Promise<DeletionSummary> {
   const modules = named(await db.select({ id: s.modules.id, name: s.modules.title }).from(s.modules).where(eq(s.modules.ownerUserId, uid)).all());
   const parts = named(await db.select({ id: s.customParts.id, name: s.customParts.displayName }).from(s.customParts).where(eq(s.customParts.ownerUserId, uid)).all());
   const venues = named(await db.select({ id: s.venueLibrary.id, name: s.venueLibrary.name }).from(s.venueLibrary).where(eq(s.venueLibrary.ownerUserId, uid)).all());
+  const rollingStock = (await db.select({ id: s.rollingStock.id, number: s.rollingStock.number, name: s.rollingStock.name }).from(s.rollingStock).where(eq(s.rollingStock.ownerUserId, uid)).all()).map((r) => ({
+    id: r.id,
+    name: [r.number, r.name].filter(Boolean).join(' '),
+  }));
   const collections = named(
     await db
       .select({ id: s.catalogCollections.id, name: s.catalogCollections.title })
@@ -120,7 +126,8 @@ export async function deletionSummary(user: User): Promise<DeletionSummary> {
     ((await db.select({ n: count() }).from(s.layouts).where(and(eq(s.layouts.createdBy, uid), isNotNull(s.layouts.ownerOrgId))).get())?.n ?? 0) +
     ((await db.select({ n: count() }).from(s.modules).where(and(eq(s.modules.createdBy, uid), isNotNull(s.modules.ownerOrgId))).get())?.n ?? 0) +
     ((await db.select({ n: count() }).from(s.customParts).where(and(eq(s.customParts.createdBy, uid), isNotNull(s.customParts.ownerOrgId))).get())?.n ?? 0) +
-    ((await db.select({ n: count() }).from(s.venueLibrary).where(and(eq(s.venueLibrary.createdBy, uid), isNotNull(s.venueLibrary.ownerOrgId))).get())?.n ?? 0);
+    ((await db.select({ n: count() }).from(s.venueLibrary).where(and(eq(s.venueLibrary.createdBy, uid), isNotNull(s.venueLibrary.ownerOrgId))).get())?.n ?? 0) +
+    ((await db.select({ n: count() }).from(s.rollingStock).where(and(eq(s.rollingStock.createdBy, uid), isNotNull(s.rollingStock.ownerOrgId))).get())?.n ?? 0);
   const sharedWithThem =
     ((await db.select({ n: count() }).from(s.layoutCollaborators).where(eq(s.layoutCollaborators.userId, uid)).get())?.n ?? 0) +
     ((await db.select({ n: count() }).from(s.moduleCollaborators).where(eq(s.moduleCollaborators.userId, uid)).get())?.n ?? 0) +
@@ -140,7 +147,7 @@ export async function deletionSummary(user: User): Promise<DeletionSummary> {
   }
   const { deletionGraceDays } = await privacySettings();
   return {
-    ownedAlone: { layouts, modules, parts, venues, collections, catalogItems },
+    ownedAlone: { layouts, modules, parts, venues, rollingStock, collections, catalogItems },
     madeForClubs,
     sharedWithThem,
     clubs,

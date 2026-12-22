@@ -9,7 +9,8 @@
 import { useState } from 'react';
 import type * as Y from 'yjs';
 import { useQuery } from '@tanstack/react-query';
-import { CREW_ROLES, parseClock, SESSION_LIMITS, sessionSummary, type CrewMember, type CrewRole, type OpsSession } from '@cld/parts-catalog/browser';
+import { OPS_SESSIONS_KEY, readRecordsFromDoc } from '@cld/ydoc';
+import { asSession, CREW_ROLES, parseClock, SESSION_LIMITS, sessionSummary, type CrewMember, type CrewRole, type OpsSession } from '@cld/parts-catalog/browser';
 import { api } from '../api';
 import { HelpButton } from '../help/HelpButton';
 import { confirmDelete } from '../ui/ConfirmDialog';
@@ -42,12 +43,15 @@ interface Props {
   canEdit: boolean;
   userId: string;
   layoutId: string;
+  /** The club the layout belongs to: its members can be crew. */
+  clubSlug?: string | null | undefined;
   touch: boolean;
 }
 
-export function OpsSessionTab({ doc, view, state, canEdit, userId, layoutId, touch }: Props) {
+export function OpsSessionTab({ doc, view, state, canEdit, userId, layoutId, clubSlug, touch }: Props) {
   const s = state.current;
-  const [ending, setEnding] = useState(false);
+  // The session being asked about (someone else may end it meanwhile).
+  const [ending, setEnding] = useState('');
   const tall = touch ? ' min-h-11' : '';
   const hostish = state.reach.role === 'host' || (canEdit && !state.running);
   const board = state.reach.role === 'host' || state.reach.role === 'dispatcher';
@@ -118,26 +122,26 @@ export function OpsSessionTab({ doc, view, state, canEdit, userId, layoutId, tou
               </button>
             )}
             {(s.status !== 'running' || state.reach.role === 'host') && s.status !== 'setup' && (
-              <button type="button" className={btn + tall} data-testid="ops-session-end" onClick={() => setEnding(true)}>
+              <button type="button" className={btn + tall} data-testid="ops-session-end" onClick={() => setEnding(s.id)}>
                 End the session
               </button>
             )}
           </div>
         )}
-        {ending && (
+        {ending === s.id && (
           <div className={card + ' flex flex-col gap-1.5 border-accent'} role="dialog" aria-label="End the session" data-testid="ops-end-dialog">
             <p className="font-semibold">End “{s.name}”?</p>
             <p className="text-xs">
               {summary.moves === 1 ? '1 move' : `${summary.moves} moves`} made, {summary.cuts === 1 ? '1 cut moved' : `${summary.cuts} cuts moved`}, {summary.jobsLeft.length === 0 ? 'every job done' : `${summary.jobsLeft.length} jobs not done`}.
             </p>
             <div className="flex flex-wrap gap-2">
-              <button type="button" className={primary + tall} data-testid="ops-end-leave" onClick={() => { endSession(doc, s.id, userId, false); setEnding(false); }}>
+              <button type="button" className={primary + tall} data-testid="ops-end-leave" onClick={() => { endSession(doc, s.id, userId, false); setEnding(''); }}>
                 Leave the cars where they are
               </button>
-              <button type="button" className={btn + tall} data-testid="ops-end-back" disabled={!s.start} onClick={() => { endSession(doc, s.id, userId, true); setEnding(false); }}>
+              <button type="button" className={btn + tall} data-testid="ops-end-back" disabled={!s.start} onClick={() => { endSession(doc, s.id, userId, true); setEnding(''); }}>
                 Put every car back where this session started
               </button>
-              <button type="button" className={btn + tall} onClick={() => setEnding(false)}>
+              <button type="button" className={btn + tall} onClick={() => setEnding('')}>
                 Cancel
               </button>
             </div>
@@ -145,7 +149,7 @@ export function OpsSessionTab({ doc, view, state, canEdit, userId, layoutId, tou
         )}
       </div>
 
-      <Crew doc={doc} view={view} s={s} canEdit={canEdit && hostish && s.status !== 'running'} layoutId={layoutId} touch={touch} />
+      <Crew doc={doc} view={view} s={s} canEdit={canEdit && hostish && s.status !== 'running'} layoutId={layoutId} clubSlug={clubSlug ?? null} touch={touch} />
 
       <div className={card + ' flex flex-col gap-1'}>
         <h3 className="flex items-center gap-1 text-xs font-bold uppercase text-muted">
@@ -160,11 +164,10 @@ export function OpsSessionTab({ doc, view, state, canEdit, userId, layoutId, tou
               <li key={j.id} className="flex items-center gap-2" data-board-job={j.id}>
                 <span className="min-w-0 flex-1 truncate">{j.name || 'A job'}</span>
                 <span className="text-xs text-muted" data-testid="ops-board-status">{JOB_STATUS_LABEL[status]}</span>
-                {board && canEdit && s.status === 'running' && status !== 'out' && status !== 'done' && (
-                  <button type="button" className={btn + tall} onClick={() => setJobStatus(doc, j.id, 'out', s.id, userId)}>Send out</button>
-                )}
-                {board && canEdit && s.status === 'running' && status === 'out' && (
-                  <button type="button" className={btn + tall} onClick={() => setJobStatus(doc, j.id, 'done', s.id, userId)}>Done</button>
+                {board && canEdit && s.status === 'running' && (
+                  <button type="button" className={btn + tall} onClick={() => setJobStatus(doc, j.id, status === 'out' ? 'done' : 'out', s.id, userId)}>
+                    {status === 'out' ? 'Done' : status === 'done' ? 'Send out again' : 'Send out'}
+                  </button>
                 )}
               </li>
             );
@@ -177,14 +180,19 @@ export function OpsSessionTab({ doc, view, state, canEdit, userId, layoutId, tou
   );
 }
 
-function Crew({ doc, view, s, canEdit, layoutId, touch }: { doc: Y.Doc; view: OpsView; s: OpsSession; canEdit: boolean; layoutId: string; touch: boolean }) {
+function Crew({ doc, view, s, canEdit, layoutId, clubSlug, touch }: { doc: Y.Doc; view: OpsView; s: OpsSession; canEdit: boolean; layoutId: string; clubSlug: string | null; touch: boolean }) {
   const people = useQuery({ queryKey: ['collaborators', layoutId], queryFn: () => api.collaborators.list(layoutId), enabled: canEdit, staleTime: 60_000 });
+  // (Someone the layout is shared with from outside the club can't list its members: they pick from the rest.)
+  const club = useQuery({ queryKey: ['org-members', clubSlug], queryFn: () => api.orgs.members(clubSlug!), enabled: canEdit && !!clubSlug, staleTime: 60_000, retry: false });
   const [pick, setPick] = useState('');
   const tall = touch ? ' min-h-11' : '';
   const yards = view.places.filter((p) => p.place.kind === 'yard');
+  // (As it is now: someone may have changed it while the question was open.)
+  const latestCrew = () => readRecordsFromDoc(doc, OPS_SESSIONS_KEY).map((r) => asSession(r)).find((x) => x.id === s.id)?.crew ?? [];
   const put = (crew: CrewMember[]) => setSession(doc, s.id, { crew });
   const change = (i: number, c: Partial<CrewMember>) => put(s.crew.map((x, k) => (k === i ? { ...x, ...c } : x)));
-  const candidates = (people.data?.collaborators ?? []).filter((c) => !s.crew.some((x) => x.userId === c.userId));
+  const everyone = new Map([...(club.data?.members ?? []), ...(people.data?.collaborators ?? [])].map((c) => [c.userId, { userId: c.userId, displayName: c.displayName }]));
+  const candidates = [...everyone.values()].filter((c) => !s.crew.some((x) => x.userId === c.userId)).sort((a, b) => a.displayName.localeCompare(b.displayName));
   return (
     <div className={card + ' flex flex-col gap-1.5'}>
       <h3 className="flex items-center gap-1 text-xs font-bold uppercase text-muted">
@@ -221,7 +229,7 @@ function Crew({ doc, view, s, canEdit, layoutId, touch }: { doc: Y.Doc; view: Op
             )}
             {canEdit && (
               <button type="button" className={btn + tall} aria-label={`Take ${c.name} off the crew`} onClick={async () => {
-                if (await confirmDelete(c.name || 'this person', { removes: `${c.name || 'They'} come off this session’s crew.`, keeps: 'They keep their access to the layout.', undoable: true, confirmLabel: 'Remove' })) put(s.crew.filter((_, k) => k !== i));
+                if (await confirmDelete(c.name || 'this person', { removes: `${c.name || 'They'} come off this session’s crew.`, keeps: 'They keep their access to the layout.', undoable: true, confirmLabel: 'Remove' })) put(latestCrew().filter((x) => JSON.stringify(x) !== JSON.stringify(c)));
               }}>
                 Remove
               </button>

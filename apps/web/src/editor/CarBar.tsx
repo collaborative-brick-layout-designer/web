@@ -15,7 +15,7 @@ import { stockLabel } from './trains';
 
 export const LOAD_LABELS: Record<Load, string> = { '': 'Doesn’t apply', empty: 'Empty', loaded: 'Loaded' };
 
-export function CarBar({ doc, net, trains, stock, states, groups }: { doc: Y.Doc; net: TrackNetwork; trains: readonly Train[]; stock: ReadonlyMap<string, RollingStock>; states: Readonly<Record<string, number>>; groups: readonly PlaceGroup[] }) {
+export function CarBar({ doc, net, trains, stock, states, groups, under = false }: { doc: Y.Doc; net: TrackNetwork; trains: readonly Train[]; stock: ReadonlyMap<string, RollingStock>; states: Readonly<Record<string, number>>; groups: readonly PlaceGroup[]; /** Under the session's banner, which places it. */ under?: boolean }) {
   const car = useEditorStore((s) => s.pickedCar);
   const s = car ? stock.get(car) : undefined;
   const at = car ? standingIn(car, trains) : undefined;
@@ -39,10 +39,11 @@ export function CarBar({ doc, net, trains, stock, states, groups }: { doc: Y.Doc
   const placeById = new Map<string, NamedPlace>(groups.flatMap((g) => g.places).map((p) => [p.id, { id: p.id, name: p.name || '(no name)', place: p, capacity: null }]));
   const others = at.units.length - 1;
   // In a running session only the host and the owner change a car's load or take it off the track (the rest move it within their role).
+  // (Not a dispatcher: one who only views the layout moves cars, and nothing else about them.)
   const session = useEditorStore.getState().opsSession;
-  const mayChange = !session || session.reach.all;
+  const mayChange = !session || session.reach.role === 'host';
   return (
-    <div role="group" aria-label={`Car ${stockLabel(s)}`} data-testid="car-bar" data-no-gesture className="pointer-events-auto absolute left-1/2 top-3 z-20 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-card border border-line bg-panel px-3 py-2 text-sm shadow-pop">
+    <div role="group" aria-label={`Car ${stockLabel(s)}`} data-testid="car-bar" data-no-gesture className={`pointer-events-auto flex flex-wrap items-center justify-center gap-x-3 gap-y-1 rounded-card border border-line bg-panel px-3 py-2 text-sm shadow-pop ${under ? 'max-w-full' : 'absolute left-1/2 top-3 z-20 max-w-[calc(100%-24px)] -translate-x-1/2'}`}>
       <span className="font-semibold">{stockLabel(s)}</span>
       <span className="text-xs text-muted" data-testid="car-coupled">
         {others === 0 ? 'On its own' : others === 1 ? 'Coupled to 1 other' : `Coupled to ${others} others`}

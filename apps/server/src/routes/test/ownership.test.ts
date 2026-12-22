@@ -5,9 +5,10 @@
 
 import Fastify, { type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
+import fastifyMultipart from '@fastify/multipart';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { db, loginAs, resetDb, schema } from '../../test/helpers.js';
+import { bufConcat, db, loginAs, resetDb, schema } from '../../test/helpers.js';
 import { attachUser } from '../../auth/cookie.js';
 import { passwordRoutes } from '../auth/password.js';
 import { layoutRoutes } from '../layouts.js';
@@ -22,6 +23,7 @@ import { catalogRoutes } from '../catalog.js';
 import { ownershipRoutes } from '../ownership.js';
 import { fallbackName } from '../../utils/publicName.js';
 import { creditLookup } from '../credits.js';
+import { decodeDoc, encodeDoc, readSidecarCache, writeSidecarCache } from '@cld/ydoc';
 
 const VENUE = { name: 'Hall', enabled: true, edges: [], obstacles: [], minWalkwayStuds: 0 };
 const GIF = Buffer.from('GIF89a    \xff\xff\xff   !\xf9    ,       D ;', 'binary').toString('base64');
@@ -30,6 +32,7 @@ const XML = Buffer.from('<?xml version="1.0"?><part><Author>Test</Author></part>
 async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({ bodyLimit: 10 * 1024 * 1024 });
   await app.register(cookie);
+  await app.register(fastifyMultipart);
   app.addHook('preHandler', attachUser);
   await app.register(passwordRoutes);
   await app.register(layoutRoutes);
@@ -120,6 +123,26 @@ describe('author credit and taking things back', () => {
   });
   afterEach(async () => {
     await app.close();
+  });
+
+  it('the club’s copy of a layout keeps its background picture', async () => {
+    const id = await samsInClub('layouts', 'Yard');
+    const picture = bufConcat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('the hall')]);
+    const body = bufConcat([Buffer.from('--b\r\nContent-Disposition: form-data; name="file"; filename="a.png"\r\nContent-Type: image/png\r\n\r\n'), picture, Buffer.from('\r\n--b--\r\n')]);
+    expect((await app.inject({ method: 'POST', url: `/api/layouts/${id}/background-image`, headers: { cookie: sam.cookie, 'content-type': 'multipart/form-data; boundary=b' }, payload: body })).statusCode).toBe(200);
+    const row = (await db.select().from(schema.layouts).where(eq(schema.layouts.id, id)).get())!;
+    const doc = decodeDoc(row.docSnapshot as Uint8Array);
+    writeSidecarCache(doc, { schemaVersion: 1, bbmHashSha256: '', backgroundImage: { url: `/api/layouts/${id}/background-image`, opacity: 1 } });
+    await db.update(schema.layouts).set({ docSnapshot: Buffer.from(encodeDoc(doc)) }).where(eq(schema.layouts.id, id));
+
+    const { keptCopyId } = (await call(sam, 'POST', `/api/layouts/${id}/take-back`)).json() as { keptCopyId: string };
+    const kept = decodeDoc((await db.select().from(schema.layouts).where(eq(schema.layouts.id, keptCopyId)).get())!.docSnapshot as Uint8Array);
+    const url = (readSidecarCache(kept)?.backgroundImage as { url?: string } | undefined)?.url ?? '';
+    expect(url).toContain(keptCopyId);
+    const got = await call(bob, 'GET', url);
+    expect(got.statusCode).toBe(200);
+    expect(got.rawPayload.equals(picture)).toBe(true);
+    for (const x of [id, keptCopyId]) await app.inject({ method: 'DELETE', url: `/api/layouts/${x}/background-image`, headers: { cookie: x === id ? sam.cookie : alice.cookie } });
   });
 
   for (const kind of ['layouts', 'modules', 'venues', 'custom-parts'] as const) {

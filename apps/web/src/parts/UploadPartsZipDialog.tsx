@@ -14,7 +14,11 @@ import { mineByNumber, scanPartsZip, sourceFromFile, uploadParts, ZipRefused, ty
 type Phase = 'pick' | 'reading' | 'ready' | 'sending' | 'done';
 
 export function UploadPartsZipDialog({ onClose }: { onClose: () => void }) {
-  useEscape(onClose);
+  // While parts are being sent, Esc is Stop: the box stays to say what was added.
+  useEscape(() => {
+    if (phase === 'sending') stop.current = true;
+    else onClose();
+  });
   const qc = useQueryClient();
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   const [phase, setPhase] = useState<Phase>('pick');
@@ -138,8 +142,8 @@ export function UploadPartsZipDialog({ onClose }: { onClose: () => void }) {
         )}
 
         {phase === 'sending' && (
-          <div data-testid="parts-zip-progress" className="space-y-2" aria-live="polite">
-            <progress className="h-3 w-full" max={Math.max(1, progress.total)} value={progress.done} />
+          <div data-testid="parts-zip-progress" className="space-y-2">
+            <progress aria-label="Parts sent" className="h-3 w-full" max={Math.max(1, progress.total)} value={progress.done} />
             <p className="text-xs text-muted">
               {progress.done} of {progress.total}
               {progress.current ? `: ${progress.current}` : ''}
@@ -169,6 +173,11 @@ export function UploadPartsZipDialog({ onClose }: { onClose: () => void }) {
           {phase !== 'sending' && (
             <button type="button" onClick={onClose} className="tap-target rounded-lg border border-border px-4 py-2 hover:bg-soft">
               {phase === 'done' ? 'Done' : 'Cancel'}
+            </button>
+          )}
+          {phase === 'ready' && (
+            <button type="button" onClick={() => setPhase('pick')} className="tap-target rounded-lg border border-border px-4 py-2 hover:bg-soft">
+              Choose another zip
             </button>
           )}
           {phase === 'ready' && (

@@ -11,11 +11,12 @@ import { create } from 'zustand';
 /**
  * Why the server never got the copy's changes: it refused them as a merge
  * (1008 layout_merge_refused) or as something the apps can't read (1008
- * unreadable_update, apps/server/src/ws/updateGuard.ts), the person was
+ * unreadable_update, apps/server/src/ws/updateGuard.ts), an operating
+ * session doesn't allow them (1008 ops_refused, ws/opsGuard.ts), the person was
  * signed out, the layout was deleted (or unshared), or their access went
  * down to view only (the server takes nothing from a viewer).
  */
-export type RefusedWhy = 'merge' | 'unreadable' | 'signed_out' | 'gone' | 'view_only';
+export type RefusedWhy = 'merge' | 'unreadable' | 'session' | 'signed_out' | 'gone' | 'view_only';
 
 export interface RefusedCopy {
   /** Unique per copy (one layout can be refused twice). */
