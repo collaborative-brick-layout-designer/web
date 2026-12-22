@@ -142,9 +142,10 @@ describe('change password', () => {
     expect((await guess(11)).statusCode).toBe(429);
     const ok = await app.inject({ method: 'POST', url: '/api/auth/password/change', headers: { cookie: u.cookie }, payload: { currentPassword: PASS, newPassword: NEW } });
     expect(ok.statusCode, ok.body).toBe(200);
-    // Changing it gives the guessers no new tries, and this place signs in with the new one.
+    // Changing it gives the guessers no new tries, and this browser signs in with the new one.
     expect((await guess(12)).statusCode).toBe(429);
-    expect((await login('di@example.com', NEW)).statusCode).toBe(200);
+    const mine = ([] as string[]).concat(ok.headers['set-cookie'] ?? []).join('; ');
+    expect((await app.inject({ method: 'POST', url: '/api/auth/password/login', payload: { email: 'di@example.com', password: NEW }, headers: { cookie: mine } })).statusCode).toBe(200);
   });
 });
 

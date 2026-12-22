@@ -67,6 +67,13 @@ export const users = sqliteTable('users', {
    * not restricted.
    */
   restrictedAt: integer('restricted_at', { mode: 'timestamp_ms' }),
+  /**
+   * When the person's browsers were last signed out all together (0064):
+   * "Sign out of my other browsers", a changed or reset password, an admin.
+   * Device cookies from before it stop working (auth/deviceCookie.ts).
+   * Null until then.
+   */
+  signedOutAt: integer('signed_out_at', { mode: 'timestamp_ms' }),
 }, (t) => ({
   // The admin "new users" graph and the active-user counts.
   createdIdx: index('users_created_at_idx').on(t.createdAt),

@@ -1,6 +1,5 @@
 // Sign-up answers, verification links and choosing a password.
 
-import { createHash } from 'node:crypto';
 import Fastify, { type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
 import { eq } from 'drizzle-orm';
@@ -248,7 +247,7 @@ describe('sign-up and email verification', () => {
 
   it('a link from before the update still keeps its password in its browser', async () => {
     const mine = signupCookieOf(await register('old@example.com', 'old-password-1'));
-    const id = `signup:${createHash('sha256').update(mine.split('=')[1]!).digest('hex')}`;
+    const id = `signup:${hashToken(mine.split('=')[1]!)}`;
     await db.update(schema.emailVerifications).set({ id });
     expect((await verify(lastToken(), mine)).json()).toEqual({ ok: true, needsPassword: false });
   });
