@@ -84,6 +84,10 @@ export interface PartMetadata {
   xmlRelPath?: string;
   /** Pixels per stud at which the sprite is rendered. Defaults to 8. */
   pxPerStud: number;
+  /** Its box and <hull> are the .gif's beside its sharper .png (spriteScale.ts isSizedByGif); absent otherwise. */
+  sizedByGif?: true;
+  /** Made by Import (`<ImportedFrom>` or `<ImportSource>`); absent otherwise. */
+  imported?: true;
   /** Empty for groups. */
   connections: ConnectionPoint[];
   /** Empty for leaf parts. */
@@ -107,7 +111,8 @@ export interface PartMetadata {
   groupNextPreferred?: Record<number, number>;
   /**
    * Optional hull polygon from `<hull>` in the XML. Points are in **pixel
-   * space** relative to the sprite's top-left corner (not studs). Empty
+   * space** relative to the sprite's top-left corner (not studs; the
+   * .gif's pixels when `sizedByGif`). Empty
    * array means "use the sprite bounding rect as proxy" (desktop behaviour
    * for parts without an explicit hull).
    */

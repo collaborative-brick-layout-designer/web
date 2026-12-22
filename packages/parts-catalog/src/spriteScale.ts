@@ -23,6 +23,17 @@ export function effectivePxPerStud(declared: number, spritePath: string): number
   return spritePath.toLowerCase().endsWith('.gif') ? VANILLA_PX_PER_STUD : declared;
 }
 
+/**
+ * Whether a part's box, pivot and <hull> are its .gif's though it draws a
+ * sharper .png: a library part with both (desktop PartsLibrary::scanFile,
+ * sizedByGif). Its <hull> is in the .gif's pixels, and vanilla BlueBrick,
+ * which only reads the .gif, saves the box it measures there. An imported
+ * part keeps its .png's box, which its layouts were saved with.
+ */
+export function isSizedByGif(p: { pxPerStud: number; spritePath: string; gifBeside: boolean; imported: boolean }): boolean {
+  return p.gifBeside && !p.imported && p.pxPerStud !== VANILLA_PX_PER_STUD && p.spritePath.toLowerCase().endsWith('.png');
+}
+
 const PX_PER_STUD_LINE = /^\s*<PixelsPerStud>[^<]*<\/PixelsPerStud>\s*$/;
 const PX_PER_STUD_ELEMENT = /<PixelsPerStud>[^<]*<\/PixelsPerStud>/g;
 

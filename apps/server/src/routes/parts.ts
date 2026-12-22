@@ -49,6 +49,8 @@ interface PartWire {
   sortingKey: string;
   spritePath: string;
   pxPerStud: number;
+  /** Its box and <hull> are measured in the .gif beside its sharper .png (parts-catalog isSizedByGif); absent otherwise. */
+  sizedByGif?: true;
   /**
    * Group-only: list of subparts that compose this `.set` part. The
    * client uses these to synthesise a thumbnail when the group has no
@@ -403,6 +405,8 @@ export async function visibleCustomParts(userId: string | null): Promise<CustomC
 /** What placing a part takes: its scale, its picture's size and its hull (@cld/modules geometry.ts). */
 export interface PartGeometry {
   pxPerStud: number;
+  /** Its box and <hull> are measured in the .gif beside its sharper .png (parts-catalog isSizedByGif); absent otherwise. */
+  sizedByGif?: true;
   spriteSize?: { w: number; h: number };
   hullPts?: { x: number; y: number }[];
   connections: ConnectionPointWire[];
@@ -432,6 +436,7 @@ export async function partGeometry(
   const index = new Map<string, PartGeometry>();
   const geom = (p: PartWire): PartGeometry => ({
     pxPerStud: p.pxPerStud,
+    ...(p.sizedByGif ? { sizedByGif: true as const } : {}),
     ...(p.spriteSize ? { spriteSize: p.spriteSize } : {}),
     ...(p.hullPts.length ? { hullPts: p.hullPts } : {}),
     connections: p.connections,
@@ -466,6 +471,7 @@ function toBundledWire(p: PartMetadata, spritePrefix = ''): PartWire {
     sortingKey: p.sortingKey,
     spritePath: p.spritePath ? spritePrefix + p.spritePath : p.spritePath,
     pxPerStud: p.pxPerStud,
+    ...(p.sizedByGif ? { sizedByGif: true as const } : {}),
     category: categoryFromXmlRelPath(p.xmlRelPath ?? ''),
     connections: p.connections.map((c) => ({
       type: c.type,

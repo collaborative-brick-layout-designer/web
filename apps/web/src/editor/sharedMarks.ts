@@ -10,6 +10,7 @@
 //     end of the same kind close by (8 studs), not joined.
 
 import type { BbmMap, Brick } from '@cld/model';
+import { hullStuds } from '@cld/parts-catalog/browser';
 import type { PartWire } from '../api';
 import { spriteUrlFor } from '../api';
 import { connectionWorld, pivotOf, rotated, type PartGeom, type Pt } from './brickGeometry';
@@ -149,11 +150,7 @@ export function partOutline(b: Pick<Brick, 'displayArea' | 'orientation' | 'part
   ];
   if (!part) return box;
   let local: Pt[] | null = part.pickShape?.length ? convexHull(part.pickShape.flat()) : pictureHull(part);
-  if (!local && part.hullPts?.length && part.spriteSize) {
-    // The part's XML <hull>, in its picture's pixels.
-    const pps = part.pxPerStud > 0 ? part.pxPerStud : 8;
-    local = convexHull(part.hullPts.map((p) => ({ x: (p.x + 0.5 - part.spriteSize!.w / 2) / pps, y: (p.y + 0.5 - part.spriteSize!.h / 2) / pps })));
-  }
+  if (!local && part.hullPts?.length && part.spriteSize) local = convexHull(hullStuds(part));
   if (!local || local.length < 3) return box;
   const c = pivotOf(b, part);
   return local.map((p) => {

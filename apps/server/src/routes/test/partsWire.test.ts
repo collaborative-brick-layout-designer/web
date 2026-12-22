@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { resetDb } from '../../test/helpers.js';
 import { attachUser } from '../../auth/cookie.js';
 import { env } from '../../env.js';
-import { partsRoutes, invalidatePartsCache } from '../parts.js';
+import { partGeometry, partsRoutes, invalidatePartsCache } from '../parts.js';
 
 describe('parts catalog — old part names', () => {
   let app: FastifyInstance;
@@ -59,6 +59,25 @@ describe('parts catalog — old part names', () => {
     const parts = (res.json() as { parts: { key: string; oldNames?: string[] }[] }).parts;
     expect(parts.find((p) => p.key === '4186p01.2')?.oldNames).toEqual(['4186P01']);
     expect(parts.find((p) => p.key === '3811.2')).not.toHaveProperty('oldNames');
+  });
+
+  // Its box is the .gif's (parts-catalog isSizedByGif): the editor and the
+  // server's own placing both have to be told.
+  it('says which parts have a sharper .png beside the .gif they are sized by', async () => {
+    const at = (name: string) => join(dir, 'parts', 'Baseplate', name);
+    writeFileSync(at('3811.2.xml'), '<part><PixelsPerStud>32</PixelsPerStud></part>');
+    const png = Buffer.alloc(24);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(png);
+    png.writeUInt32BE(1024, 16);
+    png.writeUInt32BE(512, 20);
+    writeFileSync(at('3811.2.png'), png);
+    invalidatePartsCache();
+    const res = await app.inject({ method: 'GET', url: '/api/parts/catalog' });
+    const parts = (res.json() as { parts: { key: string }[] }).parts;
+    const sized = { pxPerStud: 32, spriteSize: { w: 1024, h: 512 }, sizedByGif: true };
+    expect(parts.find((p) => p.key === '3811.2')).toMatchObject(sized);
+    expect(parts.find((p) => p.key === 'track.8')).not.toHaveProperty('sizedByGif');
+    expect((await partGeometry(app, {}))('3811.2')).toMatchObject(sized);
   });
 
   it('sends each sprite\'s pixel size for the footprint, and omits it without a sprite', async () => {

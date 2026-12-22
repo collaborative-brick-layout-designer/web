@@ -546,6 +546,8 @@ export interface PartWire {
   /** Empty for source: 'custom' (use spriteUrlFor to compose). */
   spritePath: string;
   pxPerStud: number;
+  /** Its box and <hull> are measured in the .gif beside its sharper .png (parts-catalog isSizedByGif); absent otherwise. */
+  sizedByGif?: true;
   /** Parent folder of the part XML — drives the category dropdown. */
   category: string;
   connections: ConnectionPointWire[];

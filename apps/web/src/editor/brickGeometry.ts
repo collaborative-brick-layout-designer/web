@@ -12,7 +12,7 @@ import type { Brick, RectangleF } from '@cld/model';
 import type { PartWire } from '../api';
 
 /** What the geometry needs from a catalog part. */
-export type PartGeom = Pick<PartWire, 'pxPerStud' | 'hullPts' | 'spriteSize'> & {
+export type PartGeom = Pick<PartWire, 'pxPerStud' | 'hullPts' | 'spriteSize' | 'sizedByGif'> & {
   connections?: PartWire['connections'];
 };
 
