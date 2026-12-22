@@ -19,7 +19,7 @@ interface Named {
 }
 
 export interface DeletionSummary {
-  ownedAlone: { layouts: Named[]; modules: Named[]; parts: Named[]; venues: Named[]; collections: Named[]; catalogItems: Named[] };
+  ownedAlone: { layouts: Named[]; modules: Named[]; parts: Named[]; venues: Named[]; rollingStock?: Named[]; collections: Named[]; catalogItems: Named[] };
   madeForClubs: number;
   sharedWithThem: number;
   clubs: { id: string; name: string; slug: string; role: string; onlyMember: boolean; lastAdmin: boolean }[];
@@ -105,7 +105,8 @@ export function DeletePlan({ email, name, onCancel }: { email: string; name: str
   if (q.isError || !q.data) return <p className="text-sm text-danger">{(q.error as Error | null)?.message ?? 'Could not load this.'}</p>;
   const s = q.data;
   const o = s.ownedAlone;
-  const ownsAnything = o.layouts.length + o.modules.length + o.parts.length + o.venues.length + o.collections.length + o.catalogItems.length > 0;
+  const stock = o.rollingStock ?? [];
+  const ownsAnything = o.layouts.length + o.modules.length + o.parts.length + o.venues.length + stock.length + o.collections.length + o.catalogItems.length > 0;
   const soloClubs = s.clubs.filter((c) => c.onlyMember);
   const ready = typedMatches(typed, email) || (!!name.trim() && typedMatches(typed, name));
   const blocked = s.blockers.length > 0;
@@ -120,6 +121,7 @@ export function DeletePlan({ email, name, onCancel }: { email: string; name: str
             <Owned list={o.modules} one="module" move={{ to: '/', text: 'Move them to a club first' }} />
             <Owned list={o.parts} one="custom part" move={{ to: '/#parts', text: 'Move them to a club first' }} />
             <Owned list={o.venues} one="venue" />
+            <Owned list={stock} one="engine or car" many="engines and cars" />
             <Owned list={o.collections} one="collection" />
             <Owned list={o.catalogItems} one="public catalog item" />
             {soloClubs.map((c) => (
