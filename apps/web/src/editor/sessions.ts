@@ -7,7 +7,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import * as Y from 'yjs';
-import { OPS_JOBS_KEY, OPS_LOG_KEY, OPS_SESSIONS_KEY, readRecordsFromDoc, readSidecarCache, readPlacesFromDoc, ROLLING_STOCK_KEY, TRAINS_KEY, writeRecord } from '@cld/ydoc';
+import { OPS_JOBS_KEY, OPS_LOG_KEY, OPS_SESSIONS_KEY, readRecordsFromDoc, readPartLinksFromDoc, readSidecarCache, readPlacesFromDoc, ROLLING_STOCK_KEY, TRAINS_KEY, writeRecord } from '@cld/ydoc';
 import {
   asJob,
   asLogEntry,
@@ -42,14 +42,14 @@ export interface SessionState {
 
 const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
-/** The places as a role's reach covers them: a module's places, its parts; a layout's, its spots' track. */
+/** The places as a role's reach covers them: a module's places, its parts; a layout's, its spots' track and the track joined to it. */
 function placesForReach(doc: Y.Doc) {
   const cache = readSidecarCache(doc);
   const modules = (Array.isArray(cache?.modules) ? (cache.modules as Record<string, unknown>[]) : []).map((m) => ({
     members: Array.isArray(m?.members) ? (m.members as unknown[]).filter((x): x is string => typeof x === 'string') : [],
     places: Array.isArray(m?.places) ? (m.places as unknown[]).filter((p): p is { id: string } => !!p && typeof (p as { id?: unknown }).id === 'string') : [],
   }));
-  return reachPlaces(modules, readPlacesFromDoc(doc));
+  return reachPlaces(modules, readPlacesFromDoc(doc), () => readPartLinksFromDoc(doc));
 }
 
 export function readSessionState(doc: Y.Doc, userId: string, layoutId: string, owner: boolean): SessionState {

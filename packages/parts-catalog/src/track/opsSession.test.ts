@@ -17,12 +17,14 @@ import {
   mayMove,
   opsReach,
   putBack,
+  reachPlaces,
   replayLog,
   sessionStart,
   sessionSummary,
   sheetsLocked,
   SESSION_LIMITS,
   switchBrick,
+  type LinkedPart,
   type ReachPlace,
 } from './opsSession.js';
 
@@ -37,6 +39,7 @@ const doc = JSON.parse(readFileSync(FILE, 'utf8')) as {
   positions: Record<string, unknown>;
   trains: string[];
   reach: { name: string; sessions: Rec[]; layoutId: string; owner: string; users: string[]; expect: unknown }[];
+  loose: { name: string; modules: Parameters<typeof reachPlaces>[0]; places: Parameters<typeof reachPlaces>[1]; parts: LinkedPart[]; limit?: number; expect: unknown }[];
   start: { trains: Rec[]; cars: Rec[] };
   now: { trains: Rec[]; cars: Rec[] };
   log: Rec[];
@@ -78,6 +81,38 @@ describe('each role against each key', () => {
       }
       same(c, { locked: sheetsLocked(sessions), people: out });
     });
+});
+
+describe('what a place on loose track covers', () => {
+  for (const c of doc.loose)
+    it(c.name, () => {
+      const got = reachPlaces(c.modules, c.places, () => c.parts, c.limit);
+      same(c, Object.fromEntries(got.map((p) => [p.id, [...p.bricks].sort()])));
+    });
+
+  /** `count` pieces in a line, r0, r1, ... */
+  const line = (count: number): LinkedPart[] =>
+    Array.from({ length: count }, (_, i) => ({ id: `r${i}`, connexions: [{ id: `r${i}.0`, linkedTo: i > 0 ? `r${i - 1}.1` : '' }, { id: `r${i}.1`, linkedTo: i < count - 1 ? `r${i + 1}.0` : '' }] }));
+  const at = (id: string, brick: string) => ({ id, spots: [{ track: { brick } }] });
+
+  it('stops at the limit on a track with no end', () => {
+    expect(reachPlaces([], [at('a', 'r0')], () => line(5000))[0]!.bricks).toHaveLength(SESSION_LIMITS.reach + 1);
+  });
+
+  it('reads the parts only for a role that needs a place, and once', () => {
+    let reads = 0;
+    const places = () =>
+      reachPlaces([{ members: ['M'], places: [{ id: 'm' }] }], [at('a', 'r0'), at('b', 'r9')], () => {
+        reads++;
+        return line(10);
+      });
+    const session = asSession({ id: 's', status: 'running', layout: 'L', host: 'h', crew: [{ userId: 'd', role: 'dispatcher' }, { userId: 'm', role: 'yardmaster', places: ['m'] }, { userId: 'y', role: 'yardmaster', places: ['a', 'b', 'a'] }] });
+    const reach = (userId: string) => opsReach({ sessions: [session], jobs: [], places: places(), userId, layoutId: 'L' });
+    for (const who of ['h', 'd', 'nobody', 'm']) reach(who);
+    expect(reads).toBe(0);
+    expect(reach('y').bricks.size).toBe(10);
+    expect(reads).toBe(1);
+  });
 });
 
 describe('ending, and the log', () => {

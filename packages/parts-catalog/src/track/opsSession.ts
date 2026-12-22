@@ -11,7 +11,8 @@
 //   - the host (who started it) and the layout's owner: every car and switch;
 //   - the dispatcher: every car and switch;
 //   - a yardmaster: the cuts standing on their yards (the yard's module, or
-//     its spots' track for a place on loose track), and the switches there;
+//     its spots' track for a place on loose track: reachPlaces), and the
+//     switches there;
 //   - a crew: while their job is out, their job's train anywhere, the cuts
 //     standing at their job's stops, and the switches there. The main line
 //     between stops is the dispatcher's.
@@ -44,6 +45,8 @@ export const SESSION_LIMITS = {
   size: 1024 * 1024,
   /** The fastest fast clock. */
   clockFast: 24,
+  /** The most pieces of track a place on loose track covers besides those its spots are on (the server's too). */
+  reach: 1000,
 } as const;
 
 export interface CrewMember {
@@ -161,7 +164,7 @@ export function sheetsLocked(sessions: readonly OpsSession[]): boolean {
   return runningSessions(sessions).length > 0;
 }
 
-/** A place as a role's reach sees it: the parts it covers (its module's parts, or its spots' track on loose track). */
+/** A place as a role's reach sees it: the parts it covers (reachPlaces). */
 export interface ReachPlace {
   id: string;
   bricks: readonly string[];
@@ -257,11 +260,134 @@ export function mayPut(reach: OpsReach, id: string, position: unknown): boolean 
   return mayMove(reach, id, position);
 }
 
-/** The places a reach is read from: a module's places cover the module's parts; a layout place, its spots' track. */
-export function reachPlaces(modules: readonly { members: readonly string[]; places: readonly { id: string }[] }[], layoutPlaces: readonly { id: string; spots: readonly { track?: { brick: string } }[] }[]): ReachPlace[] {
+/** A part on the map with its connections, as the layout stores them (whatever is stored: it isn't checked before). */
+export interface LinkedPart {
+  id: string;
+  connexions: unknown;
+}
+
+/** Which parts are joined to which, by their stored links. */
+interface PartLinks {
+  /** How many connections a part has, and the parts joined to it, in its connections' order. */
+  of(id: string): { ends: number; joined: string[] } | undefined;
+}
+
+/** The links worked out for a list of parts, kept while the caller gives the same list (readPartLinksFromDoc does while no part changes). */
+const linksOf = new WeakMap<readonly LinkedPart[], PartLinks>();
+
+/**
+ * The parts' links. Two parts are joined when a connection of each names the
+ * other's (both apps write both sides). A connection id that more than one
+ * connection has, or a part id more than one part has, joins nothing.
+ */
+function partLinks(parts: readonly LinkedPart[]): PartLinks {
+  const had = linksOf.get(parts);
+  if (had) return had;
+  const conns = new Map<string, { id: string; to: string }[] | null>();
+  const ends = new Map<string, number>();
+  const owner = new Map<string, { part: string; to: string } | null>();
+  for (const p of parts) {
+    if (conns.has(p.id)) {
+      conns.set(p.id, null);
+      continue;
+    }
+    const list = Array.isArray(p.connexions) ? (p.connexions as unknown[]) : [];
+    const own: { id: string; to: string }[] = [];
+    for (const c of list) {
+      if (!isObj(c)) continue;
+      const id = text(c.id);
+      if (id === '') continue;
+      const to = text(c.linkedTo);
+      own.push({ id, to });
+      owner.set(id, owner.has(id) ? null : { part: p.id, to });
+    }
+    conns.set(p.id, own);
+    ends.set(p.id, list.length);
+  }
+  const out: PartLinks = {
+    of(id) {
+      const own = conns.get(id);
+      if (!own) return undefined;
+      const joined = own.flatMap((c) => {
+        if (c.to === '' || !owner.get(c.id)) return [];
+        const other = owner.get(c.to);
+        return other && other.to === c.id && other.part !== id && conns.get(other.part) ? [other.part] : [];
+      });
+      return { ends: ends.get(id)!, joined };
+    },
+  };
+  linksOf.set(parts, out);
+  return out;
+}
+
+/**
+ * The track a place on loose track covers: the pieces its spots are on
+ * (`anchors`) and the pieces joined to them, both ways, up to and including
+ * the first with three or more connections (a switch or a crossing). A piece
+ * that is another place's (`elsewhere`) ends the walk and isn't covered. A
+ * spot's own piece that is such a piece covers itself alone. The nearest
+ * pieces come first, `limit` of them at most.
+ */
+function looseTrack(anchors: readonly string[], links: PartLinks, elsewhere: (part: string) => boolean, limit: number): string[] {
+  const covered = new Set(anchors);
+  const most = covered.size + limit;
+  // (A Set is walked in the order it is added to, what is added meanwhile too.)
+  for (const at of covered) {
+    if (covered.size >= most) break;
+    const part = links.of(at);
+    if (!part || part.ends >= 3 || elsewhere(at)) continue;
+    for (const next of part.joined) if (covered.size < most && !elsewhere(next)) covered.add(next);
+  }
+  return [...covered];
+}
+
+/** The pieces of track a place's spots are on. */
+function anchorsOf(place: { spots?: unknown }): string[] {
+  if (!Array.isArray(place.spots)) return [];
+  return (place.spots as unknown[]).flatMap((s) => (isObj(s) && isObj(s.track) && typeof s.track.brick === 'string' ? [s.track.brick] : []));
+}
+
+/**
+ * The places a reach is read from. A module's places cover the module's
+ * parts; a layout's own place, its spots' track and the track joined to it
+ * (looseTrack), never another place's: not a piece another place has a spot
+ * on, nor a part of a module that has places.
+ *
+ * What a layout's place covers is worked out only when it is asked for, and
+ * once: `parts` (every part on the map's sheets) is read only then, and the
+ * list it gives isn't changed afterwards.
+ */
+export function reachPlaces(
+  modules: readonly { members: readonly string[]; places: readonly { id: string; spots?: unknown }[] }[],
+  layoutPlaces: readonly { id: string; spots?: unknown }[],
+  parts: () => readonly LinkedPart[],
+  limit: number = SESSION_LIMITS.reach,
+): ReachPlace[] {
   const out: ReachPlace[] = [];
-  for (const m of modules) for (const p of m.places) out.push({ id: p.id, bricks: m.members });
-  for (const p of layoutPlaces) out.push({ id: p.id, bricks: p.spots.flatMap((s) => (s.track ? [s.track.brick] : [])) });
+  /** Whose each piece is: a layout place's (its number here), or -1 (a module's, or more than one place's). */
+  const whose = new Map<string, number>();
+  for (const m of modules) {
+    if (m.places.length === 0) continue;
+    for (const b of m.members) whose.set(b, -1);
+    for (const p of m.places) {
+      for (const b of anchorsOf(p)) whose.set(b, -1);
+      out.push({ id: p.id, bricks: m.members });
+    }
+  }
+  const anchors = layoutPlaces.map(anchorsOf);
+  anchors.forEach((list, i) => {
+    for (const b of list) whose.set(b, (whose.get(b) ?? i) === i ? i : -1);
+  });
+  let links: PartLinks | undefined;
+  layoutPlaces.forEach((p, i) => {
+    let bricks: string[] | undefined;
+    out.push({
+      id: p.id,
+      get bricks() {
+        return (bricks ??= looseTrack(anchors[i]!, (links ??= partLinks(parts())), (b) => (whose.get(b) ?? i) !== i, limit));
+      },
+    });
+  });
   return out;
 }
 
