@@ -484,11 +484,14 @@ describe('when the session isn’t running, or the role is gone', () => {
 });
 
 describe('a move and its log entry, sent one after the other', () => {
-  /** What `fn` changes on their copy, to send later. */
+  /** The update their app sends for `fn`: that change's own. */
   const made = (who: ReturnType<ReturnType<typeof room>['person']>, fn: (d: Y.Doc) => void): Uint8Array => {
-    const sv = Y.encodeStateVector(who.d);
+    let sent: Uint8Array = new Uint8Array();
+    const on = (u: Uint8Array) => void (sent = u);
+    who.d.on('update', on);
     who.d.transact(() => fn(who.d));
-    return Y.encodeStateAsUpdate(who.d, sv);
+    who.d.off('update', on);
+    return sent;
   };
   const logIn = (d: Y.Doc) => [...(meta(d).get(OPS_LOG_KEY) as Y.Map<unknown>).keys()].sort();
   const log = (d: Y.Doc) => (meta(d).get(OPS_LOG_KEY) as Y.Map<unknown>).set('log-2', logEntry('log-2', 'vic'));
@@ -522,6 +525,18 @@ describe('a move and its log entry, sent one after the other', () => {
         expect(reopened(r.doc)).toBe(before);
       }
     }
+    // An editor's entry that also names what the move took away waits for the move (ws/held.ts): not in the layout either, nor once the move is refused.
+    const r = room();
+    const before = json(r.doc);
+    const vic = r.person('vic', 'editor');
+    const move = made(vic, (d) => rec(d, TRAINS_KEY, 'cut-main').set('position', pos('B-main', 4)));
+    const sv = Y.encodeStateVector(vic.d);
+    made(vic, log);
+    expect(vic.sendBytes(Y.encodeStateAsUpdate(vic.d, sv))).toBe('');
+    expect(json(r.doc)).toBe(before);
+    expect(vic.sendBytes(move)).toBe(OPS_REFUSED_REASON);
+    expect(json(r.doc)).toBe(before);
+    expect(reopened(r.doc)).toBe(before);
   });
 
   it('an undo of the move is taken, and the entry stays', () => {
