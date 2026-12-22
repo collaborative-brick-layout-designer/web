@@ -8,8 +8,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createDefaultLayoutDoc, docToBbm } from '@cld/ydoc';
 import type { CircularRulerItem, LinearRulerItem } from '@cld/model';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { EditBrickDialog } from '../EditBrickDialog';
 import { EditRulerDialog } from '../EditRulerDialog';
-import { addCircularRuler, addLinearRuler, editRulerItem, ensureRulerLayer } from '../mutations';
+import { addCircularRuler, addLinearRuler, editRulerItem, ensureRulerLayer, placeBrick } from '../mutations';
 
 afterEach(cleanup);
 
@@ -93,5 +95,25 @@ describe('the fields have names', () => {
     for (const name of ['Show distance', 'Show unit', 'Allow offset']) expect(screen.getByRole('checkbox', { name })).toBeTruthy();
     expect(screen.getByRole('combobox', { name: 'Unit' })).toBeTruthy();
     expect(screen.getByRole('textbox', { name: 'Font' })).toBeTruthy();
+    // Clicking the words goes to the field.
+    const field = (words: string) => (screen.getByText(words) as HTMLLabelElement).control;
+    expect(field('Font')).toBe(screen.getByRole('textbox', { name: 'Font' }));
+    expect(field('Show unit')).toBe(screen.getByRole('checkbox', { name: 'Show unit' }));
+    expect(field('Offset (studs)')).toBe(screen.getByRole('spinbutton', { name: 'Offset (studs)' }));
+  });
+
+  it('and in the part dialog', () => {
+    const doc = createDefaultLayoutDoc();
+    const layer = docToBbm(doc).layers.find((l) => l.type === 'brick')!;
+    placeBrick(doc, layer.id, { partNumber: '3001.1', x: 0, y: 0, width: 4, height: 2 });
+    const now = docToBbm(doc).layers.find((l) => l.id === layer.id)!;
+    if (now.type !== 'brick') throw new Error('no parts sheet');
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <EditBrickDialog brick={now.bricks[0]!} layerId={layer.id} doc={doc} meta={undefined} onClose={() => {}} />
+      </QueryClientProvider>,
+    );
+    for (const name of ['X (studs):', 'Y (studs):', 'Angle (°):', 'Altitude:']) expect((screen.getByText(name) as HTMLLabelElement).control).toBe(screen.getByRole('spinbutton', { name }));
+    expect((screen.getByText('Part:') as HTMLLabelElement).control).toBe(screen.getByRole('textbox', { name: 'Part:' }));
   });
 });
