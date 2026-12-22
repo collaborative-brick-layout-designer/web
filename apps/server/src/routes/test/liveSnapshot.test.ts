@@ -99,7 +99,12 @@ describe('layout reads include unflushed realtime edits', () => {
   });
 
   it('the public-share snapshot includes pending edits too', async () => {
-    await addPendingUpdate('public');
+    // (A change the page draws: the map's background color.)
+    const d = new Y.Doc();
+    Y.applyUpdate(d, snapshot);
+    const sv = Y.encodeStateVector(d);
+    d.getMap('meta').set('backgroundColor', { kind: 'argb', argb: 'FF123456' });
+    await db.insert(schema.layoutUpdates).values({ layoutId, doc: 'main', updateBytes: Buffer.from(Y.encodeStateAsUpdate(d, sv)), createdAt: new Date() });
     const share = await app.inject({
       method: 'POST',
       url: `/api/layouts/${layoutId}/public-share`,
@@ -108,7 +113,9 @@ describe('layout reads include unflushed realtime edits', () => {
     const token = (share.json() as { token: string }).token;
     const res = await app.inject({ method: 'GET', url: `/api/public-layouts/${token}/snapshot` });
     expect(res.statusCode).toBe(200);
-    expect(readK(res.rawPayload)).toBe('public');
+    const page = new Y.Doc();
+    Y.applyUpdate(page, new Uint8Array(res.rawPayload));
+    expect(page.getMap('meta').get('backgroundColor')).toEqual({ kind: 'argb', argb: 'FF123456' });
   });
 
   it('there is no PUT /snapshot: live edits are the only way a layout changes', async () => {

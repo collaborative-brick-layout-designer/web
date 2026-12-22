@@ -168,7 +168,7 @@ describe('api.layouts.disablePublicShare', () => {
 
 describe('api.publicLayouts.get', () => {
   it('sends GET /api/public-layouts/:token', async () => {
-    const spy = stubFetch(okResponse({ layout: { id: 'x', title: 'T', updatedAt: 0, docVersion: 0, hasSidecar: false } }));
+    const spy = stubFetch(okResponse({ layout: { title: 'T' } }));
     await api.publicLayouts.get('mytoken');
     const [url] = spy.mock.calls[0] as [string, RequestInit];
     expect(url).toBe('/api/public-layouts/mytoken');

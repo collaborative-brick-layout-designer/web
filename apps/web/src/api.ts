@@ -464,11 +464,7 @@ export type SharedModuleUpdates = 'ask' | 'auto';
 
 /** Anonymous-readable summary for `/p/:token` viewer pages. */
 export interface PublicLayoutSummary {
-  id: string;
   title: string;
-  updatedAt: number;
-  docVersion: number;
-  hasSidecar: boolean;
 }
 
 async function patch<T>(path: string, body: unknown): Promise<T> {
