@@ -681,6 +681,61 @@ function idLists(doc: Y.Doc): Y.Array<unknown>[] {
   return out;
 }
 
+/** One part's connections as stored: not checked, whatever is there. */
+interface PartLinksRead {
+  id: string;
+  connexions: unknown;
+}
+/** Each doc's last read (null: something on its sheets changed since). */
+const partLinksMemo = new WeakMap<Y.Doc, { list: readonly PartLinksRead[] | null }>();
+
+/**
+ * Every part on the map's sheets with its connections as stored: ids and
+ * links only, so far cheaper than reading the parts (docToBbm). The list
+ * isn't checked: a value no app writes is given as it is. The same list
+ * while nothing on the sheets changes: the server asks for each update a
+ * crew sends (reading 7,500 parts and joining them up took about 30 ms).
+ */
+export function readPartLinksFromDoc(doc: Y.Doc): readonly PartLinksRead[] {
+  // Inside a transaction the parts may be changing: read them afresh.
+  if (inTransaction(doc)) return partLinksNow(doc);
+  let memo = partLinksMemo.get(doc);
+  if (!memo) {
+    const entry: { list: readonly PartLinksRead[] | null } = { list: null };
+    memo = entry;
+    partLinksMemo.set(doc, entry);
+    const layerData: unknown = doc.getMap('layerData');
+    const layers: unknown = doc.getArray('layers');
+    // Before any observer runs, so one that reads the links sees this transaction's.
+    doc.on('beforeObserverCalls', (tr: Y.Transaction) => {
+      if (!entry.list) return;
+      for (const type of tr.changed.keys()) {
+        let root = type as unknown as Y.AbstractType<unknown>;
+        while (root._item) root = root._item.parent as Y.AbstractType<unknown>;
+        if (root !== layerData && root !== layers) continue;
+        entry.list = null;
+        return;
+      }
+    });
+  }
+  return (memo.list ??= partLinksNow(doc));
+}
+
+function partLinksNow(doc: Y.Doc): PartLinksRead[] {
+  const out: PartLinksRead[] = [];
+  const layerData = doc.getMap('layerData');
+  for (const layerId of new Set(doc.getArray<string>('layers').toArray())) {
+    const layer = layerData.get(layerId);
+    const bricks = layer instanceof Y.Map ? layer.get('bricks') : undefined;
+    if (!(bricks instanceof Y.Array)) continue;
+    bricks.forEach((b: unknown) => {
+      const id = idOf(b);
+      if (id !== undefined && b instanceof Y.Map) out.push({ id, connexions: b.get('connexions') });
+    });
+  }
+  return out;
+}
+
 function countIds(m: BrickIdMemo, ids: readonly string[], by: 1 | -1): void {
   for (const id of ids) {
     const n = (m.counts.get(id) ?? 0) + by;

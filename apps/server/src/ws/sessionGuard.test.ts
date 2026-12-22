@@ -11,11 +11,11 @@ import * as Y from 'yjs';
 import * as encoding from 'lib0/encoding';
 import * as syncProtocol from 'y-protocols/sync';
 import type { WebSocket } from '@fastify/websocket';
-import { createDefaultLayoutDoc, ensureRecordMaps, importSidecarIntoDoc, OPS_JOBS_KEY, OPS_LOG_KEY, OPS_SESSIONS_KEY, ROLLING_STOCK_KEY, SWITCH_STATES_KEY, TRAINS_KEY, WAYBILLS_KEY, writeRecord } from '@cld/ydoc';
+import { createDefaultLayoutDoc, ensureRecordMaps, importSidecarIntoDoc, OPS_JOBS_KEY, OPS_LOG_KEY, OPS_SESSIONS_KEY, PLACES_KEY, ROLLING_STOCK_KEY, SWITCH_STATES_KEY, TRAINS_KEY, WAYBILLS_KEY, writePlace, writeRecord } from '@cld/ydoc';
 import { DocSession } from './docHub.js';
 import { handleMessage, OPS_REFUSED_REASON, type Sender } from './handler.js';
 import { newPace, resetCopyBudgets } from './pacing.js';
-import { opsProblemSafe, VIEWER_DROPPED } from './opsGuard.js';
+import { opsProblemSafe, roomReach, VIEWER_DROPPED } from './opsGuard.js';
 import { decodeIncoming } from './decoded.js';
 
 beforeAll(() => {
@@ -293,6 +293,137 @@ describe('a viewer in the running session’s crew', () => {
       rec(d, TRAINS_KEY, 'cut-can').set('position', pos('B-can', 4));
       rec(d, WAYBILLS_KEY, 'w1').set('to1', 'pl-can');
     });
+  });
+});
+
+/**
+ * A yard on loose track: end, y1, y2 (the spot), y3 and y4 in a line to the
+ * switch SW, whose other two connections go on to m1, m2 (the main line)
+ * and n1 (the mill's track, its spot on n2). Yan is its yardmaster.
+ */
+function looseRoom(extra = 0) {
+  const r = room();
+  const conn = (id: string, linkedTo = '') => ({ id, linkedTo });
+  const links: Record<string, { id: string; linkedTo: string }[]> = {
+    end: [conn('end.0', 'y1.0')],
+    y1: [conn('y1.0', 'end.0'), conn('y1.1', 'y2.0')],
+    y2: [conn('y2.0', 'y1.1'), conn('y2.1', 'y3.0')],
+    y3: [conn('y3.0', 'y2.1'), conn('y3.1', 'y4.0')],
+    y4: [conn('y4.0', 'y3.1'), conn('y4.1', 'SW.0')],
+    SW: [conn('SW.0', 'y4.1'), conn('SW.1', 'm1.0'), conn('SW.2', 'n1.0')],
+    m1: [conn('m1.0', 'SW.1'), conn('m1.1', 'm2.0')],
+    m2: [conn('m2.0', 'm1.1'), conn('m2.1')],
+    n1: [conn('n1.0', 'SW.2'), conn('n1.1', 'n2.0')],
+    n2: [conn('n2.0', 'n1.1'), conn('n2.1')],
+    // Track that isn't joined to anything yet.
+    z1: [conn('z1.0'), conn('z1.1')],
+  };
+  // (A very long line of its own.)
+  for (let i = 0; i < extra; i++) links[`r${i}`] = [conn(`r${i}.0`, i > 0 ? `r${i - 1}.1` : ''), conn(`r${i}.1`, i < extra - 1 ? `r${i + 1}.0` : '')];
+  const place = (id: string, brick: string) => ({ ...millPlace, id, spots: [{ id: 'sp', name: 'Track 1', track: { brick, from: 0, to: 1 } }] });
+  r.doc.transact(() => {
+    bricksOf(r.doc).push(Object.entries(links).map(([id, connexions]) => new Y.Map<unknown>([['id', id], ['partNumber', '2865.8'], ['connexions', connexions]])));
+    writePlace(r.doc, place('pl-loose', 'y2'));
+    writePlace(r.doc, place('pl-n', 'n2'));
+    if (extra) writePlace(r.doc, place('pl-long', 'r0'));
+    for (const [id, brick] of [['far', 'y4'], ['near', 'end'], ['sw', 'SW'], ['m', 'm1'], ['n', 'n1'], ['nn', 'n2'], ['z', 'z1']]) {
+      writeRecord(r.doc, ROLLING_STOCK_KEY, { id: `car-${id}`, number: id!, length: 32, opsCut: `cut-${id}` });
+      writeRecord(r.doc, TRAINS_KEY, cut(`cut-${id}`, brick!, [`car-${id}`]));
+    }
+    rec(r.doc, OPS_SESSIONS_KEY, 's1').set('crew', [
+      { userId: 'yan', name: 'Yan', role: 'yardmaster', places: ['pl-loose'], job: '' },
+      { userId: 'nia', name: 'Nia', role: 'yardmaster', places: ['pl-n'], job: '' },
+      { userId: 'lou', name: 'Lou', role: 'yardmaster', places: ['pl-long'], job: '' },
+    ]);
+  });
+  return r;
+}
+const bricksOf = (d: Y.Doc) => (d.getMap('layerData').get('brick-1') as Y.Map<unknown>).get('bricks') as Y.Array<Y.Map<unknown>>;
+const brickOf = (d: Y.Doc, id: string) => bricksOf(d).toArray().find((b) => b.get('id') === id)!;
+const flip = (key: string) => (d: Y.Doc) => void (meta(d).get(SWITCH_STATES_KEY) as Y.Map<number>).set(key, 1);
+const put = (id: string, brick: string, s = 7) => (d: Y.Doc) => void rec(d, TRAINS_KEY, id).set('position', pos(brick, s));
+
+describe('a yard on loose track: its spot’s piece and the track joined to it, to the switch', () => {
+  const both = ['viewer', 'editor'] as const;
+
+  it('its yardmaster moves cars anywhere on that track and sets the switch into it', () => {
+    for (const role of both) {
+      const r = looseRoom();
+      const yan = r.person('yan', role);
+      taken(r, yan, put('cut-far', 'y1'));
+      taken(r, yan, put('cut-far', 'end'));
+      taken(r, yan, put('cut-near', 'y4'));
+      taken(r, yan, flip('SW/0'));
+      // A cut made of a car standing there.
+      taken(r, yan, (d) => {
+        trains(d).set('cut-new', new Y.Map<unknown>(Object.entries(cut('cut-new', 'y3', ['car-far']))));
+        rec(d, TRAINS_KEY, 'cut-far').set('units', []);
+        rec(d, ROLLING_STOCK_KEY, 'car-far').set('opsCut', 'cut-new');
+      });
+    }
+  });
+
+  it('nothing past the switch, on another place’s track or on track that isn’t joined', () => {
+    for (const role of both) {
+      const r = looseRoom();
+      const no = (fn: (d: Y.Doc) => void) => refusedWhole(r, r.person('yan', role), fn);
+      for (const [id, brick] of [['cut-m', 'm1'], ['cut-n', 'n1'], ['cut-nn', 'n2'], ['cut-z', 'z1']] as const) {
+        no(put(id, brick));
+        no(put(id, 'y2'));
+        no(put('cut-far', brick));
+        no(flip(`${brick}/0`));
+        // Its car into a cut of theirs.
+        no((d) => rec(d, ROLLING_STOCK_KEY, id.replace('cut', 'car')).set('opsCut', 'cut-far'));
+        no((d) => rec(d, TRAINS_KEY, 'cut-far').set('units', [{ stock: 'car-far', reversed: false }, { stock: id.replace('cut', 'car'), reversed: false }]));
+      }
+      // The other yard's yardmaster: as far as the switch from their side.
+      taken(r, r.person('nia', role), put('cut-n', 'n2'));
+      taken(r, r.person('nia', role), flip('SW/0'));
+      refusedWhole(r, r.person('nia', role), put('cut-far', 'y3'));
+    }
+  });
+
+  it('an update can’t join more track to the yard and use it, nor join it first and use it next', () => {
+    const joins: [string, (d: Y.Doc) => void][] = [
+      ['the end to loose track', (d) => {
+        brickOf(d, 'end').set('connexions', [{ id: 'end.0', linkedTo: 'y1.0' }, { id: 'end.1', linkedTo: 'z1.0' }]);
+        brickOf(d, 'z1').set('connexions', [{ id: 'z1.0', linkedTo: 'end.1' }, { id: 'z1.1', linkedTo: '' }]);
+      }],
+      ['a switch with a connection less', (d) => brickOf(d, 'SW').set('connexions', [{ id: 'SW.0', linkedTo: 'y4.1' }, { id: 'SW.1', linkedTo: 'm1.0' }])],
+      ['a new part over the switch', (d) => bricksOf(d).push([new Y.Map<unknown>([['id', 'SW'], ['connexions', []]])])],
+      ['another sheet', (d) => d.getMap('layerData').set('brick-9', new Y.Map())],
+    ];
+    for (const role of both)
+      for (const [, join] of joins) {
+        const r = looseRoom();
+        for (const [id, at] of [['cut-m', 'm1'], ['cut-z', 'z1']] as const)
+          refusedWhole(r, r.person('yan', role), (d) => {
+            join(d);
+            put(id, at)(d);
+          });
+        refusedWhole(r, r.person('yan', role), join);
+        refusedWhole(r, r.person('yan', role), put('cut-m', 'm1'));
+        refusedWhole(r, r.person('yan', role), put('cut-z', 'z1'));
+      }
+  });
+
+  it('a spot moved in the same update gives nothing: the places are read as they were', () => {
+    const r = looseRoom();
+    for (const role of both)
+      refusedWhole(r, r.person('yan', role), (d) => {
+        rec(d, PLACES_KEY, 'pl-loose').set('spots', [{ id: 'sp', name: 'Track 1', track: { brick: 'm2', from: 0, to: 1 } }]);
+        put('cut-m', 'm1')(d);
+      });
+  });
+
+  it('a very long line: no more than the limit, and still the room’s track after it changes', () => {
+    const r = looseRoom(20_000);
+    const reach = () => roomReach(r.doc, LAYOUT, 'lou', false).bricks;
+    expect(reach().size).toBe(1001);
+    expect(reach().has('r1000')).toBe(true);
+    // The links are kept between updates; a change to the track (the session paused, say) is seen at once.
+    brickOf(r.doc, 'r3').set('connexions', [{ id: 'r3.0', linkedTo: 'r2.1' }, { id: 'r3.1', linkedTo: '' }]);
+    expect([...reach()].sort()).toEqual(['r0', 'r1', 'r2', 'r3']);
   });
 });
 
