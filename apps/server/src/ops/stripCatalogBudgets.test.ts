@@ -70,7 +70,7 @@ describe('a stored copy without its budget', () => {
     expect(after.sidecar).toEqual(rest);
     expect(after.sidecar!.views).toEqual(VIEWS);
     // What people are handed is still that layout.
-    expect(read(publishedDoc(out.bytes)).map).toEqual(read(before).map);
+    expect(read(publishedDoc(out.bytes)!).map).toEqual(read(before).map);
     // Again: nothing left to do.
     expect(withoutBudget(out.bytes)).toEqual({ state: 'none' });
   });
