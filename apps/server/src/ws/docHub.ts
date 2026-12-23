@@ -21,7 +21,7 @@ import { db, schema } from '../db/index.js';
 import { encodeAwarenessUpdate, encodeSyncUpdate, isWsPeer, sendBytes } from './protocol.js';
 import { rollup } from '../metrics/rollup.js';
 import { applyStoredUpdate } from './yjsWork.js';
-import { MAX_PENDING_BYTES, MAX_PENDING_DS_BYTES, dropPending, noteWaitingOnOpen, pendingBytes, pendingDsBytes, trimPending } from './pending.js';
+import { MAX_PENDING_BYTES, MAX_PENDING_DS_BYTES, dropPending, hasReady, noteWaitingOnOpen, pendingBytes, pendingDsBytes, trimPending } from './pending.js';
 import { checkUpdate } from './updateGuard.js';
 import { HeldUpdates } from './held.js';
 import type { Sender } from './handler.js';
@@ -534,6 +534,9 @@ class DocHub {
       session.startBroadcasting((err) => this.onPersistError(session, err));
       this.live.set(layoutId, session);
       heal?.();
+      // What the stored edits leave with nothing to wait for: checked like an edit that arrives.
+      // (Read here, not at the top: handler.ts is built on this file.)
+      if (hasReady(session.doc)) (await import('./handler.js')).landReady(session);
       // The parts' geometry the shared-module guard measures moves with (sharedGeometry.ts).
       void warmSharedGeometry(layoutId, session.doc);
       // Extra copies of a shared module's parts go, after the layout is open (sharedModules/repair.ts).

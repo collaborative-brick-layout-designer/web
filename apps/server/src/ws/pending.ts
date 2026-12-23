@@ -115,11 +115,80 @@ function lowestWaiting(update: Uint8Array): Map<number, number> {
   return out;
 }
 
+/** Whose message left something with nothing to wait for: it is taken as theirs, whoever writes next. */
+export interface ReadyOwner {
+  userId: string;
+  role: 'owner' | 'editor';
+  /** Their connection: once it is gone, so are the rights that came with it. */
+  client: unknown;
+}
+
+export interface Ready {
+  update: Uint8Array;
+  /** Null: not known (stored before the layout was opened, or left by the server's own step). */
+  by: ReadyOwner | null;
+}
+
+/**
+ * What waited behind a change the room then got in another form (the same
+ * client and clock): nothing is missing before it any more, but Yjs only
+ * looks at it again with a later update. It is taken out of what waits, so
+ * it is in no encoding of the room and lands with nobody else's edit; the
+ * live handler takes it like any update that arrives (handler.ts landReady).
+ * `fresh` is what no message has been named for yet (claimReady).
+ */
+const ready = new WeakMap<Y.Doc, { fresh: Uint8Array[]; list: Ready[] }>();
+
+export function hasReady(doc: Y.Doc): boolean {
+  return ready.has(doc);
+}
+
+/** Bytes of what is ready and hasn't been taken: part of what a room holds at most (MAX_PENDING_BYTES). */
+export function readyBytes(doc: Y.Doc): number {
+  const r = ready.get(doc);
+  if (!r) return 0;
+  return r.fresh.reduce((n, u) => n + u.length, 0) + r.list.reduce((n, e) => n + e.update.length, 0);
+}
+
+/** What became ready since the last call became so with a message of `by`. */
+export function claimReady(doc: Y.Doc, by: ReadyOwner | null): void {
+  const r = ready.get(doc);
+  if (!r || r.fresh.length === 0) return;
+  for (const u of r.fresh) r.list.push({ update: Y.convertUpdateFormatV2ToV1(u), by });
+  r.fresh = [];
+}
+
+/** Take out everything that is ready (claimReady first); the caller puts back what it can't look at yet. */
+export function takeReady(doc: Y.Doc): Ready[] {
+  const list = ready.get(doc)?.list ?? [];
+  ready.delete(doc);
+  return list;
+}
+
+/** Keep `entries` (takeReady's) for later. */
+export function putReadyBack(doc: Y.Doc, entries: readonly Ready[]): void {
+  if (entries.length === 0) return;
+  const r = ready.get(doc);
+  if (r) r.list = [...entries, ...r.list];
+  else ready.set(doc, { fresh: [], list: [...entries] });
+}
+
+/** Forget what no message has been named for yet; how many bytes that was. */
+export function dropFreshReady(doc: Y.Doc): number {
+  const r = ready.get(doc);
+  if (!r) return 0;
+  const bytes = r.fresh.reduce((n, u) => n + u.length, 0);
+  r.fresh = [];
+  if (r.list.length === 0) ready.delete(doc);
+  return bytes;
+}
+
 /**
  * Cut from what waits in `doc` every change the room already has (its
  * client and clock are taken), whole even when only its start is. Yjs never
  * applies those but still writes them into a full encoding of the
- * document, where only the room's own belong.
+ * document, where only the room's own belong. When what follows a cut
+ * change doesn't have to wait any more, what is left is set apart (`ready`).
  */
 export function trimPending(doc: Y.Doc): void {
   const waiting = doc.store.pendingStructs;
@@ -141,6 +210,13 @@ export function trimPending(doc: Y.Doc): void {
     doc.store.pendingStructs = null;
     return;
   }
+  if ([...keptFrom].some(([client, from]) => cut.has(client) && from <= Y.getState(doc.store, client))) {
+    doc.store.pendingStructs = null;
+    const r = ready.get(doc);
+    if (r) r.fresh.push(update);
+    else ready.set(doc, { fresh: [update], list: [] });
+    return;
+  }
   // What is left of a client waits for the clocks before it as well.
   const missing = new Map(waiting.missing);
   for (const client of cut.keys()) {
@@ -157,7 +233,8 @@ export function trimPending(doc: Y.Doc): void {
  */
 export function withoutPending<T>(doc: Y.Doc, read: () => T): T {
   const { pendingStructs, pendingDs } = doc.store;
-  dropPending(doc);
+  doc.store.pendingStructs = null;
+  doc.store.pendingDs = null;
   try {
     return read();
   } finally {

@@ -42,9 +42,15 @@ import {
   pendingDsBytes,
   restorePending,
   savePending,
+  claimReady,
+  dropFreshReady,
+  putReadyBack,
+  readyBytes,
+  takeReady,
+  type Ready,
   withoutPending,
 } from './pending.js';
-import { newPace, workBudget, type Pace } from './pacing.js';
+import { copyBudget, newPace, workBudget, type Pace } from './pacing.js';
 import { concerns, onAccessChanged, suspendedIn } from './liveAccess.js';
 import { COPY_BUDGET_SPENT, checkGridSizesDecoded, heldValueProblem } from './gridGuard.js';
 import { backgroundUrlProblem } from './backgroundGuard.js';
@@ -179,6 +185,8 @@ export interface Sender {
   crew?: boolean;
   /** For an update held back (ws/held.ts): the role it was sent with, checked again as it lands. */
   heldRole?: 'owner' | 'editor';
+  /** No account's: an edit whose sender isn't known any more (landReady). */
+  unknown?: boolean;
   /** A site admin's read-only look (WsAuth.adminView): only reads are answered. */
   adminView?: boolean;
 }
@@ -446,7 +454,15 @@ export function handleMessage(
         // delete something the room has is held whole until that edit
         // arrives (ws/held.ts), then checked and applied as one.
         if (decoded && role !== 'viewer' && holdIfEarly(ws, session, sender, update, decoded, role)) return;
-        if (takeUpdate(ws, session, sender, update, decoded, role)) landHeld(session);
+        claimReady(session.doc, null); // (what a step of the server's own left)
+        const taken = takeUpdate(ws, session, sender, update, decoded, role);
+        if (role === 'viewer') {
+          // Nothing lands on a viewer's word but what was checked above.
+          const bytes = dropFreshReady(session.doc);
+          if (bytes > 0) console.warn(`[ws] layout ${session.layoutId}: dropped ${bytes} bytes that had waited for an earlier edit (a viewer's came instead)`);
+        } else claimReady(session.doc, { userId: sender.userId, role, client: ws });
+        if (taken) landHeld(session);
+        if (role !== 'viewer') landReady(session);
       }
       if (encoding.length(encoder) > 1) {
         sendBytes(ws, encoding.toUint8Array(encoder));
@@ -573,7 +589,7 @@ function takeUpdate(ws: WebSocket, session: DocSession, sender: Sender, update: 
   const sharedBefore = sharedPlacedIds(session.doc);
   const pending = savePending(session.doc);
   // Many parts deleted at once: the layout as it was goes in its history first.
-  if (decoded) keepBeforeBulkDelete(session, decoded, sender.userId);
+  if (decoded) keepBeforeBulkDelete(session, decoded, sender.unknown ? null : sender.userId);
   try {
     // Origin = this socket, so our own broadcasts skip this client.
     Y.applyUpdate(session.doc, update, ws);
@@ -593,7 +609,7 @@ function takeUpdate(ws: WebSocket, session: DocSession, sender: Sender, update: 
   // (ws/held.ts). Past it, what this update left goes; what it
   // integrated stays (stored and sent like any edit).
   const nowPending = pendingBytes(session.doc);
-  if (nowPending + session.held.bytes > MAX_PENDING_BYTES && nowPending > pending.bytes) {
+  if (nowPending + session.held.bytes + readyBytes(session.doc) > MAX_PENDING_BYTES && nowPending > pending.bytes) {
     restorePending(session.doc, pending);
     refuseUpdate(ws, session, sender, update.length, 'incomplete', `it leaves ${nowPending} bytes waiting for changes the layout doesn't have`);
     return false;
@@ -635,7 +651,7 @@ function holdIfEarly(ws: WebSocket, session: DocSession, sender: Sender, update:
     return true;
   }
   const { held } = session;
-  if (held.count >= MAX_HELD_UPDATES || held.bytes + pendingBytes(session.doc) + update.length > MAX_PENDING_BYTES) {
+  if (held.count >= MAX_HELD_UPDATES || held.bytes + pendingBytes(session.doc) + readyBytes(session.doc) + update.length > MAX_PENDING_BYTES) {
     // Past what a room holds: "try again later". The app reconnects and its
     // sync step 2 brings this and the edit it waits for together.
     closeSlowDown(ws, session);
@@ -657,8 +673,75 @@ function landHeld(session: DocSession): void {
     const ws = entry.client as WebSocket;
     if (ws.readyState !== ws.OPEN || !session.clients.has(ws)) continue;
     // (Only an owner's or editor's update is ever held.)
-    takeUpdate(ws, session, entry.sender, entry.update, entry.decoded, entry.sender.heldRole ?? 'editor');
+    const role = entry.sender.heldRole ?? 'editor';
+    takeUpdate(ws, session, entry.sender, entry.update, entry.decoded, role);
+    claimReady(session.doc, { userId: entry.sender.userId, role, client: ws });
   }
+}
+
+/** What the checks note once per connection: nothing here has one, and landReady logs what it drops itself. */
+const NOTED = ['ops_refused', 'update_refused', 'slow_down', 'shared_put_back', 'merge_suspected'] as const;
+
+/**
+ * Take what waited in the room and doesn't have to any more (ws/pending.ts)
+ * like an update that arrives: the same checks, against the layout as it is
+ * now, then sent to everyone. It is checked as what the person sent whose
+ * message made it ready, whoever writes now, and against their copy budget;
+ * when that isn't known, or they have left, as nobody's in particular (no
+ * role in a session). What the checks refuse is dropped, and no connection
+ * is closed for it. What a spent budget keeps from being checked stays for
+ * a later edit, within what a room holds waiting.
+ */
+export function landReady(session: DocSession): void {
+  const { doc } = session;
+  const later: Ready[] = [];
+  const dropped = (bytes: number, why: string) =>
+    console.warn(`[ws] layout ${session.layoutId}: dropped ${bytes} bytes that had waited for an earlier edit (${why})`);
+  claimReady(doc, null);
+  for (let entries = takeReady(doc); entries.length > 0; entries = takeReady(doc)) {
+    for (const entry of entries) {
+      const { update } = entry;
+      const socket = entry.by?.client as WebSocket | undefined;
+      const by = socket && socket.readyState === socket.OPEN && session.clients.has(socket) ? entry.by : null;
+      // (An id no account has. Not '': a session's guests have that one.)
+      const userId = by?.userId ?? `(unknown) ${session.layoutId}`;
+      if (!copyBudget(userId).available()) {
+        later.push(entry);
+        continue;
+      }
+      const decoded = checkUpdate(update) === null ? decodeIncoming(update) : null;
+      if (!decoded || yjsWork(doc, decoded) > MAX_UPDATE_WORK) {
+        dropped(update.length, 'it can’t be read');
+        continue;
+      }
+      let refused: string | null = null;
+      // Nobody's connection: a refusal is noted here, and everyone gets what lands.
+      const nobody = {
+        OPEN: 1,
+        readyState: 1,
+        send: () => {},
+        close: (_code: number, reason: string) => {
+          refused ??= reason;
+        },
+      } as unknown as WebSocket;
+      const from: Sender = { layoutId: session.layoutId, userId, unknown: by === null, client: '', noted: new Set(NOTED), pace: newPace() };
+      const taken = takeUpdate(nobody, session, from, update, decoded, by?.role ?? 'editor');
+      claimReady(doc, by);
+      if (taken) landHeld(session);
+      if (refused === SLOW_DOWN_REASON) later.push(entry);
+      else if (refused !== null) dropped(update.length, refused);
+    }
+  }
+  let room = MAX_PENDING_BYTES - pendingBytes(doc) - session.held.bytes;
+  const kept = later.filter((e) => {
+    if (e.update.length > room) {
+      dropped(e.update.length, 'the layout holds too much that waits');
+      return false;
+    }
+    room -= e.update.length;
+    return true;
+  });
+  putReadyBack(doc, kept);
 }
 
 /**
@@ -702,7 +785,7 @@ function refuseMerge(ws: WebSocket, session: DocSession, sender: Sender, check: 
   }
   writeAuditEvent({
     layoutId: session.layoutId,
-    userId: sender.userId,
+    userId: sender.unknown ? null : sender.userId,
     eventType: 'layout_merge_refused',
     payload: mergePayload(sender, check),
   }).catch((err) => console.error('[ws] could not write the layout_merge_refused audit event', err));
