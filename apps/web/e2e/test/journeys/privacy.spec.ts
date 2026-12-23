@@ -31,6 +31,8 @@ test('a person downloads their data, deletes their account, and keeps it by sign
   // Asked once today: the button waits.
   await expect(section.getByRole('button', { name: 'Download my data' })).toBeDisabled();
   await expect(section).toContainText('You can ask again after');
+  // A note says it's ready.
+  await expect(page.getByTestId('notification-badge')).toHaveText('1', { timeout: 15000 });
   const href = await download.getAttribute('href');
   const zip = await page.request.get(href!);
   expect(zip.ok()).toBe(true);
@@ -38,12 +40,10 @@ test('a person downloads their data, deletes their account, and keeps it by sign
   const body = (await zip.body()).toString('latin1');
   expect(body).toContain('README.txt');
   expect(body).toContain(`layouts/${LAYOUT}.bld-layout`);
-  // A note says it was ready.
-  await expect(page.getByTestId('notification-badge')).toHaveText('1', { timeout: 15000 });
+  // She has it: the note is still there, and waits no more.
+  await expect(page.getByTestId('notification-badge')).toHaveCount(0);
   await page.getByTestId('notification-bell').click();
   await expect(page.getByTestId('notification-panel').getByTestId('notification-item').first()).toContainText('is ready');
-  await page.getByTestId('notification-panel').getByRole('button', { name: 'Mark all as read' }).click();
-  await expect(page.getByTestId('notification-badge')).toHaveCount(0);
   await page.getByTestId('notification-panel').getByRole('button', { name: 'Close notifications' }).click();
 
   // ---- Delete my account ------------------------------------------------------

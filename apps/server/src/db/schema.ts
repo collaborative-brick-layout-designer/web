@@ -2095,9 +2095,12 @@ export const pushSubscriptions = sqliteTable(
     name: text('name').notNull(),
     createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
     lastUsedAt: integer('last_used_at', { mode: 'timestamp_ms' }),
+    /** The browser's sign-in (0065): it goes with it. Null: made before 0065, until that browser opens the site again. */
+    sessionId: text('session_id').references(() => sessions.id, { onDelete: 'cascade' }),
   },
   (t) => ({
     endpointIdx: uniqueIndex('push_subscriptions_endpoint_idx').on(t.endpoint),
     userIdx: index('push_subscriptions_user_idx').on(t.userId),
+    sessionIdx: index('push_subscriptions_session_idx').on(t.sessionId),
   }),
 );

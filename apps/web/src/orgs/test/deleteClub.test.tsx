@@ -57,11 +57,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function show(ui: ReactNode) {
+function show(ui: ReactNode, at = '/') {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter>{ui}</MemoryRouter>
+      <MemoryRouter initialEntries={[at]}>{ui}</MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -69,6 +69,12 @@ function show(ui: ReactNode) {
 const writes = () => calls.filter((c) => c.method !== 'GET');
 
 describe('Delete the club', () => {
+  it('“your download is ready” opens the step that has it', async () => {
+    stub((_m, path) => (path.endsWith('/exports') ? { exports: [{ id: 'e1', status: 'ready', sizeBytes: 10, error: null, createdAt: 1, readyAt: 2, expiresAt: 1_900_000_000_000, downloadedAt: null, downloadUrl: '/api/privacy/exports/e1/download' }], nextAllowedAt: null } : undefined));
+    show(<DeleteClubSection org={ORG} myUserId="u1" />, '/orgs/arklug/admin?tab=settings#club-data');
+    expect((await screen.findByRole('link', { name: 'Download' })).getAttribute('href')).toBe('/api/privacy/exports/e1/download');
+  });
+
   it('offers saving and moving things first', async () => {
     stub();
     show(<DeleteClubSection org={ORG} myUserId="u1" />);

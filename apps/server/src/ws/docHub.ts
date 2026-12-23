@@ -16,6 +16,7 @@ import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
 import { eq, and } from 'drizzle-orm';
 import { ensureRecordMaps, upgradeDoc } from '@cld/ydoc';
+import { keepNames, settleNames } from '../files/originalNames.js';
 import { db, schema } from '../db/index.js';
 import { encodeAwarenessUpdate, encodeSyncUpdate, isWsPeer, sendBytes } from './protocol.js';
 import { rollup } from '../metrics/rollup.js';
@@ -324,7 +325,7 @@ export class DocSession {
   /** When a live edit last moved the layout's updatedAt (persistUpdate). */
   private touchedAt = 0;
 
-  /** The maps the room opened with and its layout hadn't (makeRecordMaps), until they are stored. */
+  /** What the room opened with and its layout hadn't (makeRecordMaps), until it is stored. */
   private recordMaps: Uint8Array | null = null;
 
   /**
@@ -334,7 +335,10 @@ export class DocSession {
    */
   makeRecordMaps(): void {
     const before = Y.encodeStateVector(this.doc);
-    if (ensureRecordMaps(this.doc)) this.recordMaps = Y.encodeStateAsUpdate(this.doc, before);
+    // (Both, whichever there is to do.) Names of original files too, and names only from here on (files/originalNames.ts).
+    const named = settleNames(this.doc);
+    keepNames(this.doc);
+    if (ensureRecordMaps(this.doc) || named) this.recordMaps = Y.encodeStateAsUpdate(this.doc, before);
   }
 
   /**

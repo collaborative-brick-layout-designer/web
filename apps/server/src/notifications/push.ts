@@ -22,10 +22,13 @@ import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
 import { Agent } from 'node:https';
 import { isIP } from 'node:net';
 import * as webpush from 'web-push';
-import { and, asc, eq, isNull, lte } from 'drizzle-orm';
+import { and, asc, eq, gte, isNull, lte, ne } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
 import { env } from '../env.js';
 import { getPlatformSettings } from '../auth/platformSettings.js';
+import { isSessionActive } from '../auth/session.js';
+import { channelsFor, settingsFor } from './settings.js';
+import { membersOnly } from './visible.js';
 import { encryptSecret, readSecret } from '../secrets/secretBox.js';
 
 /** Push services browsers use (suffixes match their subdomains). */
@@ -209,8 +212,8 @@ export interface SubscriptionInput {
 
 const KEY = /^[A-Za-z0-9_-]{16,200}={0,2}$/;
 
-/** Save a browser's subscription for `userId`. Returns its id, or the reason it was refused. */
-export async function saveSubscription(userId: string, input: SubscriptionInput, userAgentName: string): Promise<{ id: string } | { error: string; status: number }> {
+/** Save a browser's subscription for `userId`, signed in as `sessionId`. Returns its id, or the reason it was refused. */
+export async function saveSubscription(userId: string, input: SubscriptionInput, userAgentName: string, sessionId: string | null = null): Promise<{ id: string } | { error: string; status: number }> {
   const problem = endpointProblem(input.endpoint);
   if (problem) return { error: problem, status: 400 };
   const endpoint = input.endpoint as string;
@@ -221,15 +224,17 @@ export async function saveSubscription(userId: string, input: SubscriptionInput,
   const name = (typeof input.name === 'string' && input.name.trim() ? input.name.trim() : userAgentName).slice(0, 80);
   const now = new Date();
   const p = schema.pushSubscriptions;
+  // One browser, one sign-up: a browser that got a new push address leaves its old one.
+  if (sessionId) await db.delete(p).where(and(eq(p.sessionId, sessionId), ne(p.endpoint, endpoint)));
   const existing = await db.select().from(p).where(eq(p.endpoint, endpoint)).get();
   if (existing) {
     // The same browser signing up again (or for someone else now: it's theirs now).
-    await db.update(p).set({ userId, p256dh, auth, name, lastUsedAt: now }).where(eq(p.id, existing.id));
+    await db.update(p).set({ userId, p256dh, auth, name, sessionId, lastUsedAt: now }).where(eq(p.id, existing.id));
     return { id: existing.id };
   }
   const id = randomUUID();
   db.transaction((tx) => {
-    tx.insert(p).values({ id, userId, endpoint, p256dh, auth, name, createdAt: now, lastUsedAt: now }).run();
+    tx.insert(p).values({ id, userId, endpoint, p256dh, auth, name, sessionId, createdAt: now, lastUsedAt: now }).run();
     const mine = tx.select({ id: p.id }).from(p).where(eq(p.userId, userId)).orderBy(asc(p.createdAt)).all();
     for (const old of mine.slice(0, Math.max(0, mine.length - MAX_SUBSCRIPTIONS))) tx.delete(p).where(eq(p.id, old.id)).run();
   });
@@ -245,9 +250,11 @@ export interface PushPayload {
   link: string;
 }
 
-export function payloadFor(n: Pick<schema.Notification, 'id' | 'title' | 'body' | 'link'>): PushPayload {
+export function payloadFor(n: Pick<schema.Notification, 'id' | 'title' | 'body' | 'link' | 'subjectKind'>): PushPayload {
   const body = n.body.length > BODY_MAX ? `${n.body.slice(0, BODY_MAX - 1)}…` : n.body;
-  return { id: n.id, title: n.title, body, link: n.link ?? '/notifications' };
+  // An invite's or offer's thing isn't theirs to open yet: the pop-up goes to where they answer.
+  const toAnswer = /_invite$|^layout_transfer$/.test(n.subjectKind ?? '');
+  return { id: n.id, title: n.title, body, link: toAnswer ? '/notifications' : (n.link ?? '/notifications') };
 }
 
 type Sender = (sub: { endpoint: string; keys: { p256dh: string; auth: string } }, payload: string, opts: webpush.RequestOptions) => Promise<{ statusCode: number }>;
@@ -262,7 +269,16 @@ function subject(): string {
   return env.publicUrl.startsWith('https://') ? env.publicUrl : 'mailto:admin@example.invalid';
 }
 
-/** Send one notification to every browser `userId` signed up. Returns how many took it. */
+/** Whether the browser behind `sub` is still signed in. One from before sign-ups were tied to a session counts while the person is signed in anywhere. */
+async function stillSignedIn(sub: typeof schema.pushSubscriptions.$inferSelect): Promise<boolean> {
+  if (sub.sessionId) return isSessionActive(sub.sessionId);
+  const s = schema.sessions;
+  const rows = await db.select({ id: s.id }).from(s).where(and(eq(s.userId, sub.userId), gte(s.expiresAt, new Date()))).all();
+  for (const r of rows) if (await isSessionActive(r.id)) return true;
+  return false;
+}
+
+/** Send one notification to every browser `userId` signed up and is signed in on. Returns how many took it. */
 export async function pushTo(userId: string, payload: PushPayload): Promise<number> {
   const keys = await vapidKeys();
   if (!keys || !(await pushSetting()).value) return 0;
@@ -270,7 +286,7 @@ export async function pushTo(userId: string, payload: PushPayload): Promise<numb
   const subs = await db.select().from(p).where(eq(p.userId, userId)).all();
   let took = 0;
   for (const s of subs) {
-    if (endpointProblem(s.endpoint)) {
+    if (endpointProblem(s.endpoint) || !(await stillSignedIn(s))) {
       await db.delete(p).where(eq(p.id, s.id));
       continue;
     }
@@ -310,9 +326,9 @@ export async function sendDuePush(now = new Date()): Promise<number> {
   for (const job of due) {
     const claimed = db.update(d).set({ state: 'sending' }).where(and(eq(d.id, job.id), eq(d.state, 'waiting'))).run();
     if (claimed.changes === 0) continue;
-    const n = await db.select().from(schema.notifications).where(eq(schema.notifications.id, job.notificationId)).get();
-    // Off for the site, gone, or read or answered meanwhile: nothing to pop up.
-    if (!on || !n || n.readAt || n.doneAt) {
+    const n = await db.select().from(schema.notifications).where(and(eq(schema.notifications.id, job.notificationId), await membersOnly(job.userId))).get();
+    // Off for the site, gone (or its club left), read, answered or turned off meanwhile: nothing to pop up.
+    if (!on || !n || !channelsFor((await settingsFor([job.userId])).get(job.userId)!, n.type, n.clubOrgId).push || n.readAt || n.doneAt) {
       db.update(d).set({ state: 'skipped' }).where(eq(d.id, job.id)).run();
       continue;
     }

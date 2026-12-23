@@ -181,10 +181,26 @@ function PasswordForm({ next }: { next: string }) {
         <button
           type="button"
           onClick={() => resend.mutate()}
-          disabled={resend.isPending || resend.isSuccess}
+          disabled={resend.isPending}
           className="text-sm text-accent-text hover:underline disabled:opacity-50"
         >
-          {resend.isSuccess ? 'Email sent — check your inbox' : "Didn't get it? Resend"}
+          {resend.isSuccess ? 'Send it again' : "Didn't get it? Resend"}
+        </button>
+        {resend.isSuccess && (
+          <p role="status" className="text-sm text-muted">
+            Email sent. Check your inbox, and your spam folder too.
+          </p>
+        )}
+        <button
+          type="button"
+          onClick={() => {
+            setAwaitingVerification(null);
+            resend.reset();
+            setMode('login');
+          }}
+          className="block w-full text-sm text-muted hover:underline"
+        >
+          Wrong address, or confirmed already? Back to sign in
         </button>
       </div>
     );
@@ -257,10 +273,10 @@ function PasswordForm({ next }: { next: string }) {
             <button
               type="button"
               onClick={() => resend.mutate()}
-              disabled={resend.isPending || resend.isSuccess}
+              disabled={resend.isPending}
               className="mt-1 text-accent-text hover:underline disabled:opacity-50"
             >
-              {resend.isSuccess ? 'Email sent — check your inbox' : 'Resend confirmation email'}
+              {resend.isSuccess ? 'Email sent. Didn’t come? Send it again' : 'Resend confirmation email'}
             </button>
           )}
         </div>
@@ -279,7 +295,10 @@ function PasswordForm({ next }: { next: string }) {
       )}
       <button
         type="button"
-        onClick={() => setMode(mode === 'login' ? 'register' : 'login')}
+        onClick={() => {
+          setError(null);
+          setMode(mode === 'login' ? 'register' : 'login');
+        }}
         className="w-full text-sm text-muted hover:underline"
       >
         {mode === 'login' ? 'Need an account?' : 'Already have an account?'}

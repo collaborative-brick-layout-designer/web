@@ -23,6 +23,7 @@ import { escapeLike } from '../utils/validate.js';
 import { publicName } from '../utils/publicName.js';
 import { perPerson } from '../utils/rateLimits.js';
 import { NOTIFICATION_CATEGORIES, NOTIFICATION_TYPES, isNotificationType, typeInfo, type NotificationCategory } from '../notifications/types.js';
+import { membersOnly } from '../notifications/visible.js';
 import { act } from '../notifications/act.js';
 import { hintNotifications } from '../notifications/notify.js';
 
@@ -32,20 +33,10 @@ const PAGE = 30;
 const PAGE_MAX = 100;
 const BULK_MAX = 500;
 
-/** The clubs `userId` is in now. */
-async function myClubs(userId: string): Promise<string[]> {
-  return (await db.select({ o: schema.orgMembers.orgId }).from(schema.orgMembers).where(eq(schema.orgMembers.userId, userId)).all()).map((r) => r.o);
-}
-
 /** The rows `userId` may see: their own, and a club's only while they are in it. */
 export async function visibleTo(userId: string): Promise<SQL> {
-  const clubs = await myClubs(userId);
   const n = schema.notifications;
-  return and(
-    eq(n.userId, userId),
-    eq(n.hidden, false),
-    clubs.length ? or(eq(n.needsMembership, false), inArray(n.clubOrgId, clubs)) : eq(n.needsMembership, false),
-  )!;
+  return and(eq(n.userId, userId), eq(n.hidden, false), await membersOnly(userId))!;
 }
 
 export interface NotificationOut {

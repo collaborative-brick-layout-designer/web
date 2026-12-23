@@ -25,6 +25,7 @@ import { notifyCredentialRevoked } from '../auth/revocation.js';
 import { getPlatformSettings } from '../auth/platformSettings.js';
 import { publish } from '../events/audience.js';
 import { describeExport, listExports, startExport } from '../privacy/exports.js';
+import { noLonger } from '../notifications/notify.js';
 import { EraseRefused, eraseUser, erasedLabel } from '../privacy/accountDeletion.js';
 import { privacySettings } from '../privacy/settings.js';
 import { privacyContact } from '../privacy/page.js';
@@ -308,6 +309,7 @@ export async function privacyAdminRoutes(app: FastifyInstance): Promise<void> {
     if (r.subjectUserId === admin.id) return reply.code(400).send({ error: 'cannot_restrict_self' });
     // They stay signed in: restriction makes the account read only, it doesn't sign anyone out.
     await setRestricted(r.subjectUserId, restricted);
+    await noLonger(restricted ? 'account.restriction_lifted' : 'account.restriction_placed', [r.subjectUserId]);
     await postPersonalNote(
       r.subjectUserId,
       restricted

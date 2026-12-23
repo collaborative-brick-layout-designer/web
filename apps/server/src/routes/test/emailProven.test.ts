@@ -167,7 +167,10 @@ describe('POST /api/auth/password/confirm-email', () => {
     smtpWorks = false;
     const noMail = await app.inject({ method: 'POST', url: '/api/auth/password/confirm-email', headers: { cookie: u.cookie }, payload: {} });
     expect(noMail.json()).toEqual({ ok: true, alreadyConfirmed: false, sent: false });
+    // Nothing went out, so there is nothing to wait for.
     smtpWorks = true;
+    const now = await app.inject({ method: 'POST', url: '/api/auth/password/confirm-email', headers: { cookie: u.cookie }, payload: {} });
+    expect(now.json()).toEqual({ ok: true, alreadyConfirmed: false, sent: true });
     const again = await app.inject({ method: 'POST', url: '/api/auth/password/confirm-email', headers: { cookie: u.cookie }, payload: {} });
     expect(again.statusCode).toBe(429);
     expect(again.json()).toMatchObject({ error: 'confirm_email_sent_recently' });
@@ -176,7 +179,7 @@ describe('POST /api/auth/password/confirm-email', () => {
     const v = await loginAs(app, 'val@example.com');
     const done = await app.inject({ method: 'POST', url: '/api/auth/password/confirm-email', headers: { cookie: v.cookie }, payload: {} });
     expect(done.json()).toEqual({ ok: true, alreadyConfirmed: true, sent: false });
-    expect(sent.filter((m) => m.purpose === 'confirm')).toHaveLength(0);
+    expect(sent.filter((m) => m.purpose === 'confirm')).toHaveLength(1);
   });
 
   it('needs a sign-in', async () => {

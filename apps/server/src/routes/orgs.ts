@@ -605,7 +605,7 @@ export async function orgRoutes(app: FastifyInstance): Promise<void> {
           subject: { kind: 'org_invite', id },
           title: `${publicName(user.id, user.displayName)} invited you to join ${org.name}`,
           body: `You’d join as ${chosen.name}.`,
-          link: '/',
+          link: `/orgs/${org.slug}`,
         });
       }
 

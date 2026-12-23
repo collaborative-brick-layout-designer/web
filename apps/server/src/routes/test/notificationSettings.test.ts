@@ -113,6 +113,18 @@ describe('notification settings and email', () => {
     expect((await call(bob, 'PUT', '/api/me/notification-settings', {})).statusCode).toBe(400);
   });
 
+  it('an email held through quiet hours goes to people still in the club', async () => {
+    await put(bob, { timeZone: 'UTC', quiet: { on: true, start: '00:00', end: '23:59' } });
+    const ask = (title: string) => notify({ type: 'club.join_request', to: [bob.id], club: orgId, needsMembership: true, title });
+    const tomorrow = () => new Date(Date.now() + 25 * 3600_000);
+    await ask('Cat asked to join');
+    expect(await sendDue(tomorrow())).toBe(1);
+    await ask('Dan asked to join');
+    await db.delete(schema.orgMembers).where(and(eq(schema.orgMembers.orgId, orgId), eq(schema.orgMembers.userId, bob.id)));
+    expect(await sendDue(tomorrow())).toBe(0);
+    expect(mail.sent.map((m) => m.subject)).toEqual(['Cat asked to join']);
+  });
+
   it('turned off in the app: gone from the list and the count, still in the summary', async () => {
     await notify({ type: 'club.role_changed', to: [bob.id], club: orgId, needsMembership: true, title: 'Roles' });
     expect(((await call(bob, 'GET', '/api/notifications/count')).json() as { unread: number }).unread).toBe(1);

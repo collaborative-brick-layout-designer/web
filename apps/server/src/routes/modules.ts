@@ -13,6 +13,7 @@
 import { randomUUID } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import type { FastifyInstance } from 'fastify';
+import { withNames } from '../files/originalNames.js';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { DEMO_USER_ID } from '../demo/demoAccount.js';
 import { db, schema } from '../db/index.js';
@@ -353,7 +354,7 @@ export async function moduleRoutes(app: FastifyInstance): Promise<void> {
     reply.header('Content-Type', 'application/octet-stream');
     reply.header('X-Doc-Version', String(module.docVersion));
     reply.header('ETag', `"${module.docVersion}"`);
-    return reply.send(Buffer.from(module.docSnapshot as Uint8Array));
+    return reply.send(Buffer.from(withNames(module.docSnapshot as Uint8Array)));
   });
 
   // ---- snapshot (write, editor+) ----------------------------------------
@@ -368,7 +369,7 @@ export async function moduleRoutes(app: FastifyInstance): Promise<void> {
     if (!body || !(body instanceof Buffer || body instanceof Uint8Array)) {
       return reply.code(400).send({ error: 'expected_binary_body' });
     }
-    const bytes = body instanceof Buffer ? body : Buffer.from(body);
+    let bytes = body instanceof Buffer ? body : Buffer.from(body);
     if (bytes.length === 0) return reply.code(400).send({ error: 'empty_snapshot' });
     if (bytes.length > 50 * 1024 * 1024) {
       return reply.code(413).send({ error: 'snapshot_too_large' });
@@ -381,6 +382,7 @@ export async function moduleRoutes(app: FastifyInstance): Promise<void> {
       return (row?.docSnapshot as Uint8Array | undefined) ?? null;
     });
     if (badBackground !== null) return reply.code(400).send({ error: 'invalid_background_image' });
+    bytes = Buffer.from(withNames(bytes));
     const updatedAt = new Date();
     const current = await db
       .select({
@@ -546,7 +548,7 @@ export async function moduleRoutes(app: FastifyInstance): Promise<void> {
     const found = await findVersion(req.user?.id, req.params.id, req.params.n);
     if (!found.ok) return reply.code(found.code).send({ error: found.error });
     reply.header('Content-Type', 'application/octet-stream');
-    return reply.send(Buffer.from(found.row.docSnapshot as Uint8Array));
+    return reply.send(Buffer.from(withNames(found.row.docSnapshot as Uint8Array)));
   });
 
   app.get<{ Params: { id: string; n: string }; Querystring: { size?: string } }>('/api/modules/:id/versions/:n/thumbnail', { config: TOKEN_READ }, async (req, reply) => {

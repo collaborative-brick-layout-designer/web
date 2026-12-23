@@ -6,8 +6,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from '../api';
-import { currentSubscription, disablePush, enablePush, permission, pushSupported, thisBrowserId } from './push';
+import { api, type PushDevice } from '../api';
+import { currentSubscription, disablePush, enablePush, keepPush, permission, pushSupported, thisBrowserId } from './push';
 import { timeAgo } from './model';
 
 /** Which of the server's devices is this browser (same push service, and this browser has a subscription). */
@@ -35,15 +35,19 @@ export function PushDevices() {
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['push-devices'] }),
   });
   const off = useMutation({
-    mutationFn: () => disablePush(),
+    mutationFn: () => disablePush(mine?.id),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['push-devices'] }),
   });
   const remove = useMutation({
-    mutationFn: (id: string) => api.push.remove(id),
+    // Removing the one you're looking from is turning it off here.
+    mutationFn: (id: string) => (id === mine?.id ? disablePush(id) : api.push.remove(id)),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['push-devices'] }),
   });
   const list = devices.data?.subscriptions ?? [];
-  const thisOn = !!here.data;
+  // The server's list decides: a browser can hold a sign-up the server has let go of.
+  const isHere = (d: PushDevice) => d.here ?? d.id === thisBrowserId();
+  const mine = list.find(isHere);
+  const thisOn = !!here.data && !!mine;
   const perm = permission();
   const error = (on.error ?? off.error ?? remove.error) as Error | null;
 
@@ -80,7 +84,7 @@ export function PushDevices() {
               <span className="min-w-0 flex-1">
                 <span className="block font-semibold">
                   {d.name}
-                  {d.id === thisBrowserId() && <span className="font-normal text-muted"> (this browser)</span>}
+                  {isHere(d) && <span className="font-normal text-muted"> (this browser)</span>}
                 </span>
                 <span className="block text-xs text-muted">
                   Added {new Date(d.createdAt).toLocaleDateString()}
@@ -149,9 +153,24 @@ export function PushPrompt() {
   );
 }
 
-/** A clicked pop-up asks the open tab to show its page (sw.js): the app moves there without a reload. */
+/**
+ * Once signed in, a browser that had pop-ups on for this person keeps them
+ * (push.ts keepPush). A clicked pop-up asks the open tab to show its page (sw.js): the
+ * app moves there without a reload.
+ */
 export function PushBridge() {
   const navigate = useNavigate();
+  const qc = useQueryClient();
+  const me = useQuery({ queryKey: ['me'], queryFn: api.me });
+  const account = me.data?.user && !me.data.user.isDemoAccount ? me.data.user.id : null;
+  useEffect(() => {
+    if (!account || !pushSupported()) return;
+    // Not worth a word when it fails: Settings › Notifications shows whether they're on.
+    void keepPush().then(
+      () => qc.invalidateQueries({ queryKey: ['push-devices'] }),
+      () => undefined,
+    );
+  }, [account, qc]);
   useEffect(() => {
     if (!pushSupported()) return;
     const onMessage = (e: MessageEvent) => {

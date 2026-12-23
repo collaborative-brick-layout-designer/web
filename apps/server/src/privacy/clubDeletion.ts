@@ -31,7 +31,7 @@ import { publicName } from '../utils/publicName.js';
 import { backgroundImagePath } from './exportFiles.js';
 import { removeExportsOf } from './exports.js';
 import { privacySettings } from './settings.js';
-import { closeGoneRequests } from '../notifications/notify.js';
+import { closeGoneRequests, noLonger } from '../notifications/notify.js';
 import { clubSharingAfterErase, clubSharingBeforeErase } from '../clubPartners/partners.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -220,6 +220,7 @@ export async function restoreClub(org: Org, actor: { id: string; displayName: st
       .run();
   });
   const by = actor.isGlobalAdmin && !members.some((m) => m.userId === actor.id) ? 'A site admin' : publicName(actor.id, actor.displayName);
+  await noLonger('club.deleted', back.map((m) => m.userId), { club: org.id });
   for (const m of back) {
     if (m.userId === actor.id) continue;
     await postPersonalNote(m.userId, `${by} restored the club ${org.name}. It's back, with everything in it.`, `/orgs/${org.slug}`, {

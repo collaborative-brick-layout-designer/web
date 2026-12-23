@@ -3,7 +3,7 @@
 
 import { Link, Navigate, useLocation, useNavigate, type LinkProps } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '../api';
+import { signOut } from '../notifications/push';
 import { toastFailed } from '../ui/ConfirmDialog';
 
 /**
@@ -58,7 +58,7 @@ export function SwitchAccountButton({ className = '', label = 'Sign out and use 
   const qc = useQueryClient();
   const navigate = useNavigate();
   const out = useMutation({
-    mutationFn: api.logout,
+    mutationFn: signOut,
     onSuccess: () => {
       qc.clear();
       navigate(loginPath(here), { replace: true });

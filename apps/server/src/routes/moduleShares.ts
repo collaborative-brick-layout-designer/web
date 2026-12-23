@@ -418,14 +418,15 @@ async function shareClubModule(
   if (have.some((c) => c.orgId === org.id)) return { ok: true, status: 'shared' as const, ...shown, already: true };
   if (have.length >= MAX_CLUB_SHARES) return reply.code(400).send({ error: 'too_many_club_shares', limit: MAX_CLUB_SHARES });
   if (partner) {
-    db.transaction((tx) => {
+    const offered = db.transaction((tx) => {
       tx.insert(schema.moduleClubShares)
         .values({ moduleId, orgId: org.id, sharedBy: user.id, createdAt: new Date(), via: 'partner', fromOrgId: ownerOrgId })
         .onConflictDoNothing()
         .run();
       // An offer to a club that became a partner meanwhile is answered by this.
-      tx.delete(schema.moduleClubOffers).where(and(eq(schema.moduleClubOffers.moduleId, moduleId), eq(schema.moduleClubOffers.toOrgId, org.id))).run();
+      return tx.delete(schema.moduleClubOffers).where(and(eq(schema.moduleClubOffers.moduleId, moduleId), eq(schema.moduleClubOffers.toOrgId, org.id))).returning({ id: schema.moduleClubOffers.id }).all();
     });
+    for (const o of offered) await resolve({ kind: 'module_offer', id: o.id }, 'accepted', null);
     await moduleSharesChanged(moduleId);
     await writeAuditEvent({ resourceKind: 'module', resourceId: moduleId, userId: user.id, eventType: 'share', payload: { club: org.id, readOnly: true, via: 'partner' } });
     await notify({

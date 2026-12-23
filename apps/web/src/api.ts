@@ -166,8 +166,8 @@ const ERROR_MESSAGES: Record<string, string> = {
   cannot_transfer_to_self: 'It’s yours already. Pick someone else to give it to.',
   demo_busy: 'The demo is busy right now. Try again in a few minutes.',
   email_not_verified: 'Please verify your email before signing in — check your inbox for the confirmation link.',
-  verification_not_found: 'That verification link is invalid.',
-  verification_expired: 'That verification link has expired. Request a new one below.',
+  verification_not_found: 'This link doesn’t work any more: it was used already, or a newer one was sent. If you’ve confirmed your email, just sign in.',
+  verification_expired: 'This link has run out (they last a day). Sign in, and you can ask for a new one.',
   invalid_display_name: 'Display name must be between 1 and 60 characters.',
   name_looks_like_email: 'Other people see your name, so it can’t be an email address. Try your first name or a nickname.',
   invalid_code: 'That code is invalid or has expired. Check the code shown in the app.',
@@ -678,10 +678,10 @@ export const api = {
     patch<{ ok: true; displayName: string }>('/api/auth/me', { displayName }),
   providers: () =>
     get<{ providers: ProviderInfo[]; passwordEnabled: boolean; demoEnabled?: boolean }>('/api/auth/providers'),
-  logout: () => {
+  logout: (pushEndpoint?: string) => {
     // Signing out on purpose: no "The demo was reset" afterwards.
     forgetDemoVisitor();
-    return post<{ ok: true }>('/api/auth/logout');
+    return post<{ ok: true }>('/api/auth/logout', pushEndpoint ? { pushEndpoint } : undefined);
   },
   /** "Try the demo": open a private demo space for this visitor (JSON, empty object body). */
   tryDemo: () => post<{ ok: true }>('/api/auth/demo', {}),
@@ -1695,8 +1695,8 @@ export const api = {
   // Pop-ups in the browser (Web Push).
   push: {
     key: () => get<{ enabled: boolean; publicKey: string | null }>('/api/push/key'),
-    list: () => get<{ subscriptions: PushDevice[] }>('/api/push/subscriptions'),
-    subscribe: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) => post<{ id: string }>('/api/push/subscriptions', sub),
+    list: () => get<{ subscriptions: PushDevice[]; signIn?: string | null; account?: string }>('/api/push/subscriptions'),
+    subscribe: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) => post<{ id: string; signIn?: string | null; account?: string }>('/api/push/subscriptions', sub),
     remove: (id: string) => del(`/api/push/subscriptions/${encodeURIComponent(id)}`),
   },
 
@@ -2117,6 +2117,8 @@ export interface PushDevice {
   lastUsedAt: number | null;
   /** The push service's host, e.g. fcm.googleapis.com. */
   service: string;
+  /** It's the browser you're looking from. */
+  here?: boolean;
 }
 
 /** Settings › Notifications (GET/PUT /api/me/notification-settings). */
