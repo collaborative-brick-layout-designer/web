@@ -29,6 +29,7 @@ import { setCompactionSkipped } from './compactionReport.js';
 import { backgroundJobs } from './jobs.js';
 import { docHub } from '../ws/docHub.js';
 import { applyStoredUpdate } from '../ws/yjsWork.js';
+import { hasReady } from '../ws/pending.js';
 import { sweepRollup } from '../metrics/rollup.js';
 import { sweepUsage } from '../metrics/usage.js';
 import { getPlatformSettings } from '../auth/platformSettings.js';
@@ -203,6 +204,11 @@ async function compactOne(id: string): Promise<boolean> {
     }
     // Corrupt or too costly to apply (ws/yjsWork.ts): skipped.
     for (const u of updates) applyStoredUpdate(doc, u.updateBytes as Uint8Array, `layout ${layout.id}`);
+    // Some of it has to be checked before it lands, which opening the layout does (ws/handler.ts landReady).
+    if (hasReady(doc)) {
+      doc.destroy();
+      return false;
+    }
     settleNames(doc);
     const fresh = Y.encodeStateAsUpdate(doc);
     await db
