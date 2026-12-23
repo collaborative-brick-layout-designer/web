@@ -12,6 +12,7 @@ import { scanXml, xmlDouble, xmlInt } from './xmlScan';
 import { SafeZip } from './zip';
 
 const LDD_TO_LDU = 25;
+const DAMAGED = "This isn't an LDD model, or the file is damaged.";
 const MAX_MODEL_BYTES = 64 * 1024 * 1024;
 
 interface LddTransform {
@@ -34,13 +35,13 @@ function parseTransform(s: string | undefined): LddTransform {
 async function lxfmlOf(name: string, bytes: Uint8Array): Promise<{ xml: string | null; error: string }> {
   if (name.toLowerCase().endsWith('.lxfml')) return { xml: new TextDecoder().decode(bytes), error: '' };
   const zip = new SafeZip(bytes);
-  if (!zip.valid) return { xml: null, error: `Not a readable LDD .lxf archive: ${name}` };
+  if (!zip.valid) return { xml: null, error: DAMAGED };
   const entry = zip.find('LXFML', true) ?? zip.entries.find((e) => !e.isDir && e.name.toLowerCase().endsWith('.lxfml'));
-  if (!entry) return { xml: null, error: `No LXFML entry found inside ${name}` };
+  if (!entry) return { xml: null, error: 'This LDD file has no model in it.' };
   try {
     return { xml: new TextDecoder().decode(await zip.read(entry, MAX_MODEL_BYTES)), error: '' };
   } catch {
-    return { xml: null, error: `The LXFML inside ${name} is damaged` };
+    return { xml: null, error: DAMAGED };
   }
 }
 
@@ -49,7 +50,7 @@ export async function readLDD(name: string, bytes: Uint8Array): Promise<LDrawRea
   out.lddAxes = true;
   const lower = name.toLowerCase();
   if (!lower.endsWith('.lxf') && !lower.endsWith('.lxfml')) {
-    out.error = `Not a .lxf or .lxfml file: ${name}`;
+    out.error = DAMAGED;
     return out;
   }
   const { xml, error } = await lxfmlOf(name, bytes);
@@ -105,6 +106,6 @@ export async function readLDD(name: string, bytes: Uint8Array): Promise<LDrawRea
     }
   }
   out.ok = !scan.error;
-  if (scan.error) out.error = `LXFML parse error: ${scan.error}`;
+  if (scan.error) out.error = DAMAGED;
   return out;
 }

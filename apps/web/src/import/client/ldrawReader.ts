@@ -6,7 +6,7 @@
 // the other blocks are replaced by those blocks' contents, placed and
 // colored; lines before the first "0 FILE" belong to the model too.
 
-import { qtInt } from './palette';
+import { parseLDrawColor, qtInt } from './palette';
 
 export interface LDrawPartRef {
   colorCode: number;
@@ -55,8 +55,8 @@ export function qtDouble(s: string): number | null {
   return null;
 }
 
-/** toInt() / toDouble() without the ok flag: 0 when it isn't a number. */
-const int0 = (s: string) => qtInt(s) ?? 0;
+/** parseLDrawColor / toDouble() without the ok flag: 0 when it isn't one. */
+const color0 = (s: string) => parseLDrawColor(s) ?? 0;
 const dbl0 = (s: string) => qtDouble(s) ?? 0;
 
 interface Block {
@@ -64,6 +64,7 @@ interface Block {
   primitives: LDrawPrimitive[];
 }
 
+const TOO_NESTED = 'The model is too big, or its submodels are nested too deeply.';
 const MAX_DEPTH = 32;
 const MAX_ITEMS = 1_000_000;
 
@@ -101,7 +102,9 @@ class Flattener {
       const key = ref.filename.trim().toLowerCase();
       const sub = this.blocks.get(key);
       if (sub && !stack.includes(key)) {
-        if (depth >= MAX_DEPTH) return false;
+        // Submodels count too: ones that place nothing but each other add up
+        // without ever adding a part.
+        if (depth >= MAX_DEPTH || ++this.items > MAX_ITEMS) return false;
         stack.push(key);
         const ok = this.add(sub, then(at, ref), depth + 1, stack);
         stack.pop();
@@ -174,7 +177,7 @@ export function readLDraw(text: string): LDrawReadResult {
     if (code === 1) {
       if (parts.length < 15) continue;
       current.parts.push({
-        colorCode: int0(parts[1]!),
+        colorCode: color0(parts[1]!),
         x: dbl0(parts[2]!),
         y: dbl0(parts[3]!),
         z: dbl0(parts[4]!),
@@ -187,7 +190,7 @@ export function readLDraw(text: string): LDrawReadResult {
       if (parts.length < 2 + 3 * code) continue;
       const v: [number, number, number][] = [];
       for (let i = 0; i < code; i++) v.push([dbl0(parts[2 + i * 3]!), dbl0(parts[3 + i * 3]!), dbl0(parts[4 + i * 3]!)]);
-      current.primitives.push({ kind: code, colorCode: int0(parts[1]!), v });
+      current.primitives.push({ kind: code, colorCode: color0(parts[1]!), v });
     }
   }
 
@@ -200,14 +203,14 @@ export function readLDraw(text: string): LDrawReadResult {
   const flat = new Flattener(blocks, r);
   const stack: string[] = [];
   if (!flat.add(single, IDENTITY, 0, stack)) {
-    r.error = 'The model is too large or its submodels nest too deeply.';
+    r.error = TOO_NESTED;
     return r;
   }
   stack.push(mainKey);
   if (!flat.add(main, IDENTITY, 0, stack)) {
     r.parts = [];
     r.primitives = [];
-    r.error = 'The model is too large or its submodels nest too deeply.';
+    r.error = TOO_NESTED;
     return r;
   }
   r.ok = true;

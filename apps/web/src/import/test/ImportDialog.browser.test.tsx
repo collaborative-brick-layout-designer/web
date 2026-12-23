@@ -166,6 +166,13 @@ describe('ImportDialog in the browser', () => {
     expect(m.client.mock.calls[0]![0]).toMatchObject({ mode: 'parts', bbm: '<Map/>', title: 'Two straights', sheets: 1 });
   });
 
+  it('a layout that can’t be one custom part says why, and its parts can still be placed', async () => {
+    w.analyse.mockResolvedValue({ ...analysis, part: null, partError: 'This model is too big to draw, or its file is damaged.' });
+    setup();
+    expect((await screen.findByTestId('import-part-error')).textContent).toBe('It can’t be made into one custom part: This model is too big to draw, or its file is damaged.');
+    expect(screen.getByRole('button', { name: 'Place the parts' })).toHaveProperty('disabled', false);
+  });
+
   it('Cancel ends the worker at once', async () => {
     w.analyse.mockImplementation(() => new Promise(() => {}));
     const { onClose } = setup();
@@ -192,6 +199,30 @@ describe('ImportDialog in the browser', () => {
     expect((await screen.findByTestId('import-error')).textContent).toContain('Your browser couldn’t read this one, and this site reads models only in your browser');
     expect(m.upload).not.toHaveBeenCalled();
     expect(screen.queryByTestId('import-fell-back')).toBeNull();
+  });
+
+  it('a model too big for this browser goes to the server; without one, the person is told that', async () => {
+    const tooBig = 'This model is too big to draw, or its file is damaged.';
+    w.analyse.mockRejectedValue(new FallBack(tooBig, true));
+    setup();
+    expect(await screen.findByTestId('import-fell-back')).toBeTruthy();
+    cleanup();
+    m.upload.mockClear();
+    m.status.mockResolvedValue(status({ available: false, reason: 'backup_off', message: 'Off.' }));
+    setup();
+    expect((await screen.findByTestId('import-error')).textContent).toContain(tooBig);
+    expect(m.upload).not.toHaveBeenCalled();
+  });
+
+  it('when the browser runs out of memory making the part, says so in plain words and keeps the choices', async () => {
+    w.analyse.mockResolvedValue(analysis);
+    w.makePart.mockRejectedValue(new FallBack('RangeError: Array buffer allocation failed'));
+    setup();
+    fireEvent.click(await screen.findByRole('button', { name: 'Save as Custom Part' }));
+    const said = (await screen.findByTestId('import-make-error')).textContent!;
+    expect(said).toContain('Your browser couldn’t finish it, perhaps for lack of memory.');
+    expect(said).not.toContain('RangeError');
+    expect(screen.getByTestId('import-preview')).toBeTruthy();
   });
 
   it('shows a model’s own problem, without the server (which would say the same)', async () => {

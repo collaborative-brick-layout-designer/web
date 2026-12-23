@@ -12,6 +12,7 @@
 // ARGB32_Premultiplied.
 
 import type { Mesh } from './geom';
+import { BROWSER_LIMITS } from './limits';
 
 export interface Image {
   width: number;
@@ -40,6 +41,12 @@ export interface RasterizeOptions {
   marginPx: number;
   ssaa: number;
   wireframe: boolean;
+  /**
+   * How many samples may be painted, each face over the others: a damaged
+   * file can pile a million bricks on one spot. Above it the picture is
+   * coarser, then there is none.
+   */
+  maxPainted: number;
 }
 
 export interface RasterizeResult {
@@ -50,14 +57,20 @@ export interface RasterizeResult {
   spriteStuds: Rect;
   snapMargin: Margins;
   baseOnGrid: boolean;
+  /** Drawn less finely than asked (maxPainted). The size stays; edges are rougher. */
+  coarser: boolean;
+  /** The samples to paint at one a pixel, counted before painting. */
+  painted: number;
 }
 
 /** The desktop app's import settings: 32 px a stud, 4× supersampled, outlines on. */
-export const IMPORT_RASTER: RasterizeOptions = { pxPerStud: 32, studsPerLdu: 1 / 20, marginPx: 0, ssaa: 4, wireframe: true };
+export const IMPORT_RASTER: RasterizeOptions = { pxPerStud: 32, studsPerLdu: 1 / 20, marginPx: 0, ssaa: 4, wireframe: true, maxPainted: BROWSER_LIMITS.painted };
 
 const MAX_PIXELS = 128_000_000;
 const MAX_SUPER_PIXELS = 16_000_000;
 const SNAP_SLACK = 0.05;
+/** Samples looked at across an outline, a pixel of its length (at one sample a pixel). */
+const LINE_SAMPLES = 1.5;
 /** How far from the origin a model may reach, in studs (the desktop's kMaxModelStuds): far beyond any layout. */
 export const MAX_MODEL_STUDS = 100000;
 
@@ -152,8 +165,26 @@ export function over(below: number, top: number, keep: number): number {
   return out >>> 0;
 }
 
+/** The samples each face and outline covers at one a pixel, all added up (a face's whole box, as it's walked). */
+function paintedSamples(mesh: Mesh, pxPerLdu: number, w: number, h: number): number {
+  const T = mesh.tri;
+  let n = 0;
+  for (let o = 0; o < mesh.triColor.length * 9; o += 9) {
+    const x = Math.max(T[o]!, T[o + 3]!, T[o + 6]!) - Math.min(T[o]!, T[o + 3]!, T[o + 6]!);
+    const z = Math.max(T[o + 2]!, T[o + 5]!, T[o + 8]!) - Math.min(T[o + 2]!, T[o + 5]!, T[o + 8]!);
+    n += Math.min(x * pxPerLdu + 1, w) * Math.min(z * pxPerLdu + 1, h);
+  }
+  const E = mesh.edge;
+  const longest = Math.max(w, h);
+  for (let o = 0; o < mesh.edgeColor.length * 6; o += 6) {
+    const along = Math.max(Math.abs(E[o + 3]! - E[o]!), Math.abs(E[o + 5]! - E[o + 2]!));
+    if (along > 0) n += Math.min(along * pxPerLdu + 1, longest) * LINE_SAMPLES;
+  }
+  return n;
+}
+
 export function rasterizeMeshTopDown(mesh: Mesh, opt: RasterizeOptions = IMPORT_RASTER): RasterizeResult {
-  const none: RasterizeResult = { image: null, meshBoundsXZ: { x: 0, y: 0, width: 0, height: 0 }, spriteStuds: { x: 0, y: 0, width: 0, height: 0 }, snapMargin: { left: 0, top: 0, right: 0, bottom: 0 }, baseOnGrid: false };
+  const none: RasterizeResult = { image: null, meshBoundsXZ: { x: 0, y: 0, width: 0, height: 0 }, spriteStuds: { x: 0, y: 0, width: 0, height: 0 }, snapMargin: { left: 0, top: 0, right: 0, bottom: 0 }, baseOnGrid: false, coarser: false, painted: 0 };
   const nTri = mesh.triColor.length;
   if (nTri === 0) return none;
   const T = mesh.tri;
@@ -207,6 +238,14 @@ export function rasterizeMeshTopDown(mesh: Mesh, opt: RasterizeOptions = IMPORT_
   const superSize = (k: number) => (wStud * opt.pxPerStud * k + 2 * opt.marginPx * k) * (hStud * opt.pxPerStud * k + 2 * opt.marginPx * k);
   let ssaa = Math.max(1, opt.ssaa);
   while (ssaa > 1 && superSize(ssaa) > MAX_SUPER_PIXELS) ssaa--;
+  const finalW = wStud * opt.pxPerStud + 2 * opt.marginPx;
+  const finalH = hStud * opt.pxPerStud + 2 * opt.marginPx;
+  out.painted = paintedSamples(mesh, s * opt.pxPerStud, finalW, finalH);
+  while (ssaa > 1 && out.painted * ssaa * ssaa > opt.maxPainted) {
+    ssaa--;
+    out.coarser = true;
+  }
+  if (out.painted > opt.maxPainted) return out;
   const spp = opt.pxPerStud * ssaa;
   const smargin = opt.marginPx * ssaa;
   const W = wStud * spp + 2 * smargin;
@@ -268,9 +307,12 @@ export function rasterizeMeshTopDown(mesh: Mesh, opt: RasterizeOptions = IMPORT_
       }
     }
   };
-  const seeThrough: number[] = [];
+  let nSee = 0;
+  for (let i = 0; i < nTri; i++) if ((mesh.triColor[i]! & 0xff) < 255) nSee++;
+  const seeThrough = new Uint32Array(nSee);
+  nSee = 0;
   for (let i = 0; i < nTri; i++) {
-    if ((mesh.triColor[i]! & 0xff) < 255) seeThrough.push(i);
+    if ((mesh.triColor[i]! & 0xff) < 255) seeThrough[nSee++] = i;
     else rasterize(i, false);
   }
 
@@ -331,12 +373,10 @@ export function rasterizeMeshTopDown(mesh: Mesh, opt: RasterizeOptions = IMPORT_
     }
   }
   const highest = (i: number) => Math.max(T[i * 9 + 1]!, T[i * 9 + 4]!, T[i * 9 + 7]!);
-  const hs = new Map<number, number>(seeThrough.map((i) => [i, highest(i)]));
-  seeThrough.sort((a, b) => hs.get(a)! - hs.get(b)!);
+  // Lowest first; at the same height, in the model's order.
+  seeThrough.sort((a, b) => highest(a) - highest(b) || a - b);
   for (const i of seeThrough) rasterize(i, true);
 
-  const finalW = wStud * opt.pxPerStud + 2 * opt.marginPx;
-  const finalH = hStud * opt.pxPerStud + 2 * opt.marginPx;
   out.image = ssaa > 1 ? boxDown({ width: W, height: H, px: color }, ssaa, finalW, finalH) : { width: W, height: H, px: color };
   return out;
 }

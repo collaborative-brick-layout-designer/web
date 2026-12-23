@@ -10,6 +10,8 @@ export interface IoEntry {
   name: string;
   text?: string;
   bytes?: Uint8Array;
+  /** The size the file says it has, when it lies. */
+  claims?: number;
 }
 
 export interface IoOptions {
@@ -56,7 +58,8 @@ export function makeIo(entries: IoEntry[], opts: IoOptions = {}): Uint8Array {
     local.writeUInt16LE(method, 8);
     local.writeUInt32LE(crc, 14);
     local.writeUInt32LE(data.length, 18);
-    local.writeUInt32LE(plain.length, 22);
+    const size = entry.claims ?? plain.length;
+    local.writeUInt32LE(size, 22);
     local.writeUInt16LE(name.length, 26);
     const central = Buffer.alloc(46);
     central.writeUInt32LE(0x02014b50, 0);
@@ -66,7 +69,7 @@ export function makeIo(entries: IoEntry[], opts: IoOptions = {}): Uint8Array {
     central.writeUInt16LE(method, 10);
     central.writeUInt32LE(crc, 16);
     central.writeUInt32LE(data.length, 20);
-    central.writeUInt32LE(plain.length, 24);
+    central.writeUInt32LE(size, 24);
     central.writeUInt16LE(name.length, 28);
     central.writeUInt32LE(offset, 42);
     locals.push(local, name, Buffer.from(data));

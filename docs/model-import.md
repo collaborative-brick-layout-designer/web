@@ -215,9 +215,30 @@ when the browser has workers and off-screen canvases. When the browser
 can't (no workers, the worker crashes or runs out of memory, the library
 can't be reached), the server's converter takes over and the dialog says so
 in a line ("Your browser couldn't read this one, so the server is reading it
-instead."). A model's own problem (no part has geometry, parts that refer to
+instead."). A model's own problem (no part has geometry, parts that multiply
 each other without end) is shown, not handed on: the server would say the
 same. `canImport` (importApi.ts) opens the import for a file when either can.
+
+**Limits** (`client/limits.ts`), for damaged files and models too big for a
+tab. A model is counted before anything is baked or painted, so a refusal
+takes a moment and no memory. Past the desktop's limits it is refused with a
+message; between the browser's and the desktop's the server's converter gets
+it, and where there is none the person sees the same message.
+
+| | Browser | Desktop | Most in 38 real models |
+|---|---|---|---|
+| Files, faces and lines in the different parts (each file counts 20) | 8 million | 40 million | 3.6 million |
+| Faces and lines in the whole model | 15 million | 80 million | 7 million |
+| Samples painted, each face over the others | 5 billion | 15 billion | 1.1 billion |
+| A part's files, one inside the other | 64 | 64 | |
+| Submodels, one inside the other; submodels and parts placed | 32; 1 million | the same | |
+| Studio: every `.ldr` looked at, unpacked | 256 MB | the same | |
+
+Too much to paint makes the picture coarser first (3 × 3, 2 × 2, then one
+sample a pixel instead of 4 × 4), and the warnings say so. A part or subfile
+that uses itself is drawn once. Colors written out in the model (`0x2RRGGBB`,
+see-through `0x3RRGGBB`) are drawn. Tests: `test-node/damaged.test.ts`, and
+the journey `e2e/test/journeys/importDamaged.spec.ts`.
 
 **Parity with the converter** (`apps/web/src/import/client/test-node/`):
 `importer.test.ts` runs in CI on a tiny library written for the tests

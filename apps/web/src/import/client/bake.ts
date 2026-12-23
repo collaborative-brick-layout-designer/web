@@ -7,8 +7,9 @@
 // (the rasterizer's ambient 0.85 + diffuse 0.15 from straight above) is
 // worked out here, since only the normal's y counts.
 
-import { fromLine, pack, type Mesh } from './geom';
+import { fromLine, newMesh, pack, type Mesh } from './geom';
 import type { LDrawReadResult } from './ldrawReader';
+import { tooBig, type TooBig } from './limits';
 import type { MeshLoader } from './meshLoader';
 import type { Palette } from './palette';
 
@@ -17,6 +18,8 @@ export interface BakedModel {
   errors: string[];
   resolvedRefs: number;
   unresolvedRefs: number;
+  /** More than can be drawn: there is no mesh. */
+  tooBig: TooBig | null;
 }
 
 const AMBIENT = 0.85;
@@ -30,6 +33,18 @@ export function shadeOf(nx: number, ny: number, nz: number): number {
 }
 
 export function bakeMeshFromLDraw(src: LDrawReadResult, loader: MeshLoader, palette: Palette, onPart?: (i: number, n: number) => void): BakedModel {
+  // How much there is to draw, before any of it is baked.
+  let faces = 0;
+  let big: TooBig | null = null;
+  for (const ref of src.parts) {
+    const size = loader.sizeOf(ref.filename, ref.colorCode);
+    if (size) faces += size.tris + size.edges;
+    big = tooBig('modelFaces', faces);
+    if (big === 'anywhere' || loader.tooBig === 'anywhere') break;
+  }
+  big = loader.tooBig === 'anywhere' ? 'anywhere' : (big ?? loader.tooBig);
+  if (big) return { mesh: newMesh(0, 0), errors: [], resolvedRefs: 0, unresolvedRefs: 0, tooBig: big };
+
   const meshes: (Mesh | null)[] = [];
   let tris = 0;
   let edges = 0;
@@ -47,13 +62,7 @@ export function bakeMeshFromLDraw(src: LDrawReadResult, loader: MeshLoader, pale
   let primTris = 0;
   for (const p of src.primitives) primTris += p.kind === 3 ? 1 : p.kind === 4 ? 2 : 0;
   const total = tris + primTris;
-  const out: Mesh = {
-    tri: new Float64Array(total * 9),
-    triColor: new Uint32Array(total),
-    edge: new Float64Array(edges * 6),
-    edgeColor: new Uint32Array(edges),
-    shade: new Float64Array(total),
-  };
+  const out = newMesh(total, edges, true);
   let t = 0;
   let e = 0;
   let resolvedRefs = 0;
@@ -131,5 +140,5 @@ export function bakeMeshFromLDraw(src: LDrawReadResult, loader: MeshLoader, pale
       t++;
     }
   }
-  return { mesh: out, errors: [...loader.errors], resolvedRefs, unresolvedRefs };
+  return { mesh: out, errors: [...loader.errors], resolvedRefs, unresolvedRefs, tooBig: null };
 }

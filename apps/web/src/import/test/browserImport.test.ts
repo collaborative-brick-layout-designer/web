@@ -1,5 +1,47 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { BrowserImport, FallBack } from '../browserImport';
+import type { FromWorker } from '../client/protocol';
+
+type Fake = { onmessage: (e: { data: FromWorker }) => void; onerror: (e: { message: string }) => void; postMessage: ReturnType<typeof vi.fn>; terminate: ReturnType<typeof vi.fn> };
+const start = () => {
+  const fake = { postMessage: vi.fn(), terminate: vi.fn() } as unknown as Fake;
+  const b = new BrowserImport(() => undefined, () => fake as unknown as Worker);
+  return { fake, b, analyse: () => b.analyse(new File(['0 x'], 'a.ldr'), {} as never, []) };
+};
+
+describe('BrowserImport', () => {
+  it('a worker that dies while it reads or makes answers that question and every later one, so nothing waits for ever', async () => {
+    const { fake, b, analyse } = start();
+    const asked = analyse();
+    fake.onerror({ message: 'Out of memory' });
+    await expect(asked).rejects.toBeInstanceOf(FallBack);
+    await expect(b.makeLayout()).rejects.toBeInstanceOf(FallBack);
+    expect(fake.postMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes on whether the server may do better, and whether the message is for people', async () => {
+    const { fake, analyse } = start();
+    const say = async (m: Partial<Extract<FromWorker, { type: 'failed' }>>) => {
+      const asked = analyse();
+      fake.onmessage({ data: { type: 'failed', message: 'Too big.', fallback: true, ...m } });
+      return asked.then(
+        () => null,
+        (e: unknown) => e,
+      );
+    };
+    expect(await say({ tellPeople: true })).toMatchObject({ message: 'Too big.', forPeople: true });
+    expect(await say({})).toMatchObject({ forPeople: false });
+    expect(await say({ fallback: false })).not.toBeInstanceOf(FallBack);
+  });
+
+  it('Cancel ends the worker at once, whatever it was doing', async () => {
+    const { fake, b, analyse } = start();
+    const asked = analyse();
+    b.cancel();
+    expect(fake.terminate).toHaveBeenCalledTimes(1);
+    await expect(asked).rejects.toThrow('cancelled');
+  });
+});
 
 describe('BrowserImport when the worker fails before the first question', () => {
   it('answers the first question with the failure, so the server can take over', async () => {

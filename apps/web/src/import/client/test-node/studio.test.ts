@@ -63,10 +63,10 @@ describe('Studio .io files', () => {
 
   it('words what’s wrong as the desktop does', async () => {
     expect((await readStudioIo(new Uint8Array([0x50, 0x4b]))).error).toContain("This isn't a Studio model");
-    expect((await readStudioIo(makeIo([{ name: 'x.txt', text: 'x' }]))).error).toBe('This Studio file has no model in it (model.ldr is missing).');
+    expect((await readStudioIo(makeIo([{ name: 'x.txt', text: 'x' }]))).error).toBe('This Studio file has no model in it.');
     expect((await readStudioIo(makeIo([{ name: 'model.ldr', text: '0 just a comment\n' }]))).error).toBe('The model in this Studio file is empty.');
-    expect((await readStudioIo(makeIo([{ name: 'model.ldr', text: MODEL }], { aes: true }))).error).toContain('AES encryption');
-    expect((await readStudioIo(makeIo([{ name: 'model.ldr', text: MODEL }], { password: 'other' }))).error).toContain("encrypted in a way we don't recognise");
+    expect((await readStudioIo(makeIo([{ name: 'model.ldr', text: MODEL }], { aes: true }))).error).toContain('locked with a password');
+    expect((await readStudioIo(makeIo([{ name: 'model.ldr', text: MODEL }], { password: 'other' }))).error).toContain("encrypted in a way the app doesn't recognize");
   });
 
   it('falls back to another .ldr, model2.ldr last, when model.ldr is empty', async () => {

@@ -70,8 +70,14 @@ function resolvePartKey(ref: LDrawPartRef, pn: string, color: number, lib: MapLi
   return null;
 }
 
-/** The part's own top-down box centre, placed by the reference (BlueBrick frame, LDU). */
-function geometryCentre(ref: LDrawPartRef, loader: MeshLoader): { x: number; y: number; size: number } | null {
+/** The middle of a part's own top-down box, in the part (LDU), and the box's larger side. */
+interface PartCentre {
+  x: number;
+  z: number;
+  size: number;
+}
+
+function partCentre(ref: LDrawPartRef, loader: MeshLoader): PartCentre | null {
   const mesh = loader.loadPart(ref.filename, ref.colorCode);
   if (!mesh || mesh.triColor.length === 0) return null;
   let xmin = Infinity,
@@ -86,11 +92,12 @@ function geometryCentre(ref: LDrawPartRef, loader: MeshLoader): { x: number; y: 
     if (z < zmin) zmin = z;
     if (z > zmax) zmax = z;
   }
-  const cx = (xmin + xmax) / 2,
-    cz = (zmin + zmax) / 2;
-  const wx = ref.m[0]! * cx + ref.m[2]! * cz + ref.x;
-  const wz = ref.m[6]! * cx + ref.m[8]! * cz + ref.z;
-  return { x: wx, y: -wz, size: Math.max(xmax - xmin, zmax - zmin) };
+  return { x: (xmin + xmax) / 2, z: (zmin + zmax) / 2, size: Math.max(xmax - xmin, zmax - zmin) };
+}
+
+/** Where the reference puts it (BlueBrick frame, LDU). */
+function placedCentre(ref: LDrawPartRef, c: PartCentre): { x: number; y: number } {
+  return { x: ref.m[0]! * c.x + ref.m[2]! * c.z + ref.x, y: -(ref.m[6]! * c.x + ref.m[8]! * c.z + ref.z) };
 }
 
 /**
@@ -104,6 +111,9 @@ export function toBlueBrickMap(src: LDrawReadResult, lib: MapLibrary, formerName
   if (src.title) map.comment = src.title;
   const keys = [...lib.catalog.keys()].sort();
   const bricks: Brick[] = [];
+  // Every part of a model again and again: looked up once.
+  const metas = new Map<string, PartMetadata | null>();
+  const centres = new Map<string, PartCentre | null>();
   for (const ref of src.parts) {
     const pn = partNumberFromFilename(ref.filename);
     let partNumber = `${pn}.${ref.colorCode}`;
@@ -116,7 +126,9 @@ export function toBlueBrickMap(src: LDrawReadResult, lib: MapLibrary, formerName
         x += ref.m[0]! * along;
         y -= ref.m[6]! * along;
       }
-      const meta = resolvePartKey(ref, pn, ref.colorCode, lib, keys, formerNames);
+      const part = [ref.colorCode, ref.filename, ...(ref.aliases ?? [])].join('\n');
+      let meta = metas.get(part);
+      if (meta === undefined) metas.set(part, (meta = resolvePartKey(ref, pn, ref.colorCode, lib, keys, formerNames)));
       if (meta) {
         partNumber = meta.colorCode ? `${meta.partNumber}.${meta.colorCode}` : meta.partNumber;
         angle -= meta.ldraw?.angle ?? 0;
@@ -130,10 +142,14 @@ export function toBlueBrickMap(src: LDrawReadResult, lib: MapLibrary, formerName
           y += -tx * s + ty * c;
         }
         if (geometry) {
-          const g = geometryCentre(ref, geometry);
-          if (g && Math.hypot(g.x - x, g.y - y) > 0.25 * g.size) {
-            x = g.x;
-            y = g.y;
+          let own = centres.get(ref.filename);
+          if (own === undefined) centres.set(ref.filename, (own = partCentre(ref, geometry)));
+          if (own) {
+            const g = placedCentre(ref, own);
+            if (Math.hypot(g.x - x, g.y - y) > 0.25 * own.size) {
+              x = g.x;
+              y = g.y;
+            }
           }
         }
       }

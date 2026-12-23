@@ -5,7 +5,8 @@
 // the creases of the top-facing faces (stud rims, tile edges), as the
 // desktop draws them.
 
-import { pack, type Mesh } from './geom';
+import { newMesh, pack, type Mesh } from './geom';
+import { tooBig, type TooBig } from './limits';
 import type { LDrawReadResult } from './ldrawReader';
 import { scanXml, xmlInt } from './xmlScan';
 import { shadeOf } from './bake';
@@ -150,6 +151,8 @@ export interface LddBaked {
   errors: string[];
   rendered: number;
   skipped: number;
+  /** More than can be drawn: there is no mesh. */
+  tooBig: TooBig | null;
 }
 
 /** "<designID>.<material>.dat" → the design ID. */
@@ -169,40 +172,56 @@ const EDGE = pack(40, 40, 40, 220);
 
 /** Every brick from LDD's own shapes, placed and painted (the desktop's LDDMeshBuilder::bake). */
 export function bakeLdd(read: LDrawReadResult, shapes: Map<string, Uint8Array | null>, materials: Map<number, number>): LddBaked {
-  const out: LddBaked = { mesh: { tri: new Float64Array(), triColor: new Uint32Array(), edge: new Float64Array(), edgeColor: new Uint32Array(), shade: new Float64Array() }, errors: [], rendered: 0, skipped: 0 };
-  const tri: number[] = [];
-  const triColor: number[] = [];
-  const shade: number[] = [];
-  const edge: number[] = [];
-  const parsed = new Map<string, LddGeom>();
+  const out: LddBaked = { mesh: newMesh(0, 0), errors: [], rendered: 0, skipped: 0, tooBig: null };
+  // Each shape is read once, however many bricks have it; and how much there
+  // is to draw is known before any of it is.
+  const parsed = new Map<string, LddGeom | null>();
+  let tris = 0;
+  let edges = 0;
   for (const ref of read.parts) {
     const id = designIdOf(ref.filename);
-    const bytes = shapes.get(id);
-    if (!bytes || bytes.length === 0) {
-      out.errors.push(`missing .g for designID ${id}`);
-      out.skipped++;
-      continue;
-    }
     let g = parsed.get(id);
-    if (!g) {
-      g = readLDDGeom(bytes);
+    if (g === undefined) {
+      const bytes = shapes.get(id);
+      g = bytes?.length ? readLDDGeom(bytes) : null;
       parsed.set(id, g);
     }
-    if (!g.ok) {
-      out.errors.push(`bad .g for ${id}: ${g.error}`);
+    if (!g?.ok) continue;
+    tris += g.tri.length / 9;
+    edges += g.edge.length / 6;
+    out.tooBig = tooBig('modelFaces', tris + edges);
+    if (out.tooBig === 'anywhere') return out;
+  }
+  if (out.tooBig) return out;
+  out.mesh = newMesh(tris, edges, true);
+  const { tri, triColor, edge } = out.mesh;
+  const shade = out.mesh.shade!;
+  let t = 0;
+  let e = 0;
+  for (const ref of read.parts) {
+    const id = designIdOf(ref.filename);
+    const g = parsed.get(id);
+    if (!g?.ok) {
+      out.errors.push(g ? `bad .g for ${id}: ${g.error}` : `missing .g for designID ${id}`);
       out.skipped++;
       continue;
     }
     const color = materials.get(ref.colorCode) ?? GREY;
     const m = ref.m;
-    const place = (x: number, y: number, z: number) => [m[0]! * x + m[1]! * y + m[2]! * z + ref.x, m[3]! * x + m[4]! * y + m[5]! * z + ref.y, m[6]! * x + m[7]! * y + m[8]! * z + ref.z];
-    for (let i = 0; i < g.tri.length; i += 9) {
+    const place = (from: number[], i: number, to: Float64Array, at: number) => {
+      const x = from[i]!,
+        y = from[i + 1]!,
+        z = from[i + 2]!;
+      to[at] = m[0]! * x + m[1]! * y + m[2]! * z + ref.x;
+      to[at + 1] = m[3]! * x + m[4]! * y + m[5]! * z + ref.y;
+      to[at + 2] = m[6]! * x + m[7]! * y + m[8]! * z + ref.z;
+    };
+    for (let i = 0; i < g.tri.length; i += 9, t++) {
       let nx = 0,
         ny = 0,
         nz = 0;
       for (let v = 0; v < 3; v++) {
-        const p = place(g.tri[i + v * 3]!, g.tri[i + v * 3 + 1]!, g.tri[i + v * 3 + 2]!);
-        tri.push(p[0]!, p[1]!, p[2]!);
+        place(g.tri, i + v * 3, tri, t * 9 + v * 3);
         const a = g.normal[i + v * 3]!,
           b = g.normal[i + v * 3 + 1]!,
           c = g.normal[i + v * 3 + 2]!;
@@ -210,18 +229,12 @@ export function bakeLdd(read: LDrawReadResult, shapes: Map<string, Uint8Array | 
         ny += m[3]! * a + m[4]! * b + m[5]! * c;
         nz += m[6]! * a + m[7]! * b + m[8]! * c;
       }
-      shade.push(shadeOf(nx, ny, nz));
-      triColor.push(color);
+      shade[t] = shadeOf(nx, ny, nz);
+      triColor[t] = color;
     }
-    for (let i = 0; i < g.edge.length; i += 3) edge.push(...place(g.edge[i]!, g.edge[i + 1]!, g.edge[i + 2]!));
+    for (let i = 0; i < g.edge.length; i += 3, e += 3) place(g.edge, i, edge, e);
     out.rendered++;
   }
-  out.mesh = {
-    tri: Float64Array.from(tri),
-    triColor: Uint32Array.from(triColor),
-    shade: Float64Array.from(shade),
-    edge: Float64Array.from(edge),
-    edgeColor: new Uint32Array(edge.length / 6).fill(EDGE),
-  };
+  out.mesh.edgeColor.fill(EDGE);
   return out;
 }

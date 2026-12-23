@@ -7,10 +7,12 @@ import type { MapLibrary, StockGuess } from '@cld/parts-catalog/browser';
 import { bakeMeshFromLDraw } from './bake';
 import { externalConnections, toBlueBrickMap, type ImportedConnection } from './connections';
 import { readLDraw, type LDrawReadResult } from './ldrawReader';
+import { LESS_DETAIL, TOO_BIG, TooBigHere, tooBig, type TooBig } from './limits';
 import { LDrawFiles, type FetchProgress, type LibrarySource } from './library';
 import { MeshLoader } from './meshLoader';
 import { Palette } from './palette';
-import { IMPORT_RASTER, rasterizeMeshTopDown, type Image, type Margins, type Rect } from './rasterize';
+import type { Mesh } from './geom';
+import { IMPORT_RASTER, rasterizeMeshTopDown, type Image, type Margins, type RasterizeResult, type Rect } from './rasterize';
 import { stockGuessFor } from './stockGuess';
 
 export interface ImportStats {
@@ -81,7 +83,7 @@ export function friendlyImportWarnings(raw: readonly string[], fromLdd: boolean)
   const otherTimes = new Map<string, number>();
   for (const w of raw) {
     const m = /^Unresolved (?:part|subfile) (.+)$/.exec(w);
-    const g = /^missing \.g for designID (.+)$/.exec(w);
+    const g = /^(?:missing \.g for designID|bad \.g for) ([^:]+)(?::.*)?$/.exec(w);
     if (m) {
       const part = m[1]!.trim();
       const key = part.toLowerCase();
@@ -161,12 +163,40 @@ export interface PrepareOptions {
   read?: LDrawReadResult;
 }
 
+/**
+ * The picture of a model's mesh. Null when it can't have one: `out.error`
+ * says why when there is something to draw but too much of it (or numbers no
+ * model has: a damaged file). Throws TooBigHere when only this browser can't.
+ */
+export function drawMesh(out: PreparedPart, mesh: Mesh, big: TooBig | null): RasterizeResult | null {
+  const rast = big || mesh.triColor.length === 0 ? null : rasterizeMeshTopDown(mesh, IMPORT_RASTER);
+  if (rast?.image) return rast;
+  if ((big ?? (rast && tooBig('painted', rast.painted))) === 'here') throw new TooBigHere();
+  if (big || rast) out.error = TOO_BIG;
+  return null;
+}
+
+/** The desktop's fillFromRaster, and whether the picture came out coarser. */
+export function fillFromRaster(out: PreparedPart, rast: RasterizeResult): void {
+  out.sprite = rast.image;
+  out.widthStuds = Math.round(rast.spriteStuds.width);
+  out.heightStuds = Math.round(rast.spriteStuds.height);
+  out.snapMargin = rast.snapMargin;
+  out.contentStuds = { ...rast.meshBoundsXZ, x: rast.meshBoundsXZ.x - rast.spriteStuds.x, y: rast.meshBoundsXZ.y - rast.spriteStuds.y };
+  out.baseOnGrid = rast.baseOnGrid;
+  if (rast.coarser) out.warnings.push(LESS_DETAIL);
+}
+
 /** fromLDrawGeometry: the model drawn from the LDraw library, with its free connection points. */
 export async function prepareLDraw(fileName: string, text: string, opts: PrepareOptions, kindLabel = 'LDraw import'): Promise<PreparedPart> {
   const out = emptyPart(fileName, kindLabel);
   const read = opts.read ?? readLDraw(text);
   if (!read.ok) {
     out.error = `Could not read ${fileName}: ${read.error}`;
+    return out;
+  }
+  if (read.parts.length === 0 && read.primitives.length === 0) {
+    out.error = 'The model is empty.';
     return out;
   }
   out.title = read.title.trim();
@@ -183,20 +213,15 @@ export async function prepareLDraw(fileName: string, text: string, opts: Prepare
   const palette = Palette.fromLDConfig(ldconfig);
   const loader = new MeshLoader(files, palette);
   const baked = bakeMeshFromLDraw(read, loader, palette);
-  const rast = baked.mesh.triColor.length ? rasterizeMeshTopDown(baked.mesh, IMPORT_RASTER) : null;
+  const rast = drawMesh(out, baked.mesh, baked.tooBig);
   out.warnings = friendlyImportWarnings([...read.warnings, ...baked.errors], false);
   out.stats.ldrawResolved = baked.resolvedRefs;
   out.stats.unresolved = baked.unresolvedRefs;
-  if (!rast?.image) {
-    out.error = 'This site’s LDraw library has no geometry for any part in this model.';
+  if (!rast) {
+    out.error ||= 'This site’s LDraw library has no geometry for any part in this model.';
     return out;
   }
-  out.sprite = rast.image;
-  out.widthStuds = Math.round(rast.spriteStuds.width);
-  out.heightStuds = Math.round(rast.spriteStuds.height);
-  out.snapMargin = rast.snapMargin;
-  out.contentStuds = { ...rast.meshBoundsXZ, x: rast.meshBoundsXZ.x - rast.spriteStuds.x, y: rast.meshBoundsXZ.y - rast.spriteStuds.y };
-  out.baseOnGrid = rast.baseOnGrid;
+  fillFromRaster(out, rast);
   out.stockGuess = stockGuessFor(read, rast.meshBoundsXZ, rast.spriteStuds);
   // Snap points: the model placed as BlueBrick parts (earlier part numbers
   // from the library's "~Moved to" stubs), relative to the picture's centre.
