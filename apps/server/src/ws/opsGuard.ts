@@ -30,6 +30,9 @@
 //   - a log entry is written once, by whoever it says (`by` is the sender),
 //     for a session that is running or paused; it isn't changed afterwards,
 //     and it is deleted only with a session that isn't running or paused;
+//   - a session can be deleted once it has ended (or before it starts), and
+//     one that is running or paused only goes on, pauses or ends
+//     (liveSessionProblem);
 //   - a session's `host` is whoever writes it; a second session can't be
 //     started while one runs.
 //
@@ -39,7 +42,7 @@
 import * as Y from 'yjs';
 import { readPartLinksFromDoc, readPlacesFromDoc, readRecordsFromDoc, readSidecarCache, OPS_JOBS_KEY, OPS_LOG_KEY, OPS_SESSIONS_KEY, ROLLING_STOCK_KEY, SWITCH_STATES_KEY, TRAINS_KEY } from '@cld/ydoc';
 import { asJob, asSession, mayFlip, mayMove, mayPut, opsReach, reachPlaces, runningSessions, type OpsReach, type OpsSession } from '@cld/parts-catalog/browser';
-import { findStruct, type DecodedUpdate } from './decoded.js';
+import { findStruct, guardWork, type DecodedUpdate } from './decoded.js';
 import { pendingMayLand } from './pending.js';
 
 /** opsProblem's answer for a viewer's update that is simply dropped, as any viewer's was before sessions: not in a running session's crew, or nothing new in it. */
@@ -470,7 +473,9 @@ export function opsProblem(doc: Y.Doc, decoded: DecodedUpdate, layoutId: string,
     if (!placed.structs.some(({ path, s }) => path?.length === 4 && path[1] === TRAINS_KEY && path[2] === id && path[3] === 'cut' && oneValue(s).value === true)) return 'it makes a train, not a cut';
   }
 
-  // What it deletes.
+  // What it deletes. (The records that go whole, looked up for each of their fields: a past session's log is up to 20,000 of them.)
+  const goneWhole = new Set<string>();
+  for (const { path: p } of placed.deletes) if (p?.length === 3) goneWhole.add(`${p[1]}\u0000${p[2]}`);
   for (const { root, path } of placed.deletes) {
     if (runs && (root === null || SHEET_ROOTS.has(root))) return root === null ? 'it deletes something that can’t be placed, while a session runs' : 'a session is running: the map’s sheets are locked (the host pauses it to change them)';
     if (!path) {
@@ -485,7 +490,7 @@ export function opsProblem(doc: Y.Doc, decoded: DecodedUpdate, layoutId: string,
       if (viewer || (of && (of.status === 'running' || of.status === 'paused'))) return 'it deletes an entry of the session log';
       if (path.length === 4 && !written.has(path.join('\u0000')) && liveMap(doc, OPS_LOG_KEY)?.get(id!) instanceof Y.Map) {
         // A field taken out of an entry that stays.
-        const recordGoes = placed.deletes.some((d) => d.path?.length === 3 && d.path[1] === OPS_LOG_KEY && d.path[2] === id);
+        const recordGoes = goneWhole.has(`${OPS_LOG_KEY}\u0000${id}`);
         if (!recordGoes) return 'it changes an entry of the session log';
       }
       continue;
@@ -512,11 +517,72 @@ export function opsProblem(doc: Y.Doc, decoded: DecodedUpdate, layoutId: string,
       continue;
     }
     // A field: only as it is written again, or with its record.
-    const recordGoes = placed.deletes.some((d) => d.path?.length === 3 && d.path[1] === TRAINS_KEY && d.path[2] === id);
+    const recordGoes = goneWhole.has(`${TRAINS_KEY}\u0000${id}`);
     if (!recordGoes && !written.has(path.slice(0, 4).join('\u0000'))) return 'it takes a field away from a train';
     if (!recordGoes && !MOVE_FIELDS.has(field!)) return 'it changes a train’s other fields while a session runs';
   }
   return null;
+}
+
+/** liveSessionProblem's answer when the update needs a copy and `mayCopy` says no: slow the sender down. */
+export const SESSION_COPY_BUDGET_SPENT = 'it needs a copy of the layout to check its sessions, and its sender has used up their copies for now';
+/** What a session that is running or paused can become. */
+const LIVE_NEXT: readonly unknown[] = ['running', 'paused', 'ended'];
+
+/** The items a session's record hangs on: the sessions' map, the record, its status. */
+function sessionItems(doc: Y.Doc, id: string): { map: Y.Item; record: Y.Item; status: Y.Item | undefined } | null {
+  const map = (doc.share.get('meta') as unknown as MetaMap)?._map?.get(OPS_SESSIONS_KEY);
+  const record = (liveMap(doc, OPS_SESSIONS_KEY) as unknown as MetaMap)?._map?.get(id);
+  if (!map || !record || record.deleted || !(record.content instanceof Y.ContentType)) return null;
+  return { map, record, status: (record.content.type as unknown as MetaMap)?._map?.get('status') };
+}
+
+/**
+ * A session can be deleted once it has ended: null when each session that is
+ * running or paused is still there after the update, the same record, and
+ * running, paused or ended; else why not. An update that writes or deletes
+ * any of that, or that can't be told, is worked out on a copy of the layout,
+ * as Yjs will apply it; every other one needs none.
+ */
+export function liveSessionProblem(doc: Y.Doc, decoded: DecodedUpdate, update: Uint8Array, mayCopy?: () => boolean): string | null {
+  const live = roomSessions(doc).filter((s) => s.status === 'running' || s.status === 'paused').flatMap((s) => {
+    const items = sessionItems(doc, s.id);
+    return items ? [{ id: s.id, ...items }] : [];
+  });
+  if (live.length === 0) return null;
+  const deletes = (it: Y.Item | undefined) => !!it && (decoded.ds.clients.get(it.id.client) ?? []).some((r) => r.clock < it.id.clock + it.length && r.clock + r.len > it.id.clock);
+  const placed = place(doc, decoded, false);
+  const touched =
+    placed.unknown ||
+    pendingMayLand(doc, decoded) ||
+    live.some((s) => deletes(s.map) || deletes(s.record) || deletes(s.status)) ||
+    placed.structs.some(({ path }) => path?.[0] === 'meta' && path[1] === OPS_SESSIONS_KEY && (path.length === 2 || (live.some((s) => s.id === path[2]) && (path.length === 3 || path[3] === 'status'))));
+  if (!touched) return null;
+  if (mayCopy && !mayCopy()) return SESSION_COPY_BUDGET_SPENT;
+  guardWork.docCopies += 1;
+  const after = new Y.Doc();
+  try {
+    const state = Y.encodeStateAsUpdate(doc);
+    guardWork.copyBytes += state.length;
+    Y.applyUpdate(after, state);
+    try {
+      Y.applyUpdate(after, update);
+    } catch {
+      // (What Yjs applied before it threw is what the room would keep.)
+    }
+    const same = (a: Y.Item, b: Y.Item) => Y.compareIDs(a.id, b.id);
+    after.getMap('meta');
+    for (const s of live) {
+      const now = sessionItems(after, s.id);
+      if (!now || !same(now.map, s.map) || !same(now.record, s.record)) return 'a session can be deleted once it has ended';
+      if (!now.status || now.status.deleted || !LIVE_NEXT.includes((now.record.content as Y.ContentType & { type: Y.Map<unknown> }).type.get('status'))) return 'a session that is running or paused goes on, pauses or ends';
+    }
+    return null;
+  } catch (err) {
+    return `it can’t be checked against the operating sessions (${String(err).slice(0, 80)})`;
+  } finally {
+    after.destroy();
+  }
 }
 
 /** Whether the update makes session `id` with status 'ended' (and no other). */

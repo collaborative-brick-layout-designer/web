@@ -50,7 +50,7 @@ import { COPY_BUDGET_SPENT, checkGridSizesDecoded, heldValueProblem } from './gr
 import { backgroundUrlProblem } from './backgroundGuard.js';
 import { memberKeyProblem } from './memberGuard.js';
 import { PLACES_COPY_BUDGET_SPENT, placesProblem } from './placesGuard.js';
-import { VIEWER_DROPPED, noteClaims, opsProblemSafe as opsProblem, sessionRuns as opsRuns, type OpsSender } from './opsGuard.js';
+import { SESSION_COPY_BUDGET_SPENT, VIEWER_DROPPED, liveSessionProblem, noteClaims, opsProblemSafe as opsProblem, sessionRuns as opsRuns, type OpsSender } from './opsGuard.js';
 import { readSidecarCache } from '@cld/ydoc';
 import { sharedModulesIn } from '@cld/modules';
 import { LOCK_COPY_BUDGET_SPENT, LOCK_NOT_PUT_BACK, repairShared, sharedLockCheck, type LockBreak } from './sharedGuard.js';
@@ -503,6 +503,18 @@ function takeUpdate(ws: WebSocket, session: DocSession, sender: Sender, update: 
   // by all of them, rather than slowed down by what its own first copy cost.)
   const mayPay = payer.available();
   const mayCopy = () => mayPay;
+  // A session can be deleted once it has ended (ws/opsGuard.ts).
+  const copiedForSessions = guardWork.copyBytes;
+  const badSession = decoded ? liveSessionProblem(session.doc, decoded, update, mayCopy) : null;
+  payer.charge(guardWork.copyBytes - copiedForSessions);
+  if (badSession === SESSION_COPY_BUDGET_SPENT) {
+    slowDown(ws, session, sender, update.length);
+    return false;
+  }
+  if (badSession !== null) {
+    refuseOps(ws, session, sender, update.length, badSession);
+    return false;
+  }
   const copied = guardWork.copyBytes;
   const badGrid = decoded ? checkGridSizesDecoded(session.doc, update, decoded, mayCopy) : null;
   payer.charge(guardWork.copyBytes - copied);
