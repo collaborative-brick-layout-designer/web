@@ -12,6 +12,7 @@ import { eq } from 'drizzle-orm';
 import * as Y from 'yjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultLayoutDoc, decodeDoc, encodeDoc, readSidecarCache, sidecarBlobHash, writeSidecarCache } from '@cld/ydoc';
+import { getPlatformSettings, PLATFORM_SETTINGS_ID } from '../../auth/platformSettings.js';
 import { attachUser } from '../../auth/cookie.js';
 import { registerApiRoutes } from '../all.js';
 import { closeAll } from '../../events/hub.js';
@@ -130,6 +131,44 @@ describe('names of original files', () => {
     await settleExports();
     const { exports } = (await call(ann, 'GET', '/api/me/privacy/exports')).json() as { exports: { downloadUrl: string }[] };
     clean((await call(ann, 'GET', exports[0]!.downloadUrl)).rawPayload);
+  });
+
+  it('the public catalog: published with names, and a version published before is given out with them', async () => {
+    await getPlatformSettings();
+    await db.update(schema.platformSettings).set({ moduleCatalogEnabled: true, layoutCatalogEnabled: true, catalogReview: 'none' }).where(eq(schema.platformSettings.id, PLATFORM_SETTINGS_ID));
+    const old = Buffer.from(encodeDoc(oldDoc()));
+    const copyOf = async (kind: 'layout' | 'module', itemId: string) => {
+      const r = await call(bea, 'POST', `/api/catalog/items/${itemId}/add`, {});
+      expect(r.statusCode, r.body).toBe(201);
+      const { id } = r.json() as { id: string };
+      const t = kind === 'layout' ? schema.layouts : schema.modules;
+      return { id, doc: (await db.select({ doc: t.docSnapshot }).from(t).where(eq(t.id, id)).get())!.doc as Uint8Array };
+    };
+    const items: Record<string, string> = {};
+    const sources = { layout: await oldLayout(), module: ((await call(ann, 'POST', '/api/modules', { title: 'Pier' })).json() as { id: string }).id };
+    await db.update(schema.modules).set({ docSnapshot: old }).where(eq(schema.modules.id, sources.module));
+    for (const kind of ['layout', 'module'] as const) {
+      const r = await call(ann, 'POST', '/api/catalog/submissions', { kind, sourceId: sources[kind], title: 'Pier' });
+      expect(r.statusCode, r.body).toBe(201);
+      items[kind] = (r.json() as { id: string }).id;
+    }
+    for (const v of await db.select().from(schema.catalogItemVersions).all()) clean(v.docSnapshot as Uint8Array);
+
+    // As one published before holds it.
+    await db.update(schema.catalogItemVersions).set({ docSnapshot: old });
+    clean((await call(bea, 'GET', `/api/catalog/items/${items.layout}/snapshot`)).rawPayload);
+    clean((await call(bea, 'GET', `/api/catalog/items/${items.layout}/download`)).rawPayload);
+    clean((await copyOf('layout', items.layout!)).doc);
+    const copy = await copyOf('module', items.module!);
+    clean(copy.doc);
+    expect(names(decodeDoc(copy.doc))).toEqual(NAMES);
+    // "Get the new version".
+    await db.update(schema.catalogItemVersions).set({ version: 2 }).where(eq(schema.catalogItemVersions.itemId, items.module!));
+    await db.update(schema.catalogItems).set({ publicVersion: 2 }).where(eq(schema.catalogItems.id, items.module!));
+    const up = await call(bea, 'POST', `/api/catalog/copies/${copy.id}/update`);
+    expect(up.statusCode, up.body).toBe(200);
+    clean((await db.select().from(schema.modules).where(eq(schema.modules.id, copy.id)).get())!.docSnapshot as Uint8Array);
+    for (const v of await db.select().from(schema.moduleVersions).where(eq(schema.moduleVersions.moduleId, copy.id)).all()) clean(v.docSnapshot as Uint8Array);
   });
 
   it('sent live, everyone else and the database get the name; the sender keeps its undo and gets no edit back', async () => {
