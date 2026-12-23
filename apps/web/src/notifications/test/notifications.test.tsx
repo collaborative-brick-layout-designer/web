@@ -191,6 +191,21 @@ describe('NotificationBell', () => {
     expect(screen.queryByRole('button', { name: 'Let them in' })).toBeNull();
   });
 
+  it('an invite opens what it was for only once it is accepted', async () => {
+    const invite = { type: 'sharing.layout_invite', link: '/editor/l1', groupKey: null, actions: [] as [], doneAt: 5 };
+    items = [
+      item({ ...invite, id: 'a', title: 'Yard', subject: { kind: 'layout_invite', id: 'i1' }, outcome: 'accepted' }),
+      item({ ...invite, id: 'b', title: 'Depot', subject: { kind: 'layout_invite', id: 'i2' }, outcome: 'gone' }),
+      item({ ...invite, id: 'c', title: 'Pier', subject: { kind: 'layout_transfer', id: 'i3' }, outcome: 'declined' }),
+    ];
+    show(<NotificationBell />);
+    fireEvent.click(await screen.findByRole('button', { name: /Notifications/ }));
+    expect((await screen.findByRole('link', { name: /Yard/ })).getAttribute('href')).toBe('/editor/l1');
+    expect(screen.getByText('Depot')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: /Depot/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Pier/ })).toBeNull();
+  });
+
   it('says so when there is nothing', async () => {
     show(<NotificationBell />);
     fireEvent.click(await screen.findByRole('button', { name: /Notifications/ }));

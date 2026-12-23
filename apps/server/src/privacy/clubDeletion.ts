@@ -31,6 +31,7 @@ import { publicName } from '../utils/publicName.js';
 import { backgroundImagePath } from './exportFiles.js';
 import { removeExportsOf } from './exports.js';
 import { privacySettings } from './settings.js';
+import { closeGoneRequests } from '../notifications/notify.js';
 import { clubSharingAfterErase, clubSharingBeforeErase } from '../clubPartners/partners.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -298,6 +299,7 @@ export async function eraseClub(orgId: string, actorId: string | null, how: 'sel
   }
   await removeExportsOf({ kind: 'org', id: org.id });
   await clubSharingAfterErase(sharing, org.name, actorId);
+  await closeGoneRequests();
   await writeAuditEvent({ resourceKind: 'org', resourceId: org.id, userId: actorId, eventType: 'club_erased', payload: { ref, how, counts, heir } });
   void publish({ kind: 'catalog', action: 'delete:club' }, { everyone: true });
   void publish({ kind: 'admin', action: 'delete:club' }, { ownerless: true });

@@ -13,6 +13,8 @@ import { readBbm, readSidecar, writeBbm, writeSidecar, type Sidecar } from '@cld
 import { hashBbmBytes } from '@cld/bbm/hash';
 import { createDefaultLayoutDoc, decodeDoc, encodeDoc, exportBbmFromDoc, exportSidecarFromDoc, importSidecarIntoDoc, readSidecarCache, seedFromBbm, seedFromSidecar, writeSidecarCache } from '@cld/ydoc';
 import { db, schema } from '../db/index.js';
+import { closeGoneRequests } from '../notifications/notify.js';
+import { updatesSettled } from '../notifications/sharedModules.js';
 import { writeAuditEvent } from '../audit/writeAuditEvent.js';
 import { requireUser } from '../auth/cookie.js';
 import { DEMO_USER_ID, isDemoUser } from '../demo/demoAccount.js';
@@ -383,6 +385,9 @@ export async function layoutRoutes(app: FastifyInstance) {
     const snapshot = await db.select({ s: schema.layouts.docSnapshot }).from(schema.layouts).where(eq(schema.layouts.id, req.params.id)).get();
     const trashId = snapshot ? await trashLayout(req.params.id, await currentDocBytes(req.params.id, snapshot.s as Uint8Array), user.id) : null;
     await db.delete(schema.layouts).where(eq(schema.layouts.id, req.params.id));
+    // Its invites and offers went with it: nobody is waited for any more.
+    await closeGoneRequests();
+    await updatesSettled(req.params.id);
     // Shut any open editor sockets; otherwise their next update hits a
     // foreign-key failure against the deleted row.
     await docHub.close(req.params.id);

@@ -101,8 +101,9 @@ function Row({
   const busy = act.isPending || ack.isPending;
   const waiting = n.actions.includes('accept');
   const done = outcomeText(n);
-  // Until a request is answered its thing isn't yours to open yet (an invite's layout).
-  const link = n.link && !waiting ? n.link : null;
+  // An invite's thing (or an offered layout) is yours to open only once you've accepted: not while it waits, nor after it was declined, taken back or went away.
+  const notYours = !!n.doneAt && n.outcome !== 'accepted' && /_invite$|^layout_transfer$/.test(n.subject?.kind ?? '');
+  const link = n.link && !waiting && !notYours ? n.link : null;
   const error = (act.error ?? ack.error ?? read.error ?? unread.error) as Error | null;
 
   const open = () => {
