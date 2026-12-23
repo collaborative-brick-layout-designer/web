@@ -337,8 +337,8 @@ shows its own system notifications instead and doesn't use these routes.
 | Method and path | Body | Answer |
 |---|---|---|
 | `GET /api/push/key` | | `{ enabled, publicKey }` (the public VAPID key; null while push is off) |
-| `GET /api/push/subscriptions` | | `{ subscriptions: [{ id, name, createdAt, lastUsedAt, service }] }` |
-| `POST /api/push/subscriptions` | `{ endpoint, keys: { p256dh, auth }, name? }` (a browser's `PushSubscription.toJSON()`) | 201 `{ id }`; 400 `invalid_endpoint`, `unknown_push_service`, `invalid_keys`; 409 `push_off` |
+| `GET /api/push/subscriptions` | | `{ subscriptions: [{ id, name, createdAt, lastUsedAt, service, here }], signIn, account }` (`here`: the browser asking; `signIn`: an id for its sign-in) |
+| `POST /api/push/subscriptions` | `{ endpoint, keys: { p256dh, auth }, name? }` (a browser's `PushSubscription.toJSON()`) | 201 `{ id, signIn, account }`; 400 `invalid_endpoint`, `unknown_push_service`, `invalid_keys`; 409 `push_off` |
 | `DELETE /api/push/subscriptions/:id` | | `{ ok: true }`; 404 |
 
 Signed-in browsers only (no desktop tokens).
@@ -350,6 +350,11 @@ Signed-in browsers only (no desktop tokens).
   subdomains). The host must resolve only to public addresses, checked when
   saved and again as each connection is made (no private, loopback,
   link-local, CGNAT or multicast address). Redirects are never followed.
+- **They go with the sign-in.** A browser's pop-ups stop when it is signed
+  out (there, from Profile, by a password change or reset, by an admin) or
+  its sign-in runs out: the row is tied to the session (0065). When the same
+  person signs in there again, the page turns them back on without asking.
+  Ones from before 0065 are tied the next time that browser opens the site.
 - At most 10 browsers per person (the oldest goes). A push service answering
   404 or 410 means the browser is gone: it's deleted. Every send times out
   after 10 seconds.

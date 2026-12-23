@@ -88,6 +88,8 @@ export async function privacyRoutes(app: FastifyInstance): Promise<void> {
       const row = await db.select().from(schema.dataExports).where(eq(schema.dataExports.id, req.params.id)).get();
       // Someone else's download is "not found", not "forbidden": it doesn't exist for them.
       if (!row || row.requestedBy !== user.id) return reply.code(404).send({ error: 'not_found' });
+      // One made for a privacy request is about someone else: it's for the site's admins.
+      if (row.subjectKind === 'user' && row.subjectId !== user.id && !user.isGlobalAdmin) return reply.code(404).send({ error: 'not_found' });
       // A club's download holds its members' data: only for someone who
       // still runs the club.
       if (row.subjectKind === 'org' && !(await isClubAdmin(user.id, row.subjectId))) {

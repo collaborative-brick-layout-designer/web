@@ -139,8 +139,15 @@ export async function sessionRoutes(app: FastifyInstance) {
     return { ok: true, signedOut };
   });
 
-  app.post('/api/auth/logout', async (req, reply) => {
+  // `pushEndpoint`: this browser's pop-up address, if it has one, so a
+  // sign-up from before they were tied to a session goes too.
+  app.post<{ Body: { pushEndpoint?: unknown } | undefined }>('/api/auth/logout', async (req, reply) => {
     const token = req.cookies[SESSION_COOKIE];
+    const endpoint = req.body?.pushEndpoint;
+    if (req.user && typeof endpoint === 'string') {
+      const p = schema.pushSubscriptions;
+      await db.delete(p).where(and(eq(p.userId, req.user.id), eq(p.endpoint, endpoint)));
+    }
     if (token) await invalidateSession(token);
     clearSessionCookie(reply);
     return { ok: true };

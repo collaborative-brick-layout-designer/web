@@ -6,8 +6,8 @@
 // SHOTS_DIR=<dir> saves light and dark pictures of the offer and the settings.
 
 import { test, expect, type Page } from '@playwright/test';
-import { signIn, adminSection } from '../helpers';
-import { makeGlobalAdmin, siteSettingsAtDefaults } from '../dbHelpers';
+import { PASS, adminSection, confirmInDialog, ensureUser, fromSettingsMenu, postAuth, signIn } from '../helpers';
+import { givePopUps, makeGlobalAdmin, siteSettingsAtDefaults } from '../dbHelpers';
 
 siteSettingsAtDefaults();
 
@@ -82,4 +82,42 @@ test('the bell offers pop-ups once; Settings has them; the site switch takes the
     await admin.request.patch('/api/admin/settings', { data: { pushEnabled: true } });
     await admin.close();
   }
+});
+
+test('pop-ups stop in a browser that is signed out, from there or from another one', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const email = `npush-two-${ts}@example.com`;
+  await ensureUser(email, 'Two Browsers');
+  const open = async (name: string) => {
+    const ctx = await browser.newContext();
+    expect((await postAuth(ctx.request, '/api/auth/password/login', { email, password: PASS })).ok()).toBe(true);
+    givePopUps((await ctx.cookies()).find((c) => c.name === 'cld_session')!.value, name);
+    return ctx;
+  };
+  const home = await open('Home computer');
+  const club = await open('Club computer');
+  const phone = await open('Old phone');
+  const page = await home.newPage();
+  await page.goto('/settings#notifications');
+  const devices = page.getByTestId('push-device');
+  await expect(devices).toHaveCount(3);
+
+  // Signed out there.
+  const there = await phone.newPage();
+  await there.goto('/');
+  await fromSettingsMenu(there, 'Sign out');
+  await expect(there).toHaveURL(/\/login/);
+  await page.reload();
+  await expect(devices).toHaveCount(2);
+  await expect(devices.filter({ hasText: 'Old phone' })).toHaveCount(0);
+
+  // Signed out from here, on Profile.
+  await page.goto('/profile#devices');
+  await page.getByTestId('browsers').getByRole('button', { name: /^Sign out .*signed in/ }).click();
+  await confirmInDialog(page);
+  await expect(page.getByTestId('browsers').getByRole('listitem')).toHaveCount(1);
+  await page.goto('/settings#notifications');
+  await expect(devices).toHaveCount(1);
+  await expect(devices).toContainText('Home computer (this browser)');
+  for (const c of [home, club, phone]) await c.close();
 });

@@ -677,10 +677,10 @@ export const api = {
     patch<{ ok: true; displayName: string }>('/api/auth/me', { displayName }),
   providers: () =>
     get<{ providers: ProviderInfo[]; passwordEnabled: boolean; demoEnabled?: boolean }>('/api/auth/providers'),
-  logout: () => {
+  logout: (pushEndpoint?: string) => {
     // Signing out on purpose: no "The demo was reset" afterwards.
     forgetDemoVisitor();
-    return post<{ ok: true }>('/api/auth/logout');
+    return post<{ ok: true }>('/api/auth/logout', pushEndpoint ? { pushEndpoint } : undefined);
   },
   /** "Try the demo": open a private demo space for this visitor (JSON, empty object body). */
   tryDemo: () => post<{ ok: true }>('/api/auth/demo', {}),
@@ -1694,8 +1694,8 @@ export const api = {
   // Pop-ups in the browser (Web Push).
   push: {
     key: () => get<{ enabled: boolean; publicKey: string | null }>('/api/push/key'),
-    list: () => get<{ subscriptions: PushDevice[] }>('/api/push/subscriptions'),
-    subscribe: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) => post<{ id: string }>('/api/push/subscriptions', sub),
+    list: () => get<{ subscriptions: PushDevice[]; signIn?: string | null; account?: string }>('/api/push/subscriptions'),
+    subscribe: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }) => post<{ id: string; signIn?: string | null; account?: string }>('/api/push/subscriptions', sub),
     remove: (id: string) => del(`/api/push/subscriptions/${encodeURIComponent(id)}`),
   },
 
@@ -2116,6 +2116,8 @@ export interface PushDevice {
   lastUsedAt: number | null;
   /** The push service's host, e.g. fcm.googleapis.com. */
   service: string;
+  /** It's the browser you're looking from. */
+  here?: boolean;
 }
 
 /** Settings › Notifications (GET/PUT /api/me/notification-settings). */
