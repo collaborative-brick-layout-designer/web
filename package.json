@@ -16,6 +16,7 @@
     "lint": "pnpm -r lint",
     "test": "pnpm -r test",
     "typecheck": "pnpm -r typecheck",
+    "check:push": "scripts/check-push.sh",
     "audit": "pnpm audit --prod",
     "scan:secrets": "gitleaks detect --no-banner --redact -v --config .gitleaks.toml",
     "scan:deps": "go run github.com/google/osv-scanner/v2/cmd/osv-scanner@v2 scan --recursive ./",

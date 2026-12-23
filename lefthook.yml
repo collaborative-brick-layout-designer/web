@@ -22,6 +22,13 @@ pre-commit:
           echo "gitleaks not installed; skipping (install: https://github.com/gitleaks/gitleaks)"
         fi
 
+# Git runs no pre-commit hook for a merge commit; two changes that each
+# compile can still break together.
+pre-merge-commit:
+  commands:
+    typecheck:
+      run: pnpm -r typecheck
+
 commit-msg:
   commands:
     conventional:
@@ -33,7 +40,13 @@ commit-msg:
           exit 1
         fi
 
+# The quick checks first (scripts/check-push.sh); the tests only when they pass.
 pre-push:
+  piped: true
   commands:
+    check:
+      priority: 1
+      run: scripts/check-push.sh
     test:
+      priority: 2
       run: pnpm -r test

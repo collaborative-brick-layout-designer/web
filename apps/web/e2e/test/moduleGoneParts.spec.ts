@@ -6,7 +6,7 @@
 // SHOTS_DIR=<dir> saves light and dark pictures of Sam's panel at the end.
 
 import { test, expect, type Page } from '@playwright/test';
-import { ensureUser, signIn, makeModule } from '../helpers';
+import { ensureUser, signIn, makeModule, panelsLoaded } from '../helpers';
 
 const ts = Date.now();
 const SAM = `gone-sam-${ts}@example.com`;
@@ -94,13 +94,11 @@ test('a part deleted as it is put in a module drops out of the module’s list',
   const alex = await alexCtx.newPage();
   await signIn(alex, ALEX, 'Alex');
   await alex.request.post(`/api/invites/${token}`);
-  const preloaded = alex.waitForResponse((r) => r.url().includes('ModulesPanel'), { timeout: 30000 });
   await alex.goto(`/editor/${id}`);
   await expect(alex.locator('canvas').first()).toBeVisible({ timeout: 15000 });
   await expect.poll(async () => (await bricks(alex)).length, { timeout: 15000 }).toBe(2);
   await openModulesPanel(alex);
-  await preloaded;
-  await alex.waitForLoadState('networkidle');
+  await panelsLoaded(alex);
 
   // At the same instant: Alex makes a module of both parts while Sam deletes one.
   await alexCtx.setOffline(true);

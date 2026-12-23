@@ -772,8 +772,12 @@ git push origin v1.2.0
 
 - Conventional Commits enforced by lefthook + CI (`feat:`, `fix:`,
   `docs:`, `chore:`, etc.)
-- Pre-commit hooks run typecheck + secret scan; pre-push runs the full
-  test suite. Don't bypass with `--no-verify`.
+- Pre-commit hooks run typecheck + secret scan, a merge runs the typecheck
+  too, and pre-push runs the quick checks below, then the full test suite.
+  Don't bypass with `--no-verify`.
+- **`scripts/check-push.sh`** (or `pnpm check:push`) runs what CI fails on
+  first: commit messages, the typecheck and lint. It takes well under a
+  minute. When you push with the hooks off (`LEFTHOOK=0`), run it yourself.
 - New features need tests. The bar for AI-generated additions is
   *higher* than for human-written code, not lower — bring fixtures.
 

@@ -6,7 +6,7 @@
 // - Save to Module library… says "You're offline" and works once back online.
 
 import { test, expect, type Page } from '@playwright/test';
-import { signIn, makeModule, mapMenu } from '../helpers';
+import { signIn, makeModule, mapMenu, panelsLoaded } from '../helpers';
 
 const PART = 'ts_narrowgauge_straight.8';
 
@@ -34,8 +34,6 @@ test('offline: Make a module closes at once and reaches the server when back onl
   await signIn(page, `offline-mod-${ts}@example.com`, 'Offline Builder');
   const res = await page.request.post('/api/layouts', { data: { title: 'Offline modules' } });
   const { id } = (await res.json()) as { id: string };
-  // The editor fetches its panels and dialogs once open, while the Wi-Fi is up.
-  const preloaded = page.waitForResponse((r) => r.url().includes('ModulesPanel'), { timeout: 30000 });
   await page.goto(`/editor/${id}`);
   await expect(page.locator('canvas').first()).toBeVisible({ timeout: 15000 });
   for (let i = 0; i < 2; i++) {
@@ -43,8 +41,8 @@ test('offline: Make a module closes at once and reaches the server when back onl
     await page.locator(`[title*="(${PART})"]`).first().dblclick();
   }
   await expect.poll(() => brickCount(page)).toBe(2);
-  await preloaded;
-  await page.waitForLoadState('networkidle');
+  // The editor fetches its panels and dialogs once open, while the Wi-Fi is up.
+  await panelsLoaded(page);
   await context.setOffline(true);
 
   // Make a module: the dialog closes and says where its library entry is.
