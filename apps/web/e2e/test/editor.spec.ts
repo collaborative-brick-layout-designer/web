@@ -277,18 +277,20 @@ test.describe('editor — layers panel', () => {
     const layersPanel = page.locator('aside', { hasText: 'Sheets' });
     await expect(layersPanel).toBeVisible();
 
-    const countBefore = Number(await layersPanel.locator('span.text-neutral-600').innerText());
+    const sheets = layersPanel.getByRole('listitem');
+    await expect(sheets.first()).toBeVisible();
+    const countBefore = await sheets.count();
 
     await layersPanel.getByTitle('Add a new sheet').click();
     await page.getByRole('button', { name: 'Parts sheet' }).click();
 
-    await expect(layersPanel.locator('span.text-neutral-600')).toHaveText(String(countBefore + 1));
+    await expect(sheets).toHaveCount(countBefore + 1);
 
     // A second "Parts layer" click must add ANOTHER layer, not silently
     // no-op on top of the one that already exists (the original bug).
     await layersPanel.getByTitle('Add a new sheet').click();
     await page.getByRole('button', { name: 'Parts sheet' }).click();
-    await expect(layersPanel.locator('span.text-neutral-600')).toHaveText(String(countBefore + 2));
+    await expect(sheets).toHaveCount(countBefore + 2);
 
     // The two new parts layers get disambiguated default names.
     await expect(layersPanel.getByText('Parts', { exact: true })).toBeVisible();

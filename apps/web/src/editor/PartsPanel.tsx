@@ -17,6 +17,7 @@ import { renameSet } from '../parts/setActions';
 import { HelpButton } from '../help/HelpButton';
 import { hiddenPartNotice, partsInSet, useShowHiddenParts } from './hiddenParts';
 import { useMenuRoles } from '../ui/menu/useMenuRoles';
+import { useOnScreen } from './menuPosition';
 
 interface PartContextMenu {
   part: PartWire;
@@ -84,6 +85,7 @@ export const PartsPanel = memo(function PartsPanel({
   const changedParts = () =>
     Promise.all([qc.invalidateQueries({ queryKey: ['custom-parts'] }), qc.invalidateQueries({ queryKey: ['parts-catalog'] })]);
   const menuRef = useRef<HTMLDivElement>(null);
+  const menuStyle = useOnScreen(menuRef, ctxMenu);
   useMenuRoles(menuRef, !!ctxMenu, ctxMenu ? `Part ${ctxMenu.part.partNumber}` : 'Part', () => setCtxMenu(null));
   // Picture size: the slider, Ctrl/⌘ + wheel or a pinch over the list.
   const [iconSize, setIconSize] = useListIconSize();
@@ -383,6 +385,7 @@ export const PartsPanel = memo(function PartsPanel({
         <PartContextMenuPopup
           ref={menuRef}
           menu={ctxMenu}
+          style={menuStyle}
           onAddToMap={() => { place(ctxMenu.part); setCtxMenu(null); }}
           onShowSetParts={() => {
             setOpenSet(ctxMenu.part);
@@ -436,6 +439,7 @@ function PartContextMenuPopup({
   onRenameSet,
   onDeleteSet,
   onClose,
+  style,
   ref,
 }: {
   menu: PartContextMenu;
@@ -448,13 +452,15 @@ function PartContextMenuPopup({
   onRenameSet: (set: CustomPartSummary) => void;
   onDeleteSet: (set: CustomPartSummary) => void;
   onClose: () => void;
+  /** Where it goes: at the pointer, kept inside the window. */
+  style: React.CSSProperties;
   ref: React.Ref<HTMLDivElement>;
 }) {
   const itemCls = 'block w-full px-3 py-1 text-left text-xs hover:bg-neutral-700 whitespace-nowrap';
   return (
     <div
       ref={ref}
-      style={{ position: 'fixed', left: menu.x, top: menu.y, zIndex: 9999 }}
+      style={style}
       className="min-w-[160px] rounded-lg border border-border bg-panel py-1 shadow-lg"
       onContextMenu={(e) => e.preventDefault()}
     >

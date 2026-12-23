@@ -2,6 +2,7 @@ import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { ClubLogo } from './ClubLogo';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { SignInFirst } from '../auth/signIn';
+import { useEscape } from '../editor/useEscape';
 import { useHashScroll } from '../ui/useHashScroll';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, toBase64, type OrgPartLibrary } from '../api';
@@ -359,6 +360,7 @@ export function OrgUploadPartDialog({ slug, onClose }: { slug: string; onClose: 
   const [error, setError] = useState<string | null>(null);
   const qc = useQueryClient();
 
+  useEscape(onClose);
   const existingCategories = Array.from(
     new Set((catalog.data?.parts ?? []).map((p) => p.category || 'Custom').filter(Boolean))
   ).sort();
@@ -409,6 +411,9 @@ export function OrgUploadPartDialog({ slug, onClose }: { slug: string; onClose: 
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4">
       <form
+        role="dialog"
+        aria-modal="true"
+        aria-label="Upload a club part"
         onSubmit={submit}
         className="w-full max-w-md space-y-3 rounded-lg border border-line bg-panel p-6 text-sm"
       >

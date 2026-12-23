@@ -125,28 +125,28 @@ export function EditRulerDialog({ item, layerId, doc, onClose }: Props) {
             <ColorAlphaInput label="Line color" value={color} onChange={setColor} />
           </Row>
           <Row label="Thickness">
-            <NumberField value={lineThickness} setValue={setLineThickness} step={0.5} min={RULER_LIMITS.lineThickness.min} max={RULER_LIMITS.lineThickness.max} />
+            <NumberField label="Line thickness" value={lineThickness} setValue={setLineThickness} step={0.5} min={RULER_LIMITS.lineThickness.min} max={RULER_LIMITS.lineThickness.max} />
           </Row>
         </fieldset>
 
         <fieldset className="mt-3 space-y-2 rounded-lg border border-line p-3 text-sm">
           <legend className="px-1 text-xs uppercase tracking-wider text-muted">Distance</legend>
           <Row label="Show distance">
-            <input
+            <input aria-label="Show distance"
               type="checkbox"
               checked={displayDistance}
               onChange={(e) => setDisplayDistance(e.target.checked)}
             />
           </Row>
           <Row label="Show unit">
-            <input
+            <input aria-label="Show unit"
               type="checkbox"
               checked={displayUnit}
               onChange={(e) => setDisplayUnit(e.target.checked)}
             />
           </Row>
           <Row label="Unit">
-            <select
+            <select aria-label="Unit"
               value={unit}
               onChange={(e) => setUnit(parseInt(e.target.value, 10))}
               className="rounded-lg border border-border bg-soft px-2 py-1 text-xs"
@@ -163,14 +163,14 @@ export function EditRulerDialog({ item, layerId, doc, onClose }: Props) {
         <fieldset className="mt-3 space-y-2 rounded-lg border border-line p-3 text-sm">
           <legend className="px-1 text-xs uppercase tracking-wider text-muted">Label</legend>
           <Row label="Font">
-            <input
+            <input aria-label="Font"
               value={fontFamily}
               onChange={(e) => setFontFamily(e.target.value)}
               className="rounded-lg border border-border bg-soft px-2 py-1"
             />
           </Row>
           <Row label="Size">
-            <NumberField value={fontSize} setValue={setFontSize} step={1} min={RULER_LIMITS.fontSize.min} max={RULER_LIMITS.fontSize.max} />
+            <NumberField label="Label size" value={fontSize} setValue={setFontSize} step={1} min={RULER_LIMITS.fontSize.min} max={RULER_LIMITS.fontSize.max} />
           </Row>
           <Row label="Style">
             <div className="flex items-center gap-3 text-xs">
@@ -195,7 +195,7 @@ export function EditRulerDialog({ item, layerId, doc, onClose }: Props) {
             <ColorAlphaInput label="Guideline color" value={guidelineColor} onChange={setGuidelineColor} />
           </Row>
           <Row label="Thickness">
-            <NumberField
+            <NumberField label="Guidelines thickness"
               value={guidelineThickness}
               setValue={setGuidelineThickness}
               step={0.5}
@@ -218,14 +218,14 @@ export function EditRulerDialog({ item, layerId, doc, onClose }: Props) {
           <fieldset className="mt-3 space-y-2 rounded-lg border border-line p-3 text-sm">
             <legend className="px-1 text-xs uppercase tracking-wider text-muted">Linear</legend>
             <Row label="Allow offset">
-              <input
+              <input aria-label="Allow offset"
                 type="checkbox"
                 checked={allowOffset}
                 onChange={(e) => setAllowOffset(e.target.checked)}
               />
             </Row>
             <Row label="Offset (studs)">
-              <NumberField value={offsetDistance} setValue={setOffsetDistance} step={0.5} min={-RULER_LIMITS.distance} max={RULER_LIMITS.distance} />
+              <NumberField label="Offset (studs)" value={offsetDistance} setValue={setOffsetDistance} step={0.5} min={-RULER_LIMITS.distance} max={RULER_LIMITS.distance} />
             </Row>
             <Row label="Start">
               <span className="text-xs text-muted">
@@ -258,7 +258,7 @@ export function EditRulerDialog({ item, layerId, doc, onClose }: Props) {
           <fieldset className="mt-3 space-y-2 rounded-lg border border-line p-3 text-sm">
             <legend className="px-1 text-xs uppercase tracking-wider text-muted">Circular</legend>
             <Row label="Radius (studs)">
-              <NumberField value={radius} setValue={setRadius} step={0.5} min={0} max={RULER_LIMITS.distance} />
+              <NumberField label="Radius (studs)" value={radius} setValue={setRadius} step={0.5} min={0} max={RULER_LIMITS.distance} />
             </Row>
             <Row label="Center">
               <span className="text-xs text-muted">
@@ -297,19 +297,21 @@ export function EditRulerDialog({ item, layerId, doc, onClose }: Props) {
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex items-center gap-2">
-      <label className="w-32 text-xs text-muted">{label}</label>
+      <span className="w-32 text-xs text-muted">{label}</span>
       <div className="flex flex-1 items-center gap-2">{children}</div>
     </div>
   );
 }
 
 function NumberField({
+  label,
   value,
   setValue,
   step,
   min,
   max,
 }: {
+  label: string;
   value: number;
   setValue: (v: number) => void;
   step: number;
@@ -319,6 +321,7 @@ function NumberField({
   return (
     <input
       type="number"
+      aria-label={label}
       value={value}
       step={step}
       min={min}

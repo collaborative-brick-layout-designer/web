@@ -4,10 +4,10 @@
 // Draggable by the title bar; resizable by the bottom-right corner handle.
 // Position and size are persisted via `setFloatPos` from `dockLayout.ts`.
 
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { DockZone, FloatPos } from './dockLayout';
-import { PANEL_HELP } from './PanelHost';
+import { PANEL_HELP, PanelMenu } from './PanelHost';
 import { HelpButton } from '../help/HelpButton';
 
 const MIN_W = 180;
@@ -101,12 +101,13 @@ export function FloatingPanel({ panelId, title, pos, onMove, onPosChange, childr
           {PANEL_HELP[panelId] && <HelpButton helpKey={PANEL_HELP[panelId]} target={`[data-panel="${panelId}"]`} />}
         </span>
         <div className="relative flex gap-1">
-          <FloatMenu targets={moveTargets} onSelect={(z) => onMove(panelId, z)} />
+          <PanelMenu title={title} targets={moveTargets} onSelect={(z) => onMove(panelId, z)} buttonClassName="rounded-lg px-1.5 py-0.5 text-[10px] hover:bg-soft" />
           <button
             onMouseDown={(e) => e.stopPropagation()}
             onClick={() => onMove(panelId, 'hidden')}
             className="rounded-lg px-1 py-0.5 text-[10px] leading-none hover:bg-soft"
             title="Close"
+            aria-label={`Hide ${title}`}
           >
             ✕
           </button>
@@ -132,44 +133,3 @@ export function FloatingPanel({ panelId, title, pos, onMove, onPosChange, childr
 
   return createPortal(panel, document.body);
 }
-
-function FloatMenu({
-  targets,
-  onSelect,
-}: {
-  targets: { zone: DockZone; label: string }[];
-  onSelect: (zone: DockZone) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <div className="relative">
-      <button
-        onMouseDown={(e) => e.stopPropagation()}
-        onClick={() => setOpen((v) => !v)}
-        className="rounded-lg px-1.5 py-0.5 text-[10px] hover:bg-soft"
-        title="Dock or hide"
-      >
-        ⋯
-      </button>
-      {open && (
-        <ul
-          className="absolute right-0 top-full z-20 mt-1 w-36 rounded-lg border border-border bg-panel text-xs shadow-sm"
-          onClick={() => setOpen(false)}
-        >
-          {targets.map((t) => (
-            <li key={t.zone}>
-              <button
-                onMouseDown={(e) => e.stopPropagation()}
-                onClick={() => onSelect(t.zone)}
-                className="block w-full px-2 py-1 text-left hover:bg-soft"
-              >
-                {t.label}
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-

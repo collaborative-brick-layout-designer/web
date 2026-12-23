@@ -42,9 +42,9 @@ export interface MenuProps {
 }
 
 const POPOVER_ITEM =
-  'flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs text-ink outline-none hover:bg-soft focus:bg-soft disabled:cursor-default disabled:opacity-40';
+  'flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs text-ink hover:bg-soft focus:bg-soft focus-visible:-outline-offset-2 disabled:cursor-default disabled:opacity-40';
 const SHEET_ITEM =
-  'flex w-full min-h-11 items-center gap-3 px-4 py-2 text-left text-sm text-ink outline-none hover:bg-soft focus-visible:bg-soft disabled:opacity-40';
+  'flex w-full min-h-11 items-center gap-3 px-4 py-2 text-left text-sm text-ink hover:bg-soft focus-visible:bg-soft focus-visible:-outline-offset-2 disabled:opacity-40';
 
 export function Menu({ label, entries, mode = 'auto', buttonClassName, buttonTitle, buttonContent, width = 224, openRequest }: MenuProps) {
   const [open, setOpen] = useState(false);

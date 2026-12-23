@@ -45,6 +45,7 @@ import type { SharedPlaced } from '@cld/modules';
 import type { LayoutSharedModule } from '../api';
 import { useSharedPlaced, useSharedRows } from './SharedModulesHost';
 import { SharedModuleMenu, SharedNote, SharedVersionsDialog } from './SharedModuleRow';
+import { useEscape } from './useEscape';
 
 interface Props {
   doc: Y.Doc;
@@ -83,7 +84,7 @@ export function ModulesPanel({ doc, isViewer, layoutId = null }: Props) {
 
   if (modules.length === 0) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-2 p-3 text-center text-xs text-neutral-600">
+      <div className="flex h-full flex-col items-center justify-center gap-2 p-3 text-center text-xs text-muted">
         No modules in this layout yet. Pick some parts, then make them a module. To use one in other layouts, save it to your Module library from its ⋯ menu.
         {createButton}
       </div>
@@ -96,7 +97,7 @@ export function ModulesPanel({ doc, isViewer, layoutId = null }: Props) {
         <span>Modules</span>
         <span className="flex items-center gap-2">
           {createButton}
-          <span className="text-neutral-600">{modules.length}</span>
+          <span className="text-muted">{modules.length}</span>
         </span>
       </div>
       {/* The list and the summary scroll together, so a short panel still shows its modules first. */}
@@ -255,6 +256,7 @@ function ModuleRow({
       {renaming ? (
         <input
           autoFocus
+          aria-label={`New name for ${module.name}`}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onClick={(e) => e.stopPropagation()}
@@ -282,7 +284,7 @@ function ModuleRow({
               </span>
             )}
             {editingId === module.id && <span className="ml-1 text-xs text-accent-text">editing</span>}
-            <span className="ml-2 text-neutral-600">
+            <span className="ml-2 text-muted">
               {module.members.length} part{module.members.length !== 1 ? 's' : ''}
               {module.sourceFile && !libraryLine && !/^[0-9a-f-]{36}$/.test(module.sourceFile) ? ` — ${module.sourceFile.split(/[\\/]/).pop()}` : ''}
             </span>
@@ -541,6 +543,7 @@ function ModuleMoveDialog({
   onMove: (dx: number, dy: number) => void;
   onClose: () => void;
 }) {
+  useEscape(onClose);
   const [dx, setDx] = useState('0');
   const [dy, setDy] = useState('0');
 
@@ -558,6 +561,9 @@ function ModuleMoveDialog({
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
       <form
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Move module ${moduleName}`}
         onSubmit={submit}
         className="w-72 space-y-3 rounded-lg border border-line bg-panel p-5 text-sm shadow-xl"
         onClick={(e) => e.stopPropagation()}

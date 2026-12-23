@@ -93,7 +93,7 @@ export function settingsMenuGroups(
 }
 
 const ITEM =
-  'flex w-full min-h-11 items-center gap-2 px-4 py-2 text-left text-[15px] font-semibold text-ink hover:bg-soft focus-visible:bg-soft focus-visible:outline-none sm:min-h-9 sm:text-sm pointer-coarse:min-h-11';
+  'flex w-full min-h-11 items-center gap-2 px-4 py-2 text-left text-[15px] font-semibold text-ink hover:bg-soft focus-visible:bg-soft focus-visible:-outline-offset-2 sm:min-h-9 sm:text-sm pointer-coarse:min-h-11';
 
 function Badge({ n, label }: { n: number; label: string }) {
   return (
@@ -207,7 +207,8 @@ export function SettingsMenu({
   const pageBadges = phone ? pages.reduce((n, p) => n + (p.badge ?? 0), 0) : 0;
   const buttonBadge = pageBadges + adminWaiting;
 
-  const items = () => Array.from(menu.current?.querySelectorAll<HTMLElement>('[role=menuitem]') ?? []);
+  // The entries, and the group headings that fold: they are the only way to what is folded.
+  const items = () => Array.from(menu.current?.querySelectorAll<HTMLElement>('[role=menuitem]:not(:disabled), [role=group] > button[aria-expanded]') ?? []);
   const close = useCallback((refocus: boolean) => {
     setOpen(false);
     if (refocus) button.current?.focus();
@@ -315,7 +316,7 @@ export function SettingsMenu({
                   aria-expanded={openGroups.includes(g.id)}
                   aria-controls={`settings-menu-${g.id}-items`}
                   onClick={() => toggleGroup(g.id)}
-                  className="flex min-h-11 w-full items-center gap-2 px-4 text-left text-xs font-bold uppercase tracking-wide text-muted hover:bg-soft sm:min-h-9 pointer-coarse:min-h-11"
+                  className="flex min-h-11 w-full items-center gap-2 px-4 text-left text-xs font-bold uppercase tracking-wide text-muted hover:bg-soft focus-visible:bg-soft focus-visible:-outline-offset-2 sm:min-h-9 pointer-coarse:min-h-11"
                 >
                   <span className="flex-1">{g.title}</span>
                   {!openGroups.includes(g.id) && groupBadge(g) > 0 && <Badge n={groupBadge(g)} label={`${groupBadge(g)} waiting`} />}

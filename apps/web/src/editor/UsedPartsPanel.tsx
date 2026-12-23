@@ -5,6 +5,7 @@
 // Double-click selects all bricks of that part.
 
 import { useOnScreen } from './menuPosition';
+import { useMenuRoles } from '../ui/menu/useMenuRoles';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type * as Y from 'yjs';
 import type { BbmMap } from '@cld/model';
@@ -44,6 +45,7 @@ export function UsedPartsPanel({ doc, budgetLimits = new Map() }: { doc: Y.Doc; 
   const [ctxMenu, setCtxMenu] = useState<{ partNumber: string; x: number; y: number } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuStyle = useOnScreen(menuRef, ctxMenu);
+  useMenuRoles(menuRef, !!ctxMenu, ctxMenu ? `Part ${ctxMenu.partNumber}` : 'Part', () => setCtxMenu(null));
 
   useEffect(() => {
     if (!ctxMenu) return;
@@ -104,7 +106,7 @@ export function UsedPartsPanel({ doc, budgetLimits = new Map() }: { doc: Y.Doc; 
     <aside className="relative flex h-full min-h-0 w-full flex-col bg-panel text-sm">
       <div className="flex items-center justify-between border-b border-line px-2 py-1.5 text-xs uppercase tracking-wider text-muted">
         <span>Used Parts</span>
-        <span className="text-neutral-600">{rows.length} kinds · {total} total</span>
+        <span className="text-muted">{rows.length} kinds · {total} total</span>
       </div>
       <div className="border-b border-line px-2 py-1">
         <input
@@ -113,7 +115,7 @@ export function UsedPartsPanel({ doc, budgetLimits = new Map() }: { doc: Y.Doc; 
           aria-label="Filter used parts"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
-          className="w-full rounded-lg border border-border bg-soft px-2 py-0.5 text-xs outline-hidden placeholder:text-neutral-600"
+          className="w-full rounded-lg border border-border bg-soft px-2 py-0.5 text-xs outline-hidden placeholder:text-muted"
         />
       </div>
       <div className="flex-1 min-h-0 overflow-auto">
@@ -146,7 +148,7 @@ export function UsedPartsPanel({ doc, budgetLimits = new Map() }: { doc: Y.Doc; 
                   <td className="px-2 py-1 font-mono text-neutral-300">{row.partNumber}</td>
                   <td className="px-2 py-1 text-right tabular-nums text-ink">{row.count}</td>
                   {hasBudget && (
-                    <td className={`px-2 py-1 text-right tabular-nums ${limit === undefined ? 'text-neutral-600' : over > 0 ? 'font-semibold text-danger' : 'text-green-500'}`}>
+                    <td className={`px-2 py-1 text-right tabular-nums ${limit === undefined ? 'text-muted' : over > 0 ? 'font-semibold text-danger' : 'text-green-500'}`}>
                       {limit === undefined ? '—' : over > 0 ? `+${over}` : `${row.count}/${limit}`}
                     </td>
                   )}
@@ -156,7 +158,7 @@ export function UsedPartsPanel({ doc, budgetLimits = new Map() }: { doc: Y.Doc; 
             })}
             {sorted.length === 0 && (
               <tr>
-                <td colSpan={hasBudget ? 4 : 3} className="px-2 py-4 text-center text-neutral-600">
+                <td colSpan={hasBudget ? 4 : 3} className="px-2 py-4 text-center text-muted">
                   {rows.length === 0 ? 'No bricks in map' : 'No matches'}
                 </td>
               </tr>

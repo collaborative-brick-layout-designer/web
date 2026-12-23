@@ -69,7 +69,7 @@ test('a placed set says Update available when its set changes, and updates in pl
   // Its right-click menu says so too (the set is still picked).
   const box = (await page.locator('canvas').first().boundingBox())!;
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });
-  await expect(page.getByRole('button', { name: `Update set “${YARD}”` })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: `Update set “${YARD}”` })).toBeVisible();
   await page.keyboard.press('Escape');
 
   // ── Update: the new parts, where the set is, and the bar goes. ──

@@ -328,6 +328,7 @@ function CollaboratorRow({
       <div className="flex items-center gap-2">
         {isOwner && collaborator.role !== 'owner' ? (
           <select
+            aria-label={`What ${collaborator.displayName} can do`}
             value={collaborator.role}
             onChange={(e) => change.mutate(e.target.value as 'viewer' | 'editor')}
             className="rounded-lg border border-border bg-soft px-2 py-1 text-xs"
@@ -504,6 +505,7 @@ function TransferSection({ layoutId }: { layoutId: string }) {
           <input
             type="email"
             required
+            aria-label="Email of the new owner"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="recipient@example.com"
@@ -541,6 +543,7 @@ function TransferSection({ layoutId }: { layoutId: string }) {
             depends on your roles in that club.
           </p>
           <select
+            aria-label="Club"
             value={orgSlug}
             onChange={(e) => setOrgSlug(e.target.value)}
             required

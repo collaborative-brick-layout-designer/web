@@ -121,7 +121,7 @@ export function PreferencesDialog({ onClose }: Props) {
                   </span>
                 </div>
               </div>
-              <p className="mt-1 text-[10px] text-neutral-600">
+              <p className="mt-1 text-[10px] text-muted">
                 Mirrors <code>general/wheelZoomFactor</code>. Default 1.00×. Higher = faster zoom.
               </p>
               {/* PreferencesDialog.cpp:69 budget/defaultInfinite, general/warnBudgetLimitation */}
@@ -170,7 +170,7 @@ export function PreferencesDialog({ onClose }: Props) {
                     onChange={(e) => setUndoStackDepth(parseInt(e.target.value, 10) || 0)}
                     className="w-20 rounded-lg border border-border bg-soft px-2 py-1 text-xs"
                   />
-                  <span className="text-[10px] text-neutral-600">0 = unlimited</span>
+                  <span className="text-[10px] text-muted">0 = unlimited</span>
                 </div>
               </div>
             </div>

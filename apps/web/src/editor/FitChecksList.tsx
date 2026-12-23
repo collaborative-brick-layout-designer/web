@@ -42,7 +42,7 @@ export function FitChecksList({ checks, names, allClear, title = 'Checks' }: Pro
                 className={`mt-1 h-2 w-2 shrink-0 rounded-full ${c.severity === 'error' ? 'bg-red-600' : 'bg-amber-500'}`}
               />
               <span className="min-w-0 flex-1">{checkText(c, names, unit)}</span>
-              <button type="button" className="shrink-0 rounded px-1.5 py-0.5 font-semibold text-accent hover:bg-soft" onClick={() => showSpot(c.at)}>
+              <button type="button" className="shrink-0 rounded px-1.5 py-0.5 font-semibold text-accent-text hover:bg-soft" onClick={() => showSpot(c.at)}>
                 Show me
               </button>
             </li>

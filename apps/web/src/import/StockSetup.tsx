@@ -111,7 +111,7 @@ export function StockSetup({ src, turns, widthStuds, heightStuds, value, onChang
       aria-valuemax={limit}
       aria-valuetext={`${at} studs from the middle`}
       data-testid={`stock-truck-${which}`}
-      className="cursor-ew-resize outline-none focus-visible:[&>circle]:stroke-accent"
+      className="cursor-ew-resize outline-none focus-visible:[&>circle]:stroke-accent-text"
       onPointerDown={down(which)}
       onKeyDown={keys(which, at)}
     >

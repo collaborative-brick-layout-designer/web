@@ -172,7 +172,7 @@ export function CrewView({ view, state, userId, open = false }: Props) {
                               data-crew-row={r.car}
                               data-kind={r.kind}
                               data-changed={lit ? 'true' : undefined}
-                              className={`flex items-center gap-2 rounded px-1 py-0.5 text-xs transition-colors duration-1000 ${lit ? 'bg-amber-200 dark:bg-amber-800' : ''}`}
+                              className={`flex items-center gap-2 rounded px-1 py-0.5 text-xs transition-colors duration-1000 ${lit ? 'bg-amber-100 dark:bg-amber-900' : ''}`}
                             >
                               <span className="min-w-0 flex-1">
                                 <b>{r.action}</b> {r.short} {r.label} · {r.type} · {r.load}

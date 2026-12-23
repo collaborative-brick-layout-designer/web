@@ -178,6 +178,7 @@ export function ModuleLibraryPanel({ doc, isViewer, editingModuleId = null }: Pr
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           placeholder="Filter modules…"
+          aria-label="Filter modules"
           className="min-w-0 flex-1 rounded-lg border border-border bg-soft px-2 py-1 text-xs"
         />
         <IconSizeSlider value={iconSize} onChange={setIconSize} label="Module picture size" className="w-28 shrink-0" />
@@ -347,6 +348,7 @@ function ModuleLibraryRow({
           {editing ? (
             <input
               autoFocus
+              aria-label={`New name for ${module.title}`}
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               onBlur={() => void commitRename()}

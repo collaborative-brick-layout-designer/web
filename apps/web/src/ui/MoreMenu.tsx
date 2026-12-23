@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 export const MORE_ITEM =
-  'flex w-full min-h-11 items-center gap-2 px-3.5 py-2 text-left text-sm hover:bg-soft focus-visible:bg-soft focus-visible:outline-none pointer-fine:min-h-9';
+  'flex w-full min-h-11 items-center gap-2 px-3.5 py-2 text-left text-sm hover:bg-soft focus-visible:bg-soft focus-visible:-outline-offset-2 pointer-fine:min-h-9';
 
 export function MoreMenu({ label = 'More actions', children }: { label?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -40,11 +40,15 @@ export function MoreMenu({ label = 'More actions', children }: { label?: string;
   }, [open]);
 
   function onMenuKey(e: React.KeyboardEvent) {
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    // Tabbing out closes it, like any menu (it stayed open over the page).
+    if (e.key === 'Tab') setOpen(false);
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
     e.preventDefault();
-    const items = Array.from(menu.current?.querySelectorAll<HTMLElement>('[role^=menuitem]') ?? []);
+    // (A tick box's row is its label: the box in it takes the focus.)
+    const items = Array.from(menu.current?.querySelectorAll<HTMLElement>('[role^=menuitem]') ?? []).map((i) => i.querySelector<HTMLElement>('input') ?? i);
     const at = items.indexOf(document.activeElement as HTMLElement);
-    const next = items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length];
+    const to = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    const next = items[to];
     next?.focus();
   }
 
@@ -75,7 +79,10 @@ export function MoreMenu({ label = 'More actions', children }: { label?: string;
           // A choice closes the menu; ticking a box (the template) keeps it open.
           onClick={(e) => {
             if ((e.target as HTMLElement).closest('[data-keep-open]')) return;
-            if ((e.target as HTMLElement).closest('[role^=menuitem]')) setOpen(false);
+            if (!(e.target as HTMLElement).closest('[role^=menuitem]')) return;
+            setOpen(false);
+            // Back to the ⋯ button first, so a dialog the choice opens gives the focus back to it.
+            button.current?.focus({ preventScroll: true });
           }}
           className={`absolute right-0 z-40 w-max min-w-52 max-w-[calc(100vw-2rem)] overflow-hidden rounded-card border border-line bg-panel py-1 text-ink shadow-pop ${
             up ? 'bottom-full mb-1' : 'top-full mt-1'

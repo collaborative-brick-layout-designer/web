@@ -12,6 +12,7 @@ import { GETTING_STARTED } from '../help/guide';
 import { ShortcutList } from '../help/HelpPage';
 import { isPhoneScreen, useTours } from '../tours/TourProvider';
 import { toursFor } from '../tours/tours';
+import { useMenuRoles } from '../ui/menu/useMenuRoles';
 
 export type EditorTask = 'build' | 'room' | 'notes' | 'parts';
 
@@ -72,7 +73,10 @@ export function LayoutNameMenu({
   children?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const ref = useDismiss(open, () => setOpen(false));
+  const close = useCallback(() => setOpen(false), []);
+  const ref = useDismiss(open, close);
+  const menu = useRef<HTMLDivElement>(null);
+  useMenuRoles(menu, open, title, close);
   return (
     <div ref={ref} className="relative min-w-0">
       <button
@@ -87,7 +91,7 @@ export function LayoutNameMenu({
         <Chevron />
       </button>
       {open && (
-        <div role="menu" className={MENU} onClick={() => setOpen(false)}>
+        <div ref={menu} role="menu" className={MENU} onClick={() => setOpen(false)}>
           {credit && (
             <p data-testid="credit" className="max-w-72 break-words px-3.5 pb-1 pt-1.5 text-xs text-muted">
               {credit}

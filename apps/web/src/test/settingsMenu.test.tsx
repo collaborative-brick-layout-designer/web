@@ -215,7 +215,7 @@ describe('Settings menu by keyboard and touch', () => {
     button.focus();
     fireEvent.keyDown(button, { key: 'ArrowDown' });
     const menu = screen.getByRole('menu');
-    const items = within(menu).getAllByRole('menuitem');
+    const items = [...menu.querySelectorAll<HTMLElement>('[role=menuitem], button[aria-expanded]')];
     expect(document.activeElement).toBe(items[0]);
     fireEvent.keyDown(menu, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(items[1]);
@@ -229,6 +229,20 @@ describe('Settings menu by keyboard and touch', () => {
     expect(screen.queryByRole('menu')).toBeNull();
     expect(document.activeElement).toBe(button);
     expect(button.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('the folded groups can be reached and opened with the keyboard alone', () => {
+    localStorage.removeItem('cld:menuOpenGroups');
+    header(USER);
+    fireEvent.keyDown(settingsButton(), { key: 'ArrowDown' });
+    const menu = screen.getByRole('menu');
+    // (Everything but Sign out is in a folded group, and Tab closes the menu.)
+    for (let i = 0; i < 10 && !document.activeElement?.textContent?.startsWith('Account'); i++) fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    const account = within(menu).getByRole('button', { name: /^Account/, expanded: false });
+    expect(document.activeElement).toBe(account);
+    fireEvent.click(account);
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(within(menu).getByRole('menuitem', { name: 'Profile and name' }));
   });
 
   it('ArrowUp on the button opens at the last entry', () => {

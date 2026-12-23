@@ -70,7 +70,7 @@ export function LayersPanel({ map, doc, isViewer }: Props) {
     <aside className="flex h-full min-h-0 w-full flex-col bg-panel text-sm">
       <div className="flex items-center justify-between border-b border-line px-2 py-1.5 text-xs uppercase tracking-wider text-muted">
         <span>Sheets</span>
-        <span className="text-neutral-600">{map.layers.length}</span>
+        <span className="text-muted">{map.layers.length}</span>
       </div>
       <ul className="flex-1 min-h-0 overflow-y-auto">
         {rows.map((layer) => (
@@ -96,6 +96,7 @@ export function LayersPanel({ map, doc, isViewer }: Props) {
               }}
               disabled={!activeLayerId}
               className="rounded-lg px-2 py-0.5 text-xs hover:bg-soft disabled:opacity-30 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+              aria-label="Move the active sheet up"
               title="Move active sheet toward the top"
             >
               ▲
@@ -107,6 +108,7 @@ export function LayersPanel({ map, doc, isViewer }: Props) {
               }}
               disabled={!activeLayerId}
               className="rounded-lg px-2 py-0.5 text-xs hover:bg-soft disabled:opacity-30 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+              aria-label="Move the active sheet down"
               title="Move active sheet toward the bottom"
             >
               ▼
@@ -215,6 +217,12 @@ function LayerRow({
         setShowOptions(true);
       }}
       onKeyDown={(e) => {
+        // Enter or Space makes the focused row the active sheet, as a click does.
+        if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+          e.preventDefault();
+          onActivate();
+          return;
+        }
         // F2 renames the focused row (QListWidget edit trigger).
         if (e.key !== 'F2' || isViewer || editing || fromChildWidget(e.target)) return;
         e.preventDefault();
@@ -234,7 +242,7 @@ function LayerRow({
       data-active={isActive || undefined}
       data-flash={flash || undefined}
       className={
-        'relative cursor-pointer border-b border-line/60 py-1.5 outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent ' +
+        'relative cursor-pointer border-b border-line/60 py-1.5 outline-hidden focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent-text ' +
         // The active sheet: a filled band in the accent color with a thick
         // edge, so it never reads as a hover or a passing pick.
         (isActive
@@ -263,6 +271,7 @@ function LayerRow({
         {editing ? (
           <input
             autoFocus
+            aria-label={`New name for ${shownName}`}
             value={draftName}
             onChange={(e) => setDraftName(e.target.value)}
             onClick={(e) => e.stopPropagation()}
