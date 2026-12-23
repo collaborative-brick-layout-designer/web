@@ -54,7 +54,7 @@ describe('kept copy card', () => {
 
   it('offline changes a running session doesn’t allow: says that, not that the apps can’t read them', () => {
     show('session');
-    expect(screen.getByText(/An operating session is running in this layout/)).toBeTruthy();
+    expect(screen.getByText(/An operating session doesn’t allow the changes you made while you were offline/)).toBeTruthy();
     expect(screen.queryByText(/can't read/)).toBeNull();
   });
 

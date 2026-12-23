@@ -234,7 +234,7 @@ import { annoDragShift, grabSnapCorner, nudgeCorner, snapPoint } from './gridSna
 import { liveSnapReach } from './liveSnapReach';
 import { LAST_LAYOUT_KEY } from '../layouts/reopenLast';
 import { askConfirm, askLeaveUnsaved, askLeaveUnsavedModule } from '../ui/ConfirmDialog';
-import { setLeaveGuard } from './leaveGuard';
+import { guardBack, setLeaveGuard } from './leaveGuard';
 import { creditText } from '../owners/owners';
 import type { Credit } from '../api';
 import { useShallow } from 'zustand/react/shallow';
@@ -953,6 +953,9 @@ function Editor({ layoutId, docState, moduleMode }: { layoutId: string; docState
     setLeaveGuard(() => mayLeaveRef.current());
     return () => setLeaveGuard(null);
   }, []);
+  // So does the browser's Back button: a module isn't saved by itself. (A layout's changes keep sending after you leave.)
+  const backAsks = moduleMode && (isDirty || status.kind === 'offline');
+  useEffect(() => (backAsks ? guardBack(() => mayLeaveRef.current()) : undefined), [backAsks, location.key]);
   useEffect(() => {
     const onLeave = (e: Event) => void leaveRef.current((e as CustomEvent<string>).detail);
     window.addEventListener('cld:leave-editor', onLeave);

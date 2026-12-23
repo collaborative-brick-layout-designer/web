@@ -116,7 +116,7 @@ export const UPDATE_REFUSED =
 
 /** The same for changes made offline that an operating session, started meanwhile, doesn't allow. */
 export const SESSION_REFUSED =
-  "An operating session is running in this layout, and it doesn't allow the changes you made while you were offline, so the layout on the server wasn't changed. Nothing you did is lost: your copy is kept on this page. Save it as a new layout or download it.";
+  "An operating session doesn't allow the changes you made while you were offline (one is running in this layout now, or the one you were in was deleted meanwhile), so the layout on the server wasn't changed. Nothing you did is lost: your copy is kept on this page. Save it as a new layout or download it.";
 
 const UPDATE_REFUSED_REASON = 'unreadable_update';
 

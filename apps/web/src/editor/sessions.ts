@@ -7,7 +7,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import * as Y from 'yjs';
-import { OPS_JOBS_KEY, OPS_LOG_KEY, OPS_SESSIONS_KEY, readRecordsFromDoc, readPartLinksFromDoc, readSidecarCache, readPlacesFromDoc, readSwitchStatesFromDoc, ROLLING_STOCK_KEY, TRAINS_KEY, writeRecord } from '@cld/ydoc';
+import { deleteRecord, OPS_JOBS_KEY, OPS_LOG_KEY, OPS_SESSIONS_KEY, readRecordsFromDoc, readPartLinksFromDoc, readSidecarCache, readPlacesFromDoc, readSwitchStatesFromDoc, ROLLING_STOCK_KEY, TRAINS_KEY, writeRecord } from '@cld/ydoc';
 import {
   asJob,
   asLogEntry,
@@ -34,6 +34,7 @@ export interface SessionState {
   /** The newest that isn't ended (to start or carry on), else null. */
   current: OpsSession | null;
   past: readonly OpsSession[];
+  /** The log of the sessions above (an entry left behind by a session that is gone isn't in it). */
   log: readonly LogEntry[];
   /** What you may move and flip now. */
   reach: OpsReach;
@@ -68,8 +69,10 @@ export function readSessionState(doc: Y.Doc, userId: string, layoutId: string, o
   const running = runningSessions(sessions);
   const jobs = readRecordsFromDoc(doc, OPS_JOBS_KEY).map((r) => ({ ...asJob(r), status: r.status }));
   const reach = opsReach({ sessions, jobs, places: placesForReach(doc), userId, layoutId, owner });
+  const known = new Set(sessions.map((s) => s.id));
   const log = readRecordsFromDoc(doc, OPS_LOG_KEY)
     .map((r) => asLogEntry(r))
+    .filter((e) => known.has(e.session))
     .sort((a, b) => a.at - b.at || cmp(a.id, b.id));
   return {
     sessions,
@@ -112,10 +115,30 @@ export function bannerText(s: SessionState): string {
   return role ? `${s.running.name} running · you’re the ${role}` : `${s.running.name} running · you’re watching`;
 }
 
+/** Whether the log is full: no other session can start. */
+export const logIsFull = (s: Pick<SessionState, 'log'>): boolean => s.log.length >= SESSION_LIMITS.log;
+
+/** What to do about a full log: only a past session's part of it can go, and not while one is paused. */
+export function logFullText(status: string): string {
+  return status === 'paused'
+    ? 'The session log is full. End this session first. Then delete a past session, under Past sessions, to start the next one.'
+    : 'The session log is full. Delete a past session, under Past sessions, to start the next one.';
+}
+
+/** The number for the next session's name: one more than there are, and than any has ("Session 3 — Nov 22"), as deleted ones leave gaps. */
+export function nextSessionNumber(sessions: readonly Readonly<Record<string, unknown>>[]): number {
+  let n = sessions.length;
+  for (const s of sessions) {
+    const m = typeof s.name === 'string' ? /^\D+(\d{1,3}) — /.exec(s.name) : null;
+    if (m) n = Math.max(n, Number(m[1]));
+  }
+  return n + 1;
+}
+
 /** Make a session to set up. One undo step. */
 export function newSession(doc: Y.Doc, copyFrom: OpsSession | null = null, now = Date.now()): string {
   const id = `os-${makeId()}`;
-  const n = readRecordsFromDoc(doc, OPS_SESSIONS_KEY).length + 1;
+  const n = nextSessionNumber(readRecordsFromDoc(doc, OPS_SESSIONS_KEY));
   const date = new Date(now).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   doc.transact(
     () =>
@@ -181,7 +204,8 @@ export function startSession(doc: Y.Doc, id: string, userId: string, layoutId: s
   const s = all.find((x) => x.id === id);
   if (!s || s.status === 'ended' || s.status === 'running') return null;
   if (runningSessions(all).length > 0) return 'A session is running already.';
-  if (readRecordsFromDoc(doc, OPS_LOG_KEY).length >= SESSION_LIMITS.log) return 'The session log is full; remove a past session first.';
+  const known = new Set(all.map((x) => x.id));
+  if (readRecordsFromDoc(doc, OPS_LOG_KEY).filter((e) => known.has(asLogEntry(e).session)).length >= SESSION_LIMITS.log) return logFullText(s.status);
   doc.transact(() => {
     const fields: Record<string, unknown> = { id, status: 'running', host: userId, layout: layoutId };
     if (s.status === 'setup') {
@@ -222,6 +246,27 @@ export function endSession(doc: Y.Doc, id: string, userId: string, carsBack: boo
     if (s.status === 'running' || s.status === 'paused') writeLog(doc, id, userId, 'status', id, s.status, 'ended', carsBack ? 'Every car put back' : '', now);
     writeRecord(doc, OPS_SESSIONS_KEY, { id, status: 'ended', endedAt: now });
   }, SESSION_ORIGIN);
+}
+
+/**
+ * Delete a session that has ended, with its log, in one change; the log
+ * entries of sessions that are gone already go too. Not an undo step: a
+ * session that ran never comes back, and the steps around it stay as they
+ * are. Null when it is gone (also when someone else was first), else why not.
+ */
+export function deleteSession(doc: Y.Doc, id: string): string | null {
+  const all = readRecordsFromDoc(doc, OPS_SESSIONS_KEY).map((r) => asSession(r));
+  if (all.some((s) => s.status === 'running' || s.status === 'paused')) return 'A session is running or paused. End it first, then delete the past one.';
+  const s = all.find((x) => x.id === id);
+  if (s && s.status !== 'ended') return 'Only a session that has ended can be deleted.';
+  const stay = new Set(all.filter((x) => x.id !== id).map((x) => x.id));
+  const gone = readRecordsFromDoc(doc, OPS_LOG_KEY).filter((e) => !stay.has(asLogEntry(e).session));
+  if (!s && gone.length === 0) return null;
+  doc.transact(() => {
+    if (s) deleteRecord(doc, OPS_SESSIONS_KEY, id);
+    for (const e of gone) deleteRecord(doc, OPS_LOG_KEY, e.id);
+  }, SESSION_ORIGIN);
+  return null;
 }
 
 /** Send a job out, or mark it done (or waiting again). One undo step. */

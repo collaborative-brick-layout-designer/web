@@ -16,7 +16,7 @@ import { DocSession } from './docHub.js';
 import { handleMessage, OPS_REFUSED_REASON, type Sender } from './handler.js';
 import { newPace, resetCopyBudgets } from './pacing.js';
 import { opsProblemSafe, roomReach, VIEWER_DROPPED } from './opsGuard.js';
-import { decodeIncoming } from './decoded.js';
+import { decodeIncoming, guardWork } from './decoded.js';
 
 beforeAll(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -771,6 +771,171 @@ describe('the log and the host, for everyone', () => {
     // …but not into a session that is live, nor one that ends later.
     refusedWhole(f, f.person('ed', 'editor'), (d) => (meta(d).get(OPS_LOG_KEY) as Y.Map<unknown>).set('log-10', logEntry('log-10', 'sam', { session: 's-new' })));
     refusedWhole(f, f.person('ed', 'editor'), (d) => rec(d, OPS_SESSIONS_KEY, 's1').set('status', 'running'));
+  });
+
+  describe('a past session deleted with its log, in one change', () => {
+    const remove = (id: string) => (d: Y.Doc) => {
+      (meta(d).get(OPS_SESSIONS_KEY) as Y.Map<unknown>).delete(id);
+      const log = meta(d).get(OPS_LOG_KEY) as Y.Map<Y.Map<unknown>>;
+      for (const [k, e] of [...log.entries()]) if (e.get('session') === id) log.delete(k);
+    };
+    /** A past session `s-old` with `n` log entries, beside s1. */
+    const withPast = (status: string, n: number) => {
+      const r = room(status);
+      r.doc.transact(() => {
+        writeRecord(r.doc, OPS_SESSIONS_KEY, session('s-old', 'ended'));
+        for (let i = 0; i < n; i++) writeRecord(r.doc, OPS_LOG_KEY, { id: `log-old-${i}`, session: 's-old', at: i, by: 'alice', kind: 'move', what: 'cut-can', from: pos('B-can', i), to: pos('B-can', i + 1), note: '' });
+      });
+      return r;
+    };
+    const left = (d: Y.Doc) => [[...(meta(d).get(OPS_SESSIONS_KEY) as Y.Map<unknown>).keys()], [...(meta(d).get(OPS_LOG_KEY) as Y.Map<unknown>).keys()]];
+
+    it('an editor and the owner may, also when the next one has started meanwhile; someone who views can’t', () => {
+      for (const [who, role] of [['ed', 'editor'], ['olga', 'owner']] as const)
+        for (const status of ['ended', 'setup', 'paused', 'running']) {
+          const r = withPast(status, 3);
+          taken(r, r.person(who, role), remove('s-old'));
+          expect(left(r.doc)).toEqual([['s1'], ['log-1']]);
+        }
+      for (const status of ['ended', 'running']) {
+        const r = withPast(status, 3);
+        for (const [who, crew] of [['vic', true], ['vic', false], ['stranger', true]] as const) {
+          r.person(who, 'viewer', { crew }).edit(remove('s-old'));
+          expect(left(r.doc)[0]).toContain('s-old');
+          expect(left(r.doc)[1]).toHaveLength(4);
+        }
+      }
+    });
+
+    it('the log of a session that runs or is paused stays, whoever asks', () => {
+      for (const status of ['running', 'paused'])
+        for (const [who, role] of [['ed', 'editor'], ['eve', 'editor'], ['alice', 'editor'], ['olga', 'owner'], ['vic', 'viewer']] as const) {
+          const r = withPast(status, 1);
+          refusedWhole(r, r.person(who, role), remove('s1'));
+          // …nor along with one that is over.
+          refusedWhole(r, r.person(who, role), (d) => {
+            remove('s-old')(d);
+            (meta(d).get(OPS_LOG_KEY) as Y.Map<unknown>).delete('log-1');
+          });
+        }
+    });
+
+    it('two people deleting the same one: the second changes nothing and isn’t refused', () => {
+      const r = withPast('ended', 3);
+      const [a, b] = [r.person('ed', 'editor'), r.person('olga', 'owner')];
+      expect(a.edit(remove('s-old'))).toBe('');
+      expect(b.edit(remove('s-old'))).toBe('');
+      expect(left(r.doc)).toEqual([['s1'], ['log-1']]);
+    });
+
+    it('20,000 entries go at once, also while the next session runs', () => {
+      for (const status of ['ended', 'running']) {
+        const r = withPast(status, 20_000);
+        const ed = r.person('ed', 'editor');
+        const t = performance.now();
+        expect(ed.edit(remove('s-old'))).toBe('');
+        // (About a second on a slow machine; each entry looked up in all the others took minutes.)
+        expect(performance.now() - t).toBeLessThan(15_000);
+        expect(left(r.doc)).toEqual([['s1'], ['log-1']]);
+      }
+    }, 60_000);
+  });
+
+  describe('a session can be deleted once it has ended', () => {
+    const all = (d: Y.Doc) => meta(d).get(OPS_SESSIONS_KEY) as Y.Map<unknown>;
+    const log = (d: Y.Doc) => meta(d).get(OPS_LOG_KEY) as Y.Map<unknown>;
+    const status = (v: unknown) => (d: Y.Doc) => rec(d, OPS_SESSIONS_KEY, 's1').set('status', v);
+    const people = [['alice', 'editor'], ['olga', 'owner'], ['ed', 'editor'], ['eve', 'editor'], ['vic', 'viewer']] as const;
+    const shapes: [string, (d: Y.Doc) => void][] = [
+      ['its record', (d) => all(d).delete('s1')],
+      ['its record with its log', (d) => { all(d).delete('s1'); log(d).delete('log-1'); }],
+      ['its record replaced by the same one', (d) => all(d).set('s1', new Y.Map(Object.entries(session('s1', 'running'))))],
+      ['its record replaced by one that has ended', (d) => all(d).set('s1', new Y.Map(Object.entries(session('s1', 'ended'))))],
+      ['its record replaced by a plain value', (d) => all(d).set('s1', session('s1', 'running'))],
+      ['no status', (d) => rec(d, OPS_SESSIONS_KEY, 's1').delete('status')],
+      ['a status set, then none', (d) => { status('paused')(d); rec(d, OPS_SESSIONS_KEY, 's1').delete('status'); }],
+      ['back to setting up', status('setup')],
+      ['a status that is none', status('x')],
+      ['a status that is a map', (d) => status(new Y.Map())(d)],
+      ['the sessions gone', (d) => meta(d).delete(OPS_SESSIONS_KEY)],
+      ['the sessions replaced', (d) => meta(d).set(OPS_SESSIONS_KEY, new Y.Map())],
+      ['the sessions replaced by a plain value', (d) => meta(d).set(OPS_SESSIONS_KEY, {})],
+      ['its record deleted after other edits', (d) => { rec(d, WAYBILLS_KEY, 'w1').set('to1', 'pl-can'); all(d).set('s2', new Y.Map(Object.entries(session('s2', 'setup')))); all(d).delete('s1'); }],
+    ];
+    it.each(shapes)('not while it runs or is paused: %s', (_what, fn) => {
+      for (const live of ['running', 'paused'])
+        for (const [who, role] of people) {
+          const r = room(live);
+          refusedWhole(r, r.person(who, role), fn);
+        }
+    });
+
+    it('nor with an offline copy that comes back, or in parts that arrive the wrong way round', () => {
+      for (const live of ['running', 'paused']) {
+        // Deleted offline, while the layout went on.
+        const r = room(live);
+        const ed = r.person('ed', 'editor');
+        ed.d.transact(() => rec(ed.d, WAYBILLS_KEY, 'w1').set('to1', 'pl-can'));
+        ed.d.transact(() => all(ed.d).delete('s1'));
+        expect(r.person('olga', 'owner').edit((d) => rec(d, WAYBILLS_KEY, 'w1').set('note1', 'x'))).toBe('');
+        ed.sync();
+        const before = json(r.doc);
+        expect(ed.sendBytes(Y.encodeStateAsUpdate(ed.d, Y.encodeStateVector(r.doc)))).toBe(OPS_REFUSED_REASON);
+        expect(json(r.doc)).toBe(before);
+        // The second of two changes first, then the one before it.
+        const q = room(live);
+        const eve = q.person('ed', 'editor');
+        const sent: Uint8Array[] = [];
+        eve.d.on('update', (u: Uint8Array) => void sent.push(u));
+        eve.d.transact(() => meta(eve.d).set('a', 1));
+        eve.d.transact(() => all(eve.d).set('s1', new Y.Map(Object.entries(session('s1', 'setup')))));
+        eve.sendBytes(sent[1]!);
+        eve.sendBytes(sent[0]!);
+        expect(rec(q.doc, OPS_SESSIONS_KEY, 's1').get('status')).toBe(live);
+        expect(log(q.doc).has('log-1')).toBe(true);
+      }
+    });
+
+    it('the host and the owner pause, carry on and end it as before, also several at once from an offline copy', () => {
+      for (const [who, role] of [['alice', 'editor'], ['olga', 'owner']] as const) {
+        const r = room();
+        const host = r.person(who, role);
+        taken(r, host, status('paused'));
+        taken(r, host, (d) => { status('running')(d); rec(d, OPS_SESSIONS_KEY, 's1').set('host', who); });
+        const sv = Y.encodeStateVector(host.d);
+        for (const s of ['paused', 'running', 'ended']) host.d.transact(() => status(s)(host.d));
+        expect(host.sendBytes(Y.encodeStateAsUpdate(host.d, sv))).toBe('');
+        expect(rec(r.doc, OPS_SESSIONS_KEY, 's1').get('status')).toBe('ended');
+        // Over: now it can go, with its log.
+        taken(r, host, (d) => { all(d).delete('s1'); log(d).delete('log-1'); });
+      }
+      // Both at once: one pauses it, the other ends it.
+      const r = room();
+      const [a, b] = [r.person('alice', 'editor'), r.person('olga', 'owner')];
+      expect(a.edit(status('paused'))).toBe('');
+      expect(b.edit(status('ended'))).toBe('');
+      expect(['paused', 'ended']).toContain(rec(r.doc, OPS_SESSIONS_KEY, 's1').get('status'));
+    });
+
+    it('one that is only set up can be changed and deleted, also beside one that is paused', () => {
+      const r = room('setup');
+      taken(r, r.person('ed', 'editor'), (d) => rec(d, OPS_SESSIONS_KEY, 's1').set('name', 'Friday'));
+      taken(r, r.person('ed', 'editor'), (d) => all(d).delete('s1'));
+      const p = room('paused');
+      taken(p, p.person('ed', 'editor'), (d) => all(d).set('s2', new Y.Map(Object.entries(session('s2', 'setup', { host: '' })))));
+      taken(p, p.person('ed', 'editor'), (d) => rec(d, OPS_SESSIONS_KEY, 's1').set('name', 'Friday'));
+      taken(p, p.person('ed', 'editor'), (d) => all(d).delete('s2'));
+    });
+
+    it('needs a copy of the layout only for an update that writes a live session', () => {
+      const r = room('paused');
+      const ed = r.person('ed', 'editor');
+      const copies = guardWork.docCopies;
+      expect(ed.edit((d) => rec(d, WAYBILLS_KEY, 'w1').set('to1', 'pl-can'))).toBe('');
+      expect(guardWork.docCopies).toBe(copies);
+      expect(r.person('alice', 'editor').edit(status('ended'))).toBe('');
+      expect(guardWork.docCopies).toBe(copies + 1);
+    });
   });
 
   it('whoever starts a session is its host', () => {
