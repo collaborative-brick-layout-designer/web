@@ -46,7 +46,8 @@ test('an invite answered another way stops waiting, and a club’s download is o
   await a.getByTestId('export-row').getByRole('link', { name: 'Download' }).click();
   expect((await got).suggestedFilename()).toMatch(/\.zip$/);
   await a.getByTestId('notification-bell').click();
-  await expect(ready.getByTestId('notification-outcome')).toHaveText(/No longer waiting/);
+  await expect(ready).toHaveAttribute('data-read', 'yes');
+  await expect(a.getByTestId('notification-badge')).toHaveCount(0);
   await annCtx.close();
   await beaCtx.close();
 });
