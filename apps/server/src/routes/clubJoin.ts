@@ -39,6 +39,7 @@ import { getMembership, loadOrgBySlug } from './orgs.js';
 import { clubAccessMap } from '../access/clubPermissions.js';
 import { hears } from '../access/clubNotices.js';
 import { type ClubRole } from '../access/clubRoles.js';
+import { ownsEmail } from '../auth/users.js';
 import { publicName } from '../utils/publicName.js';
 import { perPerson } from '../utils/rateLimits.js';
 import { notify, notifyClub, resolve } from '../notifications/notify.js';
@@ -172,10 +173,14 @@ export async function clubJoinRoutes(app: FastifyInstance): Promise<void> {
     },
   );
 
-  /** In the club now: invites to it still waiting for them are answered too. */
+  /**
+   * In the club now: invites to it still waiting for them are answered too
+   * (accepting one as a member changes nothing, routes/orgInvites.ts). Only
+   * for an address that is theirs, as accepting one asks.
+   */
   const closeInvites = async (orgId: string, userId: string): Promise<void> => {
-    const u = await db.select({ email: schema.users.email }).from(schema.users).where(eq(schema.users.id, userId)).get();
-    if (!u) return;
+    const u = await db.select().from(schema.users).where(eq(schema.users.id, userId)).get();
+    if (!u || !(await ownsEmail(u))) return;
     const i = schema.orgInvites;
     const gone = await db
       .delete(i)

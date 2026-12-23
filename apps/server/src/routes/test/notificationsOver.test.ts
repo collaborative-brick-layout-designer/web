@@ -157,6 +157,14 @@ describe('notifications that are over', () => {
     expect(await count(cat)).toMatchObject({ waiting: 0 });
   });
 
+  it('an invite to an address the person hasn’t confirmed is left as it is', async () => {
+    expect((await call(ann, 'POST', '/api/orgs/arklug/invites', { email: 'cat@example.com', role: 'member' })).statusCode).toBe(200);
+    await db.update(schema.users).set({ emailProvenAt: null }).where(eq(schema.users.id, cat.id));
+    await call(ann, 'PATCH', '/api/orgs/arklug', { joinPolicy: 'open' });
+    expect((await call(cat, 'POST', '/api/orgs/arklug/join', {})).json()).toMatchObject({ status: 'member' });
+    expect(await db.select().from(schema.orgInvites).all()).toHaveLength(1);
+  });
+
   it('a pop-up about an invite opens where it is answered, not a page that isn’t theirs yet', () => {
     const n = { id: 'n', title: 't', body: '', link: '/editor/l1' };
     for (const subjectKind of ['layout_invite', 'module_invite', 'part_invite', 'org_invite', 'layout_transfer']) expect(payloadFor({ ...n, subjectKind }).link).toBe('/notifications');
