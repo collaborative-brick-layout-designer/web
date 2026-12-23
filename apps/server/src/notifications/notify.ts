@@ -10,7 +10,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { db, schema } from '../db/index.js';
+import { db, schema, sqlite } from '../db/index.js';
 import { publish } from '../events/audience.js';
 import { clubAudience, type ClubNotice } from '../access/clubNotices.js';
 import { clubMembersAccess } from '../access/clubPermissions.js';
@@ -180,6 +180,56 @@ export async function resolve(subject: Subject, outcome: Outcome, by: string | n
     hintNotifications(open.map((o) => o.userId));
   } catch (err) {
     logError('[notifications] could not close a request’s notifications', err);
+  }
+}
+
+/**
+ * The requests a notification can be about, by table: one whose row is gone
+ * (its layout, module, part or club was deleted or changed hands, its sender
+ * left the site) or that ran out waits for nobody any more. An accepted one
+ * stays in its table, so it isn't taken for gone.
+ */
+const REQUEST_TABLES: Record<string, { table: string; expires?: true }> = {
+  org_invite: { table: 'org_invites', expires: true },
+  layout_invite: { table: 'layout_invites', expires: true },
+  module_invite: { table: 'module_invites', expires: true },
+  part_invite: { table: 'custom_part_invites', expires: true },
+  layout_transfer: { table: 'layout_transfers', expires: true },
+  join_request: { table: 'org_join_requests' },
+  partner_request: { table: 'club_partner_requests' },
+  module_offer: { table: 'module_club_offers' },
+};
+
+/**
+ * Close the notifications about requests that went away without an answer
+ * ('gone'), so they stop counting as waiting. Called after what can take
+ * requests with it, and by the hourly clean-up for those that ran out.
+ */
+export async function closeGoneRequests(now = new Date()): Promise<number> {
+  try {
+    const open: { id: string; userId: string }[] = [];
+    for (const [kind, { table, expires }] of Object.entries(REQUEST_TABLES)) {
+      open.push(
+        ...(sqlite
+          .prepare(
+            `SELECT n.id, n.user_id AS userId FROM notifications n
+              WHERE n.subject_kind = ? AND n.done_at IS NULL
+                AND NOT EXISTS (SELECT 1 FROM ${table} r WHERE r.id = n.subject_id${expires ? ' AND (r.accepted_at IS NOT NULL OR r.expires_at > ?)' : ''})`,
+          )
+          .all(...(expires ? [kind, now.getTime()] : [kind])) as { id: string; userId: string }[]),
+      );
+    }
+    for (let i = 0; i < open.length; i += 400) {
+      db.update(schema.notifications)
+        .set({ doneAt: now, outcome: 'gone' })
+        .where(inArray(schema.notifications.id, open.slice(i, i + 400).map((o) => o.id)))
+        .run();
+    }
+    hintNotifications(open.map((o) => o.userId));
+    return open.length;
+  } catch (err) {
+    logError('[notifications] could not close the notifications of requests that are gone', err);
+    return 0;
   }
 }
 

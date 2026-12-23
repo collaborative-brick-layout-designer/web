@@ -6,9 +6,22 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { Awareness } from 'y-protocols/awareness';
+import * as encoding from 'lib0/encoding';
+import * as syncProtocol from 'y-protocols/sync';
 
 type Handler = (arg: unknown) => void;
 const providers: FakeProvider[] = [];
+
+class FakeSocket extends EventTarget {
+  sent: Uint8Array[] = [];
+  send(b: Uint8Array): void {
+    this.sent.push(b);
+  }
+  /** The server's sync step 2: it has handled all that was sent before. */
+  answer(): void {
+    this.dispatchEvent(new MessageEvent('message', { data: new Uint8Array([0, 1, 0]).buffer }));
+  }
+}
 
 class FakeProvider {
   handlers = new Map<string, Handler[]>();
@@ -17,7 +30,7 @@ class FakeProvider {
   _awarenessUpdateHandler = (): void => undefined;
   wsconnected = true;
   synced = false;
-  ws: { bufferedAmount: number } | null = { bufferedAmount: 0 };
+  ws = new FakeSocket();
   disconnected = false;
   destroyed = false;
   constructor(
@@ -119,7 +132,10 @@ describe('switching layouts', () => {
     // Back online: A's provider resyncs A (its step 2 carries the edit).
     a.wsconnected = true;
     act(() => a.emit('sync', true));
-    act(() => vi.advanceTimersByTime(200));
+    // (Sent, but not taken yet: the server may still refuse it.)
+    act(() => vi.advanceTimersByTime(5000));
+    expect(a.destroyed).toBe(false);
+    act(() => a.ws.answer());
     expect(a.destroyed).toBe(true);
     expect(layoutsStillSending()).toEqual([]);
     expect(b.doc.getArray('layers').toArray()).toEqual([]);
@@ -299,6 +315,63 @@ describe('switching layouts', () => {
     expect(copy?.why).toBe('session');
     expect(copy?.doc.getArray('layers').toArray()).toEqual(['offline-edit']);
     dropRefusedCopy(copy!.key);
+  });
+
+  // The server's copy comes back first ('sync'), and only then does it read
+  // the edits made offline and refuse them: the page loaded the layout
+  // again, and they were gone.
+  it('offline changes a session refuses after the connection is back in step are kept too', () => {
+    const { result, unmount } = renderHook(() => useLayoutDoc('F'));
+    const p = providers.at(-1)!;
+    act(() => p.emit('sync', true));
+    p.wsconnected = false;
+    act(() => p.emit('sync', false));
+    act(() => addLayer(p.doc, 'offline-edit'));
+    p.wsconnected = true;
+    act(() => p.emit('sync', true));
+    act(() => p.emit('connection-close', { code: 1008, reason: 'ops_refused' }));
+    expect(result.current.loadError?.message).toMatch(/An operating session doesn't allow the changes/);
+    unmount();
+    expect(useRefusedCopies.getState().copies).toMatchObject([{ layoutId: 'F', why: 'session' }]);
+    expect(useRefusedCopies.getState().copies[0]!.doc.getArray('layers').toArray()).toEqual(['offline-edit']);
+  });
+
+  it('a layout left just after the connection came back keeps what the server then refuses', () => {
+    const { rerender, unmount } = renderHook(({ id }) => useLayoutDoc(id), { initialProps: { id: 'A' } });
+    const a = providers.at(-1)!;
+    act(() => a.emit('sync', true));
+    a.wsconnected = false;
+    act(() => a.emit('sync', false));
+    act(() => addLayer(a.doc, 'offline-edit'));
+    a.wsconnected = true;
+    act(() => a.emit('sync', true));
+    rerender({ id: 'B' });
+    expect(layoutsStillSending()).toEqual(['A']);
+    act(() => a.emit('connection-close', { code: 1008, reason: 'ops_refused' }));
+    expect(layoutsStillSending()).toEqual([]);
+    expect(useRefusedCopies.getState().copies).toMatchObject([{ layoutId: 'A', why: 'session' }]);
+    unmount();
+  });
+
+  it('once the server has taken them, nothing is unsent any more', () => {
+    const { unmount } = renderHook(() => useLayoutDoc('F'));
+    const p = providers.at(-1)!;
+    act(() => p.emit('sync', true));
+    p.wsconnected = false;
+    act(() => p.emit('sync', false));
+    act(() => addLayer(p.doc, 'offline-edit'));
+    p.wsconnected = true;
+    act(() => p.emit('sync', true));
+    // It asks with a sync step 1 holding this page's state, as y-protocols writes one.
+    const enc = encoding.createEncoder();
+    encoding.writeVarUint(enc, 0);
+    syncProtocol.writeSyncStep1(enc, p.doc);
+    expect([...p.ws.sent.at(-1)!]).toEqual([...encoding.toUint8Array(enc)]);
+    act(() => p.ws.answer());
+    act(() => p.emit('connection-close', { code: 4404, reason: 'access_revoked' }));
+    unmount();
+    expect(useRefusedCopies.getState().copies).toEqual([]);
+    expect(p.destroyed).toBe(true);
   });
 
   it('a refusal before the layout arrived has nothing to keep', () => {

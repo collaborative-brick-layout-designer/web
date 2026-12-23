@@ -21,6 +21,7 @@ import { db, loginAs, resetDb, schema } from '../../test/helpers.js';
 import { docHub } from '../../ws/docHub.js';
 import { forgetLayout, syncLayoutSharedModules } from '../../sharedModules/placed.js';
 import { eraseClub } from '../../privacy/clubDeletion.js';
+import { eraseUser } from '../../privacy/accountDeletion.js';
 import { collectOrgData, collectUserData } from '../../privacy/collect.js';
 import { contents, place, type Part } from '../../test/sharedWorld.js';
 import { ASK_AGAIN_AFTER_MS } from '../../clubPartners/partners.js';
@@ -360,6 +361,34 @@ describe('partner clubs and module offers', () => {
     expect(req.club.name).toBe('Train Club');
     await call(w.eve, 'POST', `/api/orgs/${hidden.slug}/partner-requests/${req.id}/accept`);
     expect((await partners(w.max, w.train.slug)).partners.map((p) => p.name)).toEqual(['Secret Society']);
+  });
+
+  it('moving everything out of a club first: the copies in its layouts follow the new owners', async () => {
+    const w = await world();
+    const crane = await clubModule(w.tina, w.train.slug, 'Crane');
+    const plan = await layout({ ownerOrgId: w.train.id }, w.tina.id, (doc) => place(doc, { placedId: 'p', moduleId: crane, version: 1, bytes: contents(V1), placement: { degrees: 0, x: 0, y: 0 } }));
+    expect(await placedState(plan)).toEqual(['shared']);
+    const move = (kind: string) => call(w.tina, 'POST', `/api/orgs/${w.train.slug}/move-all`, { kind, toUserId: w.max.id });
+    // The layout is Max's, the module still the club's.
+    expect((await move('layouts')).json()).toMatchObject({ moved: 1 });
+    expect(await placedState(plan)).toEqual(['unshared']);
+    // Both are Max's.
+    expect((await move('modules')).json()).toMatchObject({ moved: 1 });
+    expect(await placedState(plan)).toEqual(['shared']);
+  });
+
+  it('a club that goes with its only member’s account: the same for its modules’ copies and its partners', async () => {
+    const w = await partnered();
+    const crane = await clubModule(w.tina, w.train.slug, 'Crane');
+    expect((await call(w.tina, 'POST', `/api/modules/${crane}/club-shares`, { orgSlug: w.lug.slug })).statusCode).toBe(201);
+    const plan = await layout({ ownerOrgId: w.lug.id }, w.rita.id, (doc) => place(doc, { placedId: 'p', moduleId: crane, version: 1, bytes: contents(V1), placement: { degrees: 0, x: 0, y: 0 } }));
+    expect(await placedState(plan)).toEqual(['shared']);
+    // Everyone else has left Train Club.
+    for (const who of [w.max, w.pat]) expect((await call(who, 'DELETE', `/api/orgs/${w.train.slug}/members/${who.id}`)).statusCode).toBe(200);
+    await eraseUser(w.tina.id, 'self', null);
+    expect(await db.select().from(schema.orgs).where(eq(schema.orgs.id, w.train.id)).get()).toBeUndefined();
+    expect(await placedState(plan)).toEqual(['gone']);
+    expect((await notes(w.lug.id)).some((n) => n.startsWith('Train Club was deleted, so your clubs are no longer partners.'))).toBe(true);
   });
 
   it('the privacy downloads hold partnerships and offers', async () => {

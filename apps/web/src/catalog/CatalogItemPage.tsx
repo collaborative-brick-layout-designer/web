@@ -17,7 +17,7 @@ import { AddDialog, KIND_LABEL, summaryText } from './CatalogPage';
 import { AddToCollectionDialog, type CollectionTarget } from './AddToCollection';
 import { ItemCoverDialog } from './ItemCover';
 import { TrustedBadge } from './TrustedBadge';
-import { useIsDemo } from './ShareToCatalog';
+import { useIsDemo, useWithdrawFromCatalog } from './ShareToCatalog';
 import { LoadFailed } from '../ui/LoadFailed';
 import { CopyLinkButton } from '../layouts/ShareDialog';
 
@@ -105,7 +105,9 @@ function InfoPanel({ item, signedIn }: { item: CatalogItem & { club?: { slug: st
   const [toCollection, setToCollection] = useState<CollectionTarget | null>(null);
   const [cover, setCover] = useState(false);
   const mine = useQuery({ queryKey: ['catalog-mine'], queryFn: api.catalog.mine, enabled: signedIn });
-  const isMine = !!mine.data?.items.some((i) => i.id === item.id);
+  const myItem = mine.data?.items.find((i) => i.id === item.id);
+  const isMine = !!myItem;
+  const withdraw = useWithdrawFromCatalog();
   const start = useMutation({
     mutationFn: () => api.catalog.add(item.id),
     onSuccess: (r) => navigate(`/?newLayoutVenue=${encodeURIComponent(r.id)}`),
@@ -162,6 +164,17 @@ function InfoPanel({ item, signedIn }: { item: CatalogItem & { club?: { slug: st
                   {isMine && (
                     <button type="button" className={btn} onClick={() => setCover(true)}>
                       Cover picture…
+                    </button>
+                  )}
+                  {myItem?.canWithdraw && (
+                    <button
+                      type="button"
+                      className={btn}
+                      onClick={async () => {
+                        if (await withdraw(item.id, item.title, 'Copies people already added keep working.')) navigate('/catalog');
+                      }}
+                    >
+                      Withdraw from the catalog
                     </button>
                   )}
                 </>

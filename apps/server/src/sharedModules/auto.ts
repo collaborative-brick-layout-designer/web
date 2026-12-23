@@ -19,7 +19,7 @@ import { partGeometry } from '../routes/parts.js';
 import { applyVersion } from './apply.js';
 import { stateFor } from './placed.js';
 import { AUTO_UPDATE_EVENT, type AutoUpdatePayload } from './visits.js';
-import { notifyUpdatedAutomatically } from '../notifications/sharedModules.js';
+import { notifyUpdatedAutomatically, updatesSettled } from '../notifications/sharedModules.js';
 
 interface Logger {
   log: { warn: (obj: object, msg?: string) => void; error: (obj: object, msg?: string) => void };
@@ -114,6 +114,7 @@ async function run(app: Logger, moduleId: string, onlyLayout?: string): Promise<
       const now = await ownerOfResource('layout', layoutId);
       await publish({ kind: 'layout', ...(now?.owner ? { owner: now.owner } : {}), id: layoutId, action: 'shared-module-updated' });
       await notifyUpdatedAutomatically(layoutId, lib.title, lib.latestVersion);
+      await updatesSettled(layoutId);
     }
   }
 }

@@ -8,12 +8,14 @@
 //   - clubs whose waiting time is over: deleted (clubDeletion.ts)
 //   - old sign-ins, invites, audit addresses, records (retention.ts)
 //   - Recently deleted layouts, modules and venues past their 30 days (trash/trash.ts)
+//   - notifications about invites that ran out, or whose layout, module or club went: closed (notifications/notify.ts)
 
 import { purgeExpiredExports } from './exports.js';
 import { eraseDueAccounts } from './accountDeletion.js';
 import { eraseDueClubs } from './clubDeletion.js';
 import { purgeRetention, type RetentionResult } from './retention.js';
 import { purgeTrash } from '../trash/trash.js';
+import { closeGoneRequests } from '../notifications/notify.js';
 
 export interface PrivacyTickResult {
   exportsPurged: number;
@@ -30,6 +32,7 @@ export async function privacyTick(now: Date = new Date()): Promise<PrivacyTickRe
   const exportsPurged = await purgeExpiredExports(now);
   const retention = await purgeRetention(now);
   const trashErased = await purgeTrash(now);
+  await closeGoneRequests(now);
   return { exportsPurged, accountsErased, clubsErased, trashErased, retention };
 }
 

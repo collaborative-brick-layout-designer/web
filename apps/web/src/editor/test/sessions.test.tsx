@@ -139,8 +139,19 @@ describe('the Session tab', () => {
     expect(screen.getByText(/owner or an editor sets up sessions/)).toBeTruthy();
     tab(doc, 'alice', true).unmount();
     const r = tab(doc, 'alice', true);
+    expect(r.getByTestId('ops-session-new').textContent).toBe('Start your first session');
     fireEvent.click(r.getByTestId('ops-session-new'));
     expect(sessionOf(doc).status).toBe('setup');
+  });
+
+  it('with past sessions listed, the button isn’t for a first one', () => {
+    const doc = layout();
+    const id = newSession(doc);
+    startSession(doc, id, 'alice', 'lay-1');
+    endSession(doc, id, 'alice', false);
+    const r = tab(doc, 'alice', true);
+    expect(r.getByRole('list', { name: 'Past sessions' })).toBeTruthy();
+    expect(r.getByTestId('ops-session-new').textContent).toBe('New session');
   });
 
   it('a club’s members can be crew of the club’s layout, beside the people it is shared with', async () => {

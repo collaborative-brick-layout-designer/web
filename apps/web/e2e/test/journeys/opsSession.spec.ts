@@ -8,13 +8,16 @@
 // The next session starts from it, with Ben as its crew again; once that is
 // over too, Ada deletes the first one, and it goes from Ben's list as well.
 //
+// A host who ends the session and deletes it while offline: the server
+// refuses that once the connection is back, and the page keeps the host's copy.
+//
 // And a yard on loose track: its yardmaster moves a car standing two pieces
 // of track from the yard's spot; a car past the crossover isn't theirs.
 
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page, type WebSocketRoute } from '@playwright/test';
 import * as Y from 'yjs';
 import { mapMenu, signIn } from '../../helpers';
 
@@ -217,6 +220,58 @@ test('a session with a viewer as crew: their car moves, another job’s doesn’
   const left = await sessionsOnServer(page, layout.id!);
   expect(left.strays).toBe(0);
   await benContext.close();
+});
+
+test('the host ends the session and deletes it while offline: the server keeps it, and the page keeps the host’s copy', async ({ page }) => {
+  test.setTimeout(180_000);
+  await signIn(page, ADA, 'Ada Host');
+  const layout = await post(page, '/api/layouts', { title: `Offline night ${ts}`, bbm: BBM, sidecar: SIDECAR });
+  // The layout's live connection goes through here: offline, it is dropped and each new one is turned away.
+  let offline = false;
+  const live = new Set<WebSocketRoute>();
+  await page.routeWebSocket(new RegExp(`/ws/layout/${layout.id}$`), (ws) => {
+    if (offline) {
+      void ws.close({ code: 1001 });
+      return;
+    }
+    live.add(ws);
+    ws.connectToServer();
+  });
+  await page.goto(`/editor/${layout.id}`);
+  await expect(page.locator('canvas').first()).toBeVisible({ timeout: 20000 });
+  await page.waitForTimeout(1000);
+  await mapMenu(page, 'Modules & sets', 'Live Ops');
+  await page.getByTestId('ops-panel').getByTestId('ops-tab-session').click();
+  await page.getByTestId('ops-panel').getByTestId('ops-session-new').click();
+  await page.getByTestId('ops-panel').getByTestId('ops-session-start').click();
+  await expect(page.getByTestId('ops-session-banner')).toContainText('you’re the Host');
+  await expect.poll(async () => (await sessionsOnServer(page, layout.id!)).sessions, { timeout: 15000 }).toBe(1);
+
+  offline = true;
+  for (const ws of live) await ws.close({ code: 1001 });
+  await expect(page.getByText('Offline: changes kept here')).toBeVisible({ timeout: 20000 });
+  await page.getByTestId('ops-session-banner').getByRole('button', { name: 'Session' }).click();
+  const panel = page.getByRole('dialog', { name: 'Live Ops' });
+  await panel.getByTestId('ops-session-end').click();
+  await panel.getByTestId('ops-end-leave').click();
+  await panel.locator('[data-past]').getByRole('button', { name: /^Delete Session 1/ }).click();
+  await page.getByTestId('confirm-dialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(panel.locator('[data-past]')).toHaveCount(0);
+
+  // Back online: the server doesn't take it, and nothing of Ada's is lost.
+  offline = false;
+  const card = page.getByTestId('refused-copy');
+  await expect(card).toContainText('An operating session doesn’t allow', { timeout: 30000 });
+  await expect(page.getByText('Your changes weren’t sent')).toBeVisible();
+  expect(await sessionsOnServer(page, layout.id!)).toEqual({ sessions: 1, strays: 0 });
+  await card.getByRole('button', { name: 'Save my copy as a new layout' }).click();
+  await expect(page).not.toHaveURL(new RegExp(layout.id!), { timeout: 15000 });
+  await expect(page).toHaveURL(/\/editor\/[0-9a-f-]{36}$/);
+  await expect(page.locator('canvas').first()).toBeVisible({ timeout: 15000 });
+  await expect(card).toHaveCount(0);
+  const copy = page.url().split('/').at(-1)!;
+  await expect.poll(async () => (await sessionsOnServer(page, copy)).sessions, { timeout: 15000 }).toBe(0);
+  expect((await cutsOnServer(page, copy))['cut-c1']).toBe('1372@8');
 });
 
 test('a club’s layout: a member who isn’t shared on it by name can be crew', async ({ page, browser }) => {

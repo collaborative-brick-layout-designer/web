@@ -168,15 +168,44 @@ function onUnloadWhileSending(e: BeforeUnloadEvent): void {
   e.returnValue = '';
 }
 
-/** Keep a left layout's connection until its edits are sent, then close it. */
+/**
+ * Calls `taken` once the server has handled everything sent on this
+ * connection so far: the server answers in order, so its answer to one more
+ * sync step 1 ("what am I missing?") comes after it took, or refused, what
+ * went before. 'sync' alone doesn't say so: it comes with the server's copy,
+ * before the server has read our edits. Not called when the connection
+ * closes first (refused, dropped). Returns what stops waiting.
+ */
+export function whenServerHasIt(provider: WebsocketProvider, taken: () => void): () => void {
+  const ws = provider.ws as WebSocket | null;
+  if (!ws) return () => undefined;
+  const stop = (): void => ws.removeEventListener('message', onMessage);
+  const onMessage = (e: MessageEvent): void => {
+    // A sync message (0), step 2 (1).
+    const head = new Uint8Array(e.data as ArrayBuffer, 0, 2);
+    if (head[0] !== 0 || head[1] !== 1) return;
+    stop();
+    taken();
+  };
+  ws.addEventListener('message', onMessage);
+  // Sync (0), step 1 (0), then our state vector with its length in front.
+  const state = Y.encodeStateVector(provider.doc);
+  const length: number[] = [];
+  for (let n = state.length; ; n >>>= 7) {
+    length.push(n > 127 ? (n & 127) | 128 : n);
+    if (n <= 127) break;
+  }
+  ws.send(new Uint8Array([0, 0, ...length, ...state]));
+  return stop;
+}
+
+/** Keep a left layout's connection until the server has its edits, then close it. */
 function finishSending(layoutId: string, provider: WebsocketProvider, doc: Y.Doc): void {
   const entry = { layoutId, provider, doc };
   leaving.add(entry);
   if (leaving.size === 1 && typeof window !== 'undefined') window.addEventListener('beforeunload', onUnloadWhileSending);
-  let poll: ReturnType<typeof setInterval> | null = null;
   const done = (keepDoc = false): void => {
     if (!leaving.delete(entry)) return;
-    if (poll) clearInterval(poll);
     provider.off('sync', onSync);
     provider.off('connection-close', onClose);
     provider.disconnect();
@@ -185,13 +214,10 @@ function finishSending(layoutId: string, provider: WebsocketProvider, doc: Y.Doc
     if (leaving.size === 0 && typeof window !== 'undefined') window.removeEventListener('beforeunload', onUnloadWhileSending);
   };
   // Synced again: our reply to the server's step 1 (all it lacks) went out
-  // before its step 2 arrived. Close once the socket has sent it.
+  // before its step 2 arrived. Close once the server has taken it (it may
+  // still refuse it: onClose keeps the copy).
   const onSync = (isSynced: boolean): void => {
-    if (!isSynced || poll) return;
-    poll = setInterval(() => {
-      const ws = provider.ws as WebSocket | null;
-      if (!ws || ws.bufferedAmount === 0) done();
-    }, 100);
+    if (isSynced) whenServerHasIt(provider, () => done());
   };
   const onClose = (event: CloseEvent | null): void => {
     if (!event || !isFinalClose(event)) return;
@@ -201,6 +227,8 @@ function finishSending(layoutId: string, provider: WebsocketProvider, doc: Y.Doc
   };
   provider.on('sync', onSync);
   provider.on('connection-close', onClose);
+  // Left just after the connection came back.
+  if (provider.wsconnected && provider.synced) onSync(true);
 }
 
 /**
@@ -361,8 +389,12 @@ export function useLayoutDoc(layoutId: string, canEdit?: boolean): LayoutDocStat
       provider.connect();
     };
     // Edits made while not connected and synced: sent on reconnect, so a
-    // layout left before then finishes sending them (finishSending).
+    // layout left before then finishes sending them (finishSending). They
+    // stay "unsent" until the server has taken them: it may refuse them
+    // after 'sync' (an operating session doesn't allow them), and this page
+    // then holds the only copy.
     let unsent = false;
+    let stopWaiting = (): void => undefined;
     // Refused by the server: the doc is handed to refusedCopies, not destroyed.
     let refused = false;
     // Parts changed while not in step, to say if someone else's change replaced them.
@@ -413,7 +445,12 @@ export function useLayoutDoc(layoutId: string, canEdit?: boolean): LayoutDocStat
 
     const onSync = (isSynced: boolean): void => {
       if (isSynced) {
-        unsent = false;
+        if (unsent) {
+          stopWaiting();
+          stopWaiting = whenServerHasIt(provider, () => {
+            unsent = false;
+          });
+        }
         if (unreadable()) return;
         // Started again at view only: keep the copy from before if the server lacks some of it.
         const earlier = toCheck.current;
@@ -610,6 +647,7 @@ export function useLayoutDoc(layoutId: string, canEdit?: boolean): LayoutDocStat
 
     return () => {
       clearOffline();
+      stopWaiting();
       stopped = true;
       leaving.abort();
       if (syncTimer) clearTimeout(syncTimer);

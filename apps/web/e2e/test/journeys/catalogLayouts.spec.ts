@@ -8,6 +8,7 @@
 //      and the download links; and the venue's page.
 //   5. Tom copies the layout to his layouts, and starts a layout in the
 //      venue: the new layout has the venue's walls.
+//   6. Olive takes both out of the catalog again, the venue after deleting it.
 
 import { test, expect, type Page } from '@playwright/test';
 import { ensureUser, signIn, adminSection } from '../../helpers';
@@ -158,4 +159,26 @@ test('a layout and a venue are shared, reviewed, viewed signed out, copied, and 
       return `${v?.edges.length ?? 0} edges, notes ${v?.notes ? 'kept' : 'left out'}`;
     }, { timeout: 15000 })
     .toBe('4 edges, notes left out');
+
+  // 6. Olive takes them out again: the layout from its ⋯ menu, and the venue,
+  //    which she has deleted since, from its page in the catalog.
+  await as(page, OWNER, 'Owner Olive');
+  await page.goto('/');
+  const layoutRow = page.locator('li', { hasText: LAYOUT });
+  await expect(layoutRow.getByTestId('catalog-badge')).toHaveText('Public');
+  await layoutRow.getByRole('button', { name: `More for ${LAYOUT}` }).click();
+  await page.getByRole('menuitem', { name: 'Withdraw from the catalog' }).click();
+  await page.getByTestId('confirm-dialog').getByRole('button', { name: 'Withdraw' }).click();
+  await expect(layoutRow.getByTestId('catalog-badge')).toHaveText('Withdrawn');
+  const venues = (await (await page.request.get('/api/venues')).json()) as { venues: { id: string; name: string }[] };
+  expect((await page.request.delete(`/api/venues/${venues.venues.find((v) => v.name === VENUE)!.id}`)).ok()).toBe(true);
+  await page.goto('/catalog?kind=venue');
+  await page.getByRole('link', { name: VENUE, exact: true }).click();
+  await page.getByTestId('catalog-item-panel').getByRole('button', { name: 'Withdraw from the catalog' }).click();
+  await page.getByTestId('confirm-dialog').getByRole('button', { name: 'Withdraw' }).click();
+  await expect(page).toHaveURL(/\/catalog$/);
+  for (const kind of ['layout', 'venue']) {
+    const listed = (await (await page.request.get(`/api/catalog/items?kind=${kind}`)).json()) as { items: { title: string }[] };
+    expect(listed.items.filter((i) => i.title === LAYOUT || i.title === VENUE)).toEqual([]);
+  }
 });
