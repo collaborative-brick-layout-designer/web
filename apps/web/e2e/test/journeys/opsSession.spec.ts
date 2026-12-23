@@ -5,7 +5,8 @@
 // and is told why he can't move the mill's car, which stays where it is.
 // The board shows the job out; while the session runs Ada can't change
 // the track, and when she ends it every car goes back where it started.
-// The next session starts from it, with Ben as its crew again.
+// The next session starts from it, with Ben as its crew again; once that is
+// over too, Ada deletes the first one, and it goes from Ben's list as well.
 //
 // And a yard on loose track: its yardmaster moves a car standing two pieces
 // of track from the yard's spot; a car past the crossover isn't theirs.
@@ -50,6 +51,15 @@ async function cutsOnServer(page: Page, id: string): Promise<Record<string, stri
   Y.applyUpdate(doc, new Uint8Array(await res.body()));
   const trains = ((doc.getMap('meta').get('trains') as Y.Map<unknown> | undefined)?.toJSON() ?? {}) as Record<string, { position: { brick: string; s: number } | null }>;
   return Object.fromEntries(Object.entries(trains).map(([k, t]) => [k, t.position ? `${t.position.brick}@${Math.round(t.position.s)}` : 'off']));
+}
+
+/** How many sessions the server's copy has, and how many log entries of a session it doesn't. */
+async function sessionsOnServer(page: Page, id: string): Promise<{ sessions: number; strays: number }> {
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, new Uint8Array(await (await page.request.get(`/api/layouts/${id}/snapshot`)).body()));
+  const all = (key: string) => ((doc.getMap('meta').get(key) as Y.Map<unknown> | undefined)?.toJSON() ?? {}) as Record<string, { session?: string }>;
+  const sessions = all('opsSessions');
+  return { sessions: Object.keys(sessions).length, strays: Object.values(all('opsLog')).filter((e) => !sessions[e.session ?? '']).length };
 }
 
 type N = { name: () => string; id: () => string; x: () => number; y: () => number; find: (f: (n: N) => boolean) => N[] };
@@ -176,6 +186,36 @@ test('a session with a viewer as crew: their car moves, another job’s doesn’
   await expect(front.locator('[data-board-job="j1"]').getByTestId('ops-board-status')).toHaveText('Waiting');
   await front.locator('[data-board-job="j1"]').getByRole('button', { name: 'Send out' }).click();
   await expect(front.locator('[data-board-job="j1"]').getByTestId('ops-board-status')).toHaveText('Out');
+  // A past session can't be deleted while one runs, nor by someone who only views the layout.
+  await expect(front.locator('[data-past]')).toHaveCount(1);
+  await expect(front.getByTestId('ops-session-delete')).toHaveCount(0);
+  // Ben has the sessions open too, at a computer this time.
+  await ben.setViewportSize({ width: 1280, height: 800 });
+  await ben.reload();
+  await expect(ben.getByTestId('ops-session-banner')).toBeVisible({ timeout: 20000 });
+  await ben.getByTestId('ops-session-banner').getByRole('button', { name: 'Session' }).click();
+  const bens = ben.getByRole('dialog', { name: 'Live Ops' });
+  await expect(bens.locator('[data-past]')).toHaveCount(1);
+  await front.getByTestId('ops-session-end').click();
+  await front.getByTestId('ops-end-leave').click();
+  await expect(front.locator('[data-past]')).toHaveCount(2);
+  await expect(bens.locator('[data-past]')).toHaveCount(2, { timeout: 15000 });
+  await expect(bens.getByTestId('ops-session-delete')).toHaveCount(0);
+  // The first one, with its log open on Ben's screen: it goes from both, and stays gone.
+  await bens.locator('[data-past]').last().getByRole('button').first().click();
+  await expect(bens.getByRole('list', { name: /’s log$/ })).toBeVisible();
+  await front.locator('[data-past]').last().getByRole('button', { name: /^Delete Session 1/ }).click();
+  const ask = page.getByTestId('confirm-dialog');
+  await expect(ask).toContainText('go away for everyone on this layout');
+  await expect(ask).toContainText('The cars, jobs and waybills stay where they are.');
+  await ask.getByRole('button', { name: 'Delete' }).click();
+  await expect(front.locator('[data-past]')).toHaveCount(1);
+  await expect(front.locator('[data-past]').getByRole('button').first()).toBeFocused();
+  await expect(bens.locator('[data-past]')).toHaveCount(1, { timeout: 15000 });
+  await expect(bens.getByRole('list', { name: /’s log$/ })).toHaveCount(0);
+  await expect.poll(async () => (await sessionsOnServer(page, layout.id!)).sessions, { timeout: 15000 }).toBe(1);
+  const left = await sessionsOnServer(page, layout.id!);
+  expect(left.strays).toBe(0);
   await benContext.close();
 });
 

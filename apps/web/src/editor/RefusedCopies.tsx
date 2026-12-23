@@ -28,7 +28,7 @@ const WHY: Record<RefusedCopy['why'], string> = {
   unreadable:
     "The server didn't take your latest changes to this layout, because they hold something the apps can't read. Nothing you did is lost, but it's only on this page: save it as a new layout or download it before you close the page.",
   session:
-    'An operating session is running in this layout, and it doesn’t allow the changes you made while you were offline. Nothing you did is lost, but it’s only on this page: save it as a new layout or download it before you close the page.',
+    'An operating session doesn’t allow the changes you made while you were offline: one is running in this layout now, or the one you were in was deleted meanwhile. Nothing you did is lost, but it’s only on this page: save it as a new layout or download it before you close the page.',
   signed_out:
     'You were signed out before your latest changes to this layout reached the server. Nothing you did is lost, but it’s only on this page: sign in again in another tab and save it as a new layout, or download it, before you close the page.',
   gone:

@@ -1,21 +1,21 @@
 // The Live Ops panel's Session tab (Live Ops design 4, 6): start a session,
 // give people their roles, pause and end it, send jobs out and mark them
 // done (the dispatcher's board), the next session, and past sessions with
-// their log. While a session runs the map's sheets are locked and each
-// person moves only what their role reaches; the server holds everyone to
-// the same (apps/server/src/ws/opsGuard.ts). The desktop's
+// their log, which can be deleted. While a session runs the map's sheets are
+// locked and each person moves only what their role reaches; the server holds
+// everyone to the same (apps/server/src/ws/opsGuard.ts). The desktop's
 // ui/OpsSessionTab.cpp is the twin.
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type * as Y from 'yjs';
 import { useQuery } from '@tanstack/react-query';
 import { OPS_SESSIONS_KEY, readRecordsFromDoc } from '@cld/ydoc';
 import { asSession, CREW_ROLES, parseClock, SESSION_LIMITS, sessionSummary, type CrewMember, type CrewRole, type OpsSession } from '@cld/parts-catalog/browser';
 import { api } from '../api';
 import { HelpButton } from '../help/HelpButton';
-import { confirmDelete } from '../ui/ConfirmDialog';
+import { confirmDelete, showToast, toastDeleted } from '../ui/ConfirmDialog';
 import { placeName, type OpsView } from './ops';
-import { bannerText, crewMember, endSession, newSession, nextSession, pauseSession, roleName, setJobStatus, setSession, startSession, type SessionState } from './sessions';
+import { bannerText, crewMember, deleteSession, endSession, logFullText, logIsFull, newSession, nextSession, pauseSession, roleName, setJobStatus, setSession, startSession, type SessionState } from './sessions';
 import { useEditorStore } from './editorStore';
 import { FastClock } from './FastClock';
 
@@ -52,6 +52,37 @@ export function OpsSessionTab({ doc, view, state, canEdit, userId, layoutId, clu
   const s = state.current;
   // The session being asked about (someone else may end it meanwhile).
   const [ending, setEnding] = useState('');
+  const root = useRef<HTMLDivElement>(null);
+  // Only once every session is over: one that runs or is paused is never disturbed.
+  const canDelete = canEdit && !state.sessions.some((x) => x.status === 'running' || x.status === 'paused');
+  const full = canEdit && !state.running && logIsFull(state);
+  // While a full log keeps a session from starting, the past ones come right under
+  // it. (They stay there until it starts: the list doesn't jump away once one is deleted.)
+  const [pastFirst, setPastFirst] = useState('');
+  const setup = s?.status === 'setup' ? s.id : '';
+  if (full && setup !== '' && pastFirst !== setup) setPastFirst(setup);
+  // The row that was deleted took the keyboard's place with it: on to the next one, or to the button that comes next.
+  const deleted = useRef<number | null>(null);
+  useEffect(() => {
+    const at = deleted.current;
+    if (at === null) return;
+    deleted.current = null;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const rows = root.current?.querySelectorAll<HTMLElement>('[data-past] button[aria-expanded]') ?? [];
+    (rows[Math.min(at, rows.length - 1)] ?? root.current?.querySelector<HTMLElement>('[data-testid="ops-session-start"], [data-testid="ops-session-new"]'))?.focus();
+  }, [state]);
+  const onDelete = async (p: OpsSession, moves: number) => {
+    const sure = await confirmDelete(p.name, {
+      removes: `The session and its log (${moves === 1 ? '1 move' : `${moves} moves`}) go away for everyone on this layout.`,
+      keeps: 'The cars, jobs and waybills stay where they are.',
+    });
+    if (!sure) return;
+    deleted.current = Math.max(0, state.past.findIndex((x) => x.id === p.id));
+    const why = deleteSession(doc, p.id);
+    if (!why) return toastDeleted(p.name);
+    deleted.current = null;
+    showToast(why);
+  };
   const tall = touch ? ' min-h-11' : '';
   const hostish = state.reach.role === 'host' || (canEdit && !state.running);
   const board = state.reach.role === 'host' || state.reach.role === 'dispatcher';
@@ -59,7 +90,7 @@ export function OpsSessionTab({ doc, view, state, canEdit, userId, layoutId, clu
 
   if (!s) {
     return (
-      <div className="flex flex-col items-start gap-2" data-testid="ops-session-none">
+      <div ref={root} className="flex flex-col items-start gap-2" data-testid="ops-session-none">
         <p className="text-muted">
           A session is one evening of operating: people get roles (dispatcher, yardmaster, crews), jobs go out, and each person moves the cars their role allows. While it runs, the track is locked.
         </p>
@@ -74,15 +105,18 @@ export function OpsSessionTab({ doc, view, state, canEdit, userId, layoutId, clu
         ) : (
           <p className="text-muted">The layout’s owner or an editor sets up sessions.</p>
         )}
+        {full && <LogFull status="" />}
         {/* The next session, from the one that just ended: its crew and clock (the desktop's LiveOpsPanel does the same). */}
-        <Past state={state} view={view} onNext={canEdit && !state.running ? (p) => nextSession(doc, p) : undefined} />
+        <Past state={state} view={view} onNext={canEdit && !state.running ? (p) => nextSession(doc, p) : undefined} onDelete={canDelete ? onDelete : undefined} touch={touch} />
       </div>
     );
   }
 
   const summary = sessionSummary(s.id, state.log, view.jobs.map((j) => ({ ...j, status: (j as { status?: unknown }).status })));
+  const past = <Past state={state} view={view} onNext={canEdit && !state.running && s.status === 'ended' ? (p) => nextSession(doc, p) : undefined} onDelete={canDelete ? onDelete : undefined} touch={touch} />;
+  const pastUp = setup !== '' && pastFirst === setup;
   return (
-    <div className="flex flex-col gap-2" data-testid="ops-session">
+    <div ref={root} className="flex flex-col gap-2" data-testid="ops-session">
       <div className={card + ' flex flex-col gap-1.5'}>
         <div className="flex items-center gap-2">
           <input
@@ -128,6 +162,7 @@ export function OpsSessionTab({ doc, view, state, canEdit, userId, layoutId, clu
             )}
           </div>
         )}
+        {full && <LogFull status={s.status} />}
         {ending === s.id && (
           <div className={card + ' flex flex-col gap-1.5 border-accent'} role="dialog" aria-label="End the session" data-testid="ops-end-dialog">
             <p className="font-semibold">End “{s.name}”?</p>
@@ -149,6 +184,7 @@ export function OpsSessionTab({ doc, view, state, canEdit, userId, layoutId, clu
         )}
       </div>
 
+      {pastUp && past}
       <Crew doc={doc} view={view} s={s} canEdit={canEdit && hostish && s.status !== 'running'} layoutId={layoutId} clubSlug={clubSlug ?? null} touch={touch} />
 
       <div className={card + ' flex flex-col gap-1'}>
@@ -175,7 +211,7 @@ export function OpsSessionTab({ doc, view, state, canEdit, userId, layoutId, clu
         </ul>
         {board && !canEdit && <p className="text-xs text-muted">Ask the host to send jobs out: a dispatcher who views the layout sets switches and moves cars, but jobs are the host’s.</p>}
       </div>
-      <Past state={state} view={view} onNext={canEdit && !state.running && s.status === 'ended' ? (p) => nextSession(doc, p) : undefined} />
+      {!pastUp && past}
     </div>
   );
 }
@@ -311,24 +347,40 @@ function Clock({ doc, s, canEdit, touch }: { doc: Y.Doc; s: OpsSession; canEdit:
   );
 }
 
-function Past({ state, view, onNext }: { state: SessionState; view: OpsView; onNext?: ((s: OpsSession) => void) | undefined }) {
+/** Why no session can start, and the way out. */
+function LogFull({ status }: { status: string }) {
+  return (
+    <p className="rounded border border-danger px-2 py-1 text-xs font-semibold" role="status" data-testid="ops-log-full">
+      {logFullText(status)}
+    </p>
+  );
+}
+
+function Past({ state, view, onNext, onDelete, touch }: { state: SessionState; view: OpsView; onNext?: ((s: OpsSession) => void) | undefined; onDelete?: ((s: OpsSession, moves: number) => void) | undefined; touch: boolean }) {
+  const tall = touch ? ' min-h-11' : '';
   const [open, setOpen] = useState<string | null>(null);
   if (state.past.length === 0) return null;
   return (
-    <div className={card + ' flex flex-col gap-1'}>
+    <div className={card + ' flex w-full flex-col gap-1'}>
       <h3 className="text-xs font-bold uppercase text-muted">Past sessions</h3>
       <ul className="flex flex-col gap-1" aria-label="Past sessions">
         {state.past.map((p) => {
           const log = state.log.filter((e) => e.session === p.id);
+          const moves = log.filter((e) => e.kind === 'move').length;
           return (
             <li key={p.id} className="flex flex-col gap-0.5" data-past={p.id}>
               <div className="flex items-center gap-2">
-                <button type="button" className="min-w-0 flex-1 truncate text-left hover:underline" onClick={() => setOpen(open === p.id ? null : p.id)}>
-                  {p.name} · {log.filter((e) => e.kind === 'move').length} moves
+                <button type="button" aria-expanded={open === p.id} className={'min-w-0 flex-1 truncate text-left hover:underline' + tall} onClick={() => setOpen(open === p.id ? null : p.id)}>
+                  {p.name} · {moves === 1 ? '1 move' : `${moves} moves`}
                 </button>
                 {onNext && p === state.past[0] && (
-                  <button type="button" className={btn} data-testid="ops-session-next" onClick={() => onNext(p)}>
+                  <button type="button" className={btn + tall} data-testid="ops-session-next" onClick={() => onNext(p)}>
                     Next session
+                  </button>
+                )}
+                {onDelete && (
+                  <button type="button" className={btn + tall} aria-label={`Delete ${p.name}`} data-testid="ops-session-delete" onClick={() => onDelete(p, moves)}>
+                    Delete
                   </button>
                 )}
               </div>

@@ -5,7 +5,7 @@
 // Session tab's words.
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import * as Y from 'yjs';
 import networkFile from '../../../../../fixtures/contracts/route-search.json?raw';
@@ -14,7 +14,8 @@ import { asStock, replayLog, startDrag, TrackNetwork } from '@cld/parts-catalog/
 import { putCarsOnTrack, readStanding, writeCutChange } from '../cuts';
 import { setSwitch } from '../mutations';
 import { outOfReach } from '../render/CarDragLayer';
-import { bannerText, crewMember, endSession, newSession, nextSession, pauseSession, readSessionState, setJobStatus, setSession, startSession } from '../sessions';
+import { bannerText, crewMember, deleteSession, endSession, newSession, nextSession, nextSessionNumber, pauseSession, readSessionState, setJobStatus, setSession, startSession, useLiveSessionState } from '../sessions';
+import { installRowFocus } from '../../ui/rowFocus';
 import { saveStock } from '../trains';
 import { LOCAL_ORIGIN } from '../useLayoutDoc';
 import { OpsSessionTab } from '../OpsSessionTab';
@@ -302,5 +303,231 @@ describe('a car’s bar in a session', () => {
     };
     expect(bar('alice')).toBe(true);
     expect(bar('dan')).toBe(false);
+  });
+});
+
+describe('deleting a past session', () => {
+  const sessionIds = (doc: Y.Doc) => readRecordsFromDoc(doc, OPS_SESSIONS_KEY).map((x) => x.id);
+  const logIds = (doc: Y.Doc) => readRecordsFromDoc(doc, OPS_LOG_KEY).map((e) => e.id);
+  const entry = (id: string, session: string, kind = 'move') => ({ id, session, at: 1, by: 'alice', kind, what: 'x', from: null, to: null, note: '' });
+  /** Sessions that ended, `moves` moves in each one's log. */
+  function withPast(moves: Record<string, number>, doc = layout()): Y.Doc {
+    doc.transact(() => {
+      Object.entries(moves).forEach(([id, n], i) => {
+        writeRecord(doc, OPS_SESSIONS_KEY, { id, name: `Session ${i + 1} — Nov 2${i}`, status: 'ended', host: 'alice', crew: [], layout: 'lay-1', startedAt: i + 1, endedAt: i + 2 });
+        for (let k = 0; k < n; k++) writeRecord(doc, OPS_LOG_KEY, entry(`log-${id}-${k}`, id));
+      });
+    });
+    return doc;
+  }
+  /** Two copies of one layout; `sync` brings them together. */
+  function two(from: Y.Doc) {
+    const other = new Y.Doc();
+    const sync = () => {
+      Y.applyUpdate(other, Y.encodeStateAsUpdate(from, Y.encodeStateVector(other)));
+      Y.applyUpdate(from, Y.encodeStateAsUpdate(other, Y.encodeStateVector(from)));
+    };
+    sync();
+    return { other, sync };
+  }
+
+  it('takes the session and all of its log in one change, and nothing else', () => {
+    const doc = withPast({ s1: 3, s2: 2 });
+    const rest = () => JSON.stringify([TRAINS_KEY, 'rollingStock', OPS_JOBS_KEY, 'places'].map((k) => (doc.getMap('meta').get(k) as Y.Map<unknown>).toJSON()));
+    const before = rest();
+    let updates = 0;
+    doc.on('update', () => updates++);
+    expect(deleteSession(doc, 's1')).toBeNull();
+    expect(updates).toBe(1);
+    expect(sessionIds(doc)).toEqual(['s2']);
+    expect(logIds(doc)).toEqual(['log-s2-0', 'log-s2-1']);
+    expect(rest()).toBe(before);
+  });
+
+  it('is no undo step, and leaves the steps around it as they are', () => {
+    const doc = withPast({ s1: 1 });
+    const manager = createUndoManager(doc);
+    const author = (v: string) => doc.transact(() => doc.getMap('meta').set('author', v), LOCAL_ORIGIN);
+    author('Ada');
+    manager.stopCapturing();
+    author('Ben');
+    manager.undo();
+    expect([manager.undoStack.length, manager.redoStack.length]).toEqual([1, 1]);
+    deleteSession(doc, 's1');
+    expect([manager.undoStack.length, manager.redoStack.length]).toEqual([1, 1]);
+    manager.redo();
+    expect(doc.getMap('meta').get('author')).toBe('Ben');
+    manager.undo();
+    manager.undo();
+    expect(doc.getMap('meta').get('author')).toBeUndefined();
+    expect(sessionIds(doc)).toEqual([]);
+    expect(logIds(doc)).toEqual([]);
+  });
+
+  it('not while a session runs or is paused, and never one that isn’t over', () => {
+    const doc = withPast({ s1: 1 });
+    const id = newSession(doc);
+    expect(deleteSession(doc, id)).toMatch(/has ended/);
+    startSession(doc, id, 'alice', 'lay-1');
+    expect(deleteSession(doc, 's1')).toMatch(/running or paused/);
+    pauseSession(doc, id, 'alice');
+    expect(deleteSession(doc, 's1')).toMatch(/running or paused/);
+    expect(deleteSession(doc, id)).toMatch(/running or paused/);
+    expect(sessionIds(doc)).toHaveLength(2);
+  });
+
+  it('log entries of a session that is gone aren’t shown or counted, and go with the next one deleted', () => {
+    const doc = withPast({ s1: 1, s2: 1 });
+    doc.transact(() => writeRecord(doc, OPS_LOG_KEY, entry('log-stray', 'long-gone')));
+    expect(readSessionState(doc, 'alice', 'lay-1', false).log.map((e) => e.id)).toEqual(['log-s1-0', 'log-s2-0']);
+    deleteSession(doc, 's1');
+    expect(logIds(doc)).toEqual(['log-s2-0']);
+  });
+
+  it('two people deleting the same one, and one deleting while the other starts the next, both come out right', () => {
+    const doc = withPast({ s1: 2, s2: 1 });
+    const { other, sync } = two(doc);
+    deleteSession(doc, 's1');
+    deleteSession(other, 's1');
+    sync();
+    for (const d of [doc, other]) expect([sessionIds(d), logIds(d)]).toEqual([['s2'], ['log-s2-0']]);
+    // Offline, with a copy that still has it.
+    const next = nextSession(other, readSessionState(other, 'ben', 'lay-1', false).past[0]!);
+    startSession(other, next, 'ben', 'lay-1');
+    deleteSession(doc, 's2');
+    sync();
+    for (const d of [doc, other]) {
+      expect(sessionIds(d)).toEqual([next]);
+      expect(readSessionState(d, 'ben', 'lay-1', false).running?.id).toBe(next);
+      expect(logIds(d)).toEqual([]);
+    }
+    // Gone already: nothing to do, and nothing to say.
+    expect(deleteSession(withPast({ s9: 1 }), 's1')).toBeNull();
+  });
+
+  it('a full log says what to do, and lets the next session start once one is deleted', () => {
+    const doc = withPast({ s1: 12_000, s2: 8000 });
+    const id = newSession(doc);
+    expect(startSession(doc, id, 'alice', 'lay-1')).toMatch(/Delete a past session, under Past sessions/);
+    const sv = Y.encodeStateVector(doc);
+    const t = performance.now();
+    expect(deleteSession(doc, 's1')).toBeNull();
+    expect(performance.now() - t).toBeLessThan(3000);
+    // One small message, whatever its size.
+    expect(Y.encodeStateAsUpdate(doc, sv).length).toBeLessThan(1000);
+    expect(startSession(doc, id, 'alice', 'lay-1')).toBeNull();
+    expect(sessionOf(doc, id).status).toBe('running');
+  });
+
+  it('the next session gets a number of its own', () => {
+    expect(nextSessionNumber([])).toBe(1);
+    expect(nextSessionNumber([{ name: 'Session 3 — Nov 22' }])).toBe(4);
+    expect(nextSessionNumber([{ name: 'Fall show 2026' }, { name: 'Sitzung 1 — 2. Nov' }])).toBe(3);
+  });
+
+  function Tab({ doc, canEdit = true }: { doc: Y.Doc; canEdit?: boolean }) {
+    const state = useLiveSessionState(doc, 'alice', 'lay-1', false)!;
+    return <OpsSessionTab doc={doc} view={{ places: [], jobs: [], trains: [] } as unknown as OpsView} state={state} canEdit={canEdit} userId="alice" layoutId="lay-1" touch={false} />;
+  }
+  const show = (doc: Y.Doc, canEdit = true) =>
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Tab doc={doc} canEdit={canEdit} />
+      </QueryClientProvider>,
+    );
+  const answer = async (name: string) => {
+    fireEvent.click(await screen.findByRole('button', { name }));
+    await waitFor(() => expect(screen.queryByTestId('confirm-dialog')).toBeNull());
+  };
+
+  it('the button asks first, then the row goes and the keyboard moves on', async () => {
+    const stop = installRowFocus();
+    try {
+      const doc = withPast({ s1: 1, s2: 12, s3: 0 });
+      show(doc);
+      const press = (name: RegExp) => {
+        const b = screen.getByRole('button', { name });
+        b.focus();
+        fireEvent.click(b);
+      };
+      press(/^Delete Session 2/);
+      const box = await screen.findByTestId('confirm-dialog');
+      expect(box.textContent).toContain('Delete “Session 2 — Nov 21”?');
+      expect(box.textContent).toContain('The session and its log (12 moves) go away for everyone on this layout.');
+      expect(box.textContent).toContain('The cars, jobs and waybills stay where they are.');
+      expect(box.textContent).toContain('This can’t be undone.');
+      await answer('Cancel');
+      expect(sessionIds(doc)).toHaveLength(3);
+      press(/^Delete Session 2/);
+      await answer('Delete');
+      await waitFor(() => expect(document.activeElement?.textContent).toBe('Session 1 — Nov 20 · 1 move'));
+      expect(sessionIds(doc)).toEqual(['s1', 's3']);
+      for (const n of [3, 1]) {
+        press(new RegExp(`^Delete Session ${n}`));
+        await answer('Delete');
+      }
+      expect(screen.queryByText('Past sessions')).toBeNull();
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('ops-session-new')));
+    } finally {
+      stop();
+    }
+  });
+
+  it('someone else deletes the one you’re looking at, or being asked about', async () => {
+    const doc = withPast({ s1: 1, s2: 1 });
+    const { other, sync } = two(doc);
+    show(doc);
+    fireEvent.click(screen.getByRole('button', { name: /^Session 2/ }));
+    expect(screen.getByRole('list', { name: /Session 2.*log/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^Delete Session 2/ }));
+    await screen.findByTestId('confirm-dialog');
+    deleteSession(other, 's2');
+    act(sync);
+    expect(screen.queryByRole('list', { name: /Session 2.*log/ })).toBeNull();
+    await answer('Delete');
+    expect(sessionIds(doc)).toEqual(['s1']);
+  });
+
+  it('a session started while you were being asked stays, and so does the past one', async () => {
+    const doc = withPast({ s1: 1 });
+    show(doc);
+    fireEvent.click(screen.getByRole('button', { name: /^Delete Session 1/ }));
+    await screen.findByTestId('confirm-dialog');
+    act(() => void startSession(doc, newSession(doc), 'ben', 'lay-1'));
+    await answer('Delete');
+    expect(sessionIds(doc)).toHaveLength(2);
+    expect(screen.queryByTestId('ops-session-delete')).toBeNull();
+  });
+
+  it('is offered to people who can edit, and only between sessions', () => {
+    const doc = withPast({ s1: 1 });
+    show(doc, false);
+    expect(screen.queryByTestId('ops-session-delete')).toBeNull();
+    cleanup();
+    show(doc);
+    expect(screen.getAllByTestId('ops-session-delete')).toHaveLength(1);
+    let id = '';
+    act(() => void (id = newSession(doc)));
+    expect(screen.getAllByTestId('ops-session-delete')).toHaveLength(1);
+    act(() => void startSession(doc, id, 'alice', 'lay-1'));
+    expect(screen.queryByTestId('ops-session-delete')).toBeNull();
+    act(() => pauseSession(doc, id, 'alice'));
+    expect(screen.queryByTestId('ops-session-delete')).toBeNull();
+  });
+
+  it('with a full log the past sessions are right under the reason, and deleting one clears it', async () => {
+    const doc = withPast({ s1: 1, s2: 19_999 });
+    newSession(doc);
+    show(doc);
+    const full = screen.getByTestId('ops-log-full');
+    expect(full.textContent).toContain('Delete a past session');
+    const crew = screen.getByRole('list', { name: 'Crew' });
+    const past = screen.getByRole('list', { name: 'Past sessions' });
+    expect(past.compareDocumentPosition(crew) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /^Delete Session 1/ }));
+    await answer('Delete');
+    expect(screen.queryByTestId('ops-log-full')).toBeNull();
+    fireEvent.click(screen.getByTestId('ops-session-start'));
+    expect(readSessionState(doc, 'alice', 'lay-1', false).running).toBeTruthy();
   });
 });
