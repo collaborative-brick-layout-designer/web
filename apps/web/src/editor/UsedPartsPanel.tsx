@@ -6,6 +6,7 @@
 
 import { useOnScreen } from './menuPosition';
 import { useMenuRoles } from '../ui/menu/useMenuRoles';
+import { rowKeys } from '../ui/rowKeys';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type * as Y from 'yjs';
 import type { BbmMap } from '@cld/model';
@@ -42,6 +43,8 @@ export function UsedPartsPanel({ doc, budgetLimits = new Map() }: { doc: Y.Doc; 
   const [filter, setFilter] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('count');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
+  /** The row the keyboard was on last: the list's one Tab stop. */
+  const [lastRow, setLastRow] = useState<string | null>(null);
   const [ctxMenu, setCtxMenu] = useState<{ partNumber: string; x: number; y: number } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuStyle = useOnScreen(menuRef, ctxMenu);
@@ -99,6 +102,8 @@ export function UsedPartsPanel({ doc, budgetLimits = new Map() }: { doc: Y.Doc; 
     return <span className="ml-0.5 text-muted">{sortDir === 'asc' ? '▲' : '▼'}</span>;
   }
 
+  const ariaSort = (key: SortKey) => (sortKey === key ? (sortDir === 'asc' ? 'ascending' : 'descending') : undefined);
+
   const thCls = 'cursor-pointer select-none px-2 py-1 text-left text-[10px] uppercase tracking-wide text-muted hover:text-neutral-300';
   const hasBudget = budgetLimits.size > 0;
 
@@ -122,28 +127,32 @@ export function UsedPartsPanel({ doc, budgetLimits = new Map() }: { doc: Y.Doc; 
         <table className="w-full text-xs">
           <thead className="sticky top-0 bg-panel border-b border-line">
             <tr>
-              <th className={thCls} onClick={() => handleSort('partNumber')}>Part {arrow('partNumber')}</th>
-              <th className={thCls + ' text-right'} onClick={() => handleSort('count')}>Count {arrow('count')}</th>
+              <th scope="col" aria-sort={ariaSort('partNumber')} className={thCls}><button type="button" onClick={() => handleSort('partNumber')} className="uppercase tracking-wide hover:text-ink">Part {arrow('partNumber')}</button></th>
+              <th scope="col" aria-sort={ariaSort('count')} className={thCls + ' text-right'}><button type="button" onClick={() => handleSort('count')} className="uppercase tracking-wide hover:text-ink">Count {arrow('count')}</button></th>
               {hasBudget && (
-                <th className={thCls + ' text-right'} onClick={() => handleSort('budget')} title="Budget limit / over">Budget {arrow('budget')}</th>
+                <th scope="col" aria-sort={ariaSort('budget')} className={thCls + ' text-right'} title="Budget limit / over"><button type="button" onClick={() => handleSort('budget')} className="uppercase tracking-wide hover:text-ink">Budget {arrow('budget')}</button></th>
               )}
-              <th className={thCls} onClick={() => handleSort('description')}>Description {arrow('description')}</th>
+              <th scope="col" aria-sort={ariaSort('description')} className={thCls}><button type="button" onClick={() => handleSort('description')} className="uppercase tracking-wide hover:text-ink">Description {arrow('description')}</button></th>
             </tr>
           </thead>
           <tbody>
-            {sorted.map((row) => {
+            {sorted.map((row, i) => {
               const limit = limitFor(budgetLimits, row.partNumber);
               const over = limit !== undefined ? row.count - limit : 0;
               return (
                 <tr
                   key={row.partNumber}
+                  data-row
+                  tabIndex={row.partNumber === lastRow || (i === 0 && !sorted.some((r) => r.partNumber === lastRow)) ? 0 : -1}
+                  onFocus={() => setLastRow(row.partNumber)}
+                  onKeyDown={(e) => rowKeys(e, () => selectAll(row.partNumber))}
                   onDoubleClick={() => selectAll(row.partNumber)}
                   onContextMenu={(e) => {
                     e.preventDefault();
                     setCtxMenu({ partNumber: row.partNumber, x: e.clientX, y: e.clientY });
                   }}
                   className={`cursor-pointer border-b border-line/50 hover:bg-soft/60 ${hasBudget && over > 0 ? 'bg-red-950/30' : ''}`}
-                  title="Double-click or right-click to select all of this part"
+                  title="Double-click, right-click or press Enter to select all of this part"
                 >
                   <td className="px-2 py-1 font-mono text-neutral-300">{row.partNumber}</td>
                   <td className="px-2 py-1 text-right tabular-nums text-ink">{row.count}</td>

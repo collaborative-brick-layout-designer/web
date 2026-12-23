@@ -6,7 +6,7 @@
 //   - Altitude
 //   - Active connection point # (clamped to part's free-conn count)
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { Brick } from '@cld/model';
 import type * as Y from 'yjs';
 import { editBrick } from './mutations';
@@ -23,6 +23,7 @@ interface Props {
 
 export function EditBrickDialog({ brick, layerId, doc, meta, onClose }: Props) {
   useEscape(onClose);
+  const ids = useId();
   const [partNumber, setPartNumber] = useState(brick.partNumber);
   const [x, setX] = useState(brick.displayArea.x);
   const [y, setY] = useState(brick.displayArea.y);
@@ -72,23 +73,23 @@ export function EditBrickDialog({ brick, layerId, doc, meta, onClose }: Props) {
           </p>
         )}
         <div className="mt-4 grid grid-cols-[10rem_1fr] gap-2 text-sm">
-          <span className="self-center">Part:</span>
-          <input aria-label="Part"
+          <label htmlFor={`${ids}-1`} className="self-center">Part:</label>
+          <input id={`${ids}-1`}
             value={partNumber}
             onChange={(e) => setPartNumber(e.target.value)}
             placeholder={brick.partNumber}
             className="rounded-lg border border-border bg-soft px-2 py-1"
           />
-          <span className="self-center">X (studs):</span>
-          <NumberField label="X (studs)" value={x} setValue={setX} step={0.5} />
-          <span className="self-center">Y (studs):</span>
-          <NumberField label="Y (studs)" value={y} setValue={setY} step={0.5} />
-          <span className="self-center">Angle (°):</span>
-          <NumberField label="Angle (°)" value={orientation} setValue={setOrientation} step={1} />
-          <span className="self-center">Altitude:</span>
-          <NumberField label="Altitude" value={altitude} setValue={setAltitude} step={1} />
-          <span className="self-center">Active conn #:</span>
-          <NumberField label="Active conn #"
+          <label htmlFor={`${ids}-2`} className="self-center">X (studs):</label>
+          <NumberField id={`${ids}-2`} value={x} setValue={setX} step={0.5} />
+          <label htmlFor={`${ids}-3`} className="self-center">Y (studs):</label>
+          <NumberField id={`${ids}-3`} value={y} setValue={setY} step={0.5} />
+          <label htmlFor={`${ids}-4`} className="self-center">Angle (°):</label>
+          <NumberField id={`${ids}-4`} value={orientation} setValue={setOrientation} step={1} />
+          <label htmlFor={`${ids}-5`} className="self-center">Altitude:</label>
+          <NumberField id={`${ids}-5`} value={altitude} setValue={setAltitude} step={1} />
+          <label htmlFor={`${ids}-6`} className="self-center">Active conn #:</label>
+          <NumberField id={`${ids}-6`}
             value={activeConn}
             setValue={(v) => setActiveConn(Math.max(0, Math.min(nConn - 1, Math.round(v))))}
             step={1}
@@ -115,13 +116,13 @@ export function EditBrickDialog({ brick, layerId, doc, meta, onClose }: Props) {
 }
 
 function NumberField({
-  label,
+  id,
   value,
   setValue,
   step,
   disabled,
 }: {
-  label: string;
+  id: string;
   value: number;
   setValue: (v: number) => void;
   step: number;
@@ -130,7 +131,7 @@ function NumberField({
   return (
     <input
       type="number"
-      aria-label={label}
+      id={id}
       value={value}
       step={step}
       disabled={disabled}
