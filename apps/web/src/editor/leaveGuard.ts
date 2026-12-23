@@ -23,6 +23,20 @@ const place = (): number | null => {
   return typeof idx === 'number' ? idx : null;
 };
 
+/** What hears of a move through the history before the router does, while a page asks about leaving. */
+let onHistory: ((e: PopStateEvent) => void) | null = null;
+
+/**
+ * Once, before the router starts (main.tsx). Chromium calls the window's own
+ * listeners in the order they were added, capturing or not, so a page that
+ * adds its listener later hears of Back only after the router has left it.
+ */
+export function installBackGuard(): () => void {
+  const first = (e: PopStateEvent) => onHistory?.(e);
+  window.addEventListener('popstate', first, true);
+  return () => window.removeEventListener('popstate', first, true);
+}
+
 /**
  * Asks (`mayLeave`) before the browser's Back or Forward button takes
  * someone away from this page. The browser has already gone by the time a
@@ -33,16 +47,17 @@ const place = (): number | null => {
 export function guardBack(mayLeave: () => Promise<boolean>): () => void {
   const at = place();
   const here = window.location.pathname;
-  let next: 'ask' | 'putBack' | 'go' = 'ask';
+  // What the next move through the history is: someone's, ours back to this page, or ours on to where they were going.
+  let next: 'theirs' | 'back' | 'on' = 'theirs';
   let asking = false;
+  let atHome: () => void = () => undefined;
   const onPop = (e: PopStateEvent) => {
-    if (next === 'go') {
-      next = 'ask';
-      return;
-    }
-    if (next === 'putBack') {
-      next = 'ask';
+    const was = next;
+    next = 'theirs';
+    if (was === 'on') return;
+    if (was === 'back') {
       e.stopImmediatePropagation();
+      atHome();
       return;
     }
     // (The same page, at another of its headings.)
@@ -51,18 +66,20 @@ export function guardBack(mayLeave: () => Promise<boolean>): () => void {
     const by = to === null || at === null ? -1 : to - at;
     if (by === 0) return;
     e.stopImmediatePropagation();
-    next = 'putBack';
+    next = 'back';
+    const home = new Promise<void>((done) => (atHome = done));
     window.history.go(-by);
     if (asking) return;
     asking = true;
-    void mayLeave().then((ok) => {
+    void home.then(mayLeave).then((ok) => {
       asking = false;
       if (!ok) return;
-      next = 'go';
+      next = 'on';
       window.history.go(by);
     });
   };
-  // (Capture: before the router's own listener.)
-  window.addEventListener('popstate', onPop, true);
-  return () => window.removeEventListener('popstate', onPop, true);
+  onHistory = onPop;
+  return () => {
+    if (onHistory === onPop) onHistory = null;
+  };
 }

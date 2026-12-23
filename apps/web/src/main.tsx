@@ -45,6 +45,7 @@ import { SettingsPage } from './settings/SettingsPage';
 import { PrefsProvider } from './theme/PrefsProvider';
 import { FileOpener } from './open/FileOpener';
 import { installModalFocus } from './ui/modalFocus';
+import { installBackGuard } from './editor/leaveGuard';
 import { installRowFocus } from './ui/rowFocus';
 import './styles.css';
 
@@ -86,6 +87,8 @@ reportDisplayMode();
 installModalFocus();
 // The focus moves on to the next row when the one it's in is deleted.
 installRowFocus();
+// The browser's Back button asks before leaving a module that isn't saved.
+installBackGuard();
 
 createRoot(root).render(
   <StrictMode>

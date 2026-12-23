@@ -6,12 +6,13 @@ import { useEffect } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { BrowserRouter, Route, Routes, useNavigate } from 'react-router-dom';
-import { guardBack } from '../leaveGuard';
+import { guardBack, installBackGuard } from '../leaveGuard';
 
 let answer: (ok: boolean) => void;
 const mayLeave = vi.fn(() => new Promise<boolean>((r) => (answer = r)));
 let go: (to: string) => void;
 let unmounted: number;
+let uninstall: () => void;
 
 function Go() {
   const navigate = useNavigate();
@@ -27,6 +28,7 @@ function Module() {
 beforeEach(() => {
   mayLeave.mockClear();
   unmounted = 0;
+  uninstall = installBackGuard();
   window.history.pushState(null, '', '/start');
   render(
     <BrowserRouter>
@@ -40,7 +42,10 @@ beforeEach(() => {
   act(() => go('/home'));
   act(() => go('/module'));
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  uninstall();
+});
 
 const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 60))));
 
