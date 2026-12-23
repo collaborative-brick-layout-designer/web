@@ -421,10 +421,16 @@ describe('deleting a past session', () => {
     const id = newSession(doc);
     expect(startSession(doc, id, 'alice', 'lay-1')).toMatch(/Delete a past session, under Past sessions/);
     const sv = Y.encodeStateVector(doc);
-    const t = performance.now();
+    // The work, not the time it takes: the log is read once, not once per
+    // entry, and each entry is taken out once, in one change.
+    const reads = vi.spyOn(Y.Map.prototype, 'entries');
+    const deletes = vi.spyOn(Y.Map.prototype, 'delete');
+    let updates = 0;
+    doc.on('update', () => updates++);
     expect(deleteSession(doc, 's1')).toBeNull();
-    // (Under a second in a browser, all in Yjs; five on a busy CI runner that counts coverage.)
-    expect(performance.now() - t).toBeLessThan(30_000);
+    expect([reads.mock.calls.length <= 4, deletes.mock.calls.length, updates]).toEqual([true, 12_001, 1]);
+    reads.mockRestore();
+    deletes.mockRestore();
     // One small message, whatever its size.
     expect(Y.encodeStateAsUpdate(doc, sv).length).toBeLessThan(1000);
     expect(startSession(doc, id, 'alice', 'lay-1')).toBeNull();
