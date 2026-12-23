@@ -25,7 +25,7 @@ export const DESKTOP_LIMITS: ImportLimits = { partFaces: 40_000_000, modelFaces:
 
 /**
  * About twice (painting: five times) what the largest of 38 real models needs
- * (Ninjago City Markets, a 384 × 192 stud track layout): 3.5 million, 7
+ * (Ninjago City Markets, a 384 × 192 stud track layout): 3.6 million, 7
  * million and 1.1 billion. A face takes 84 bytes in the model's mesh and 76
  * in its part's, so the memory stays near 2 GB at the very worst; five
  * billion samples take some fifteen seconds.

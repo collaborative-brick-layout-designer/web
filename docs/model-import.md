@@ -227,7 +227,7 @@ it, and where there is none the person sees the same message.
 
 | | Browser | Desktop | Most in 38 real models |
 |---|---|---|---|
-| Files, faces and lines in the different parts (each file counts 20) | 8 million | 40 million | 3.5 million |
+| Files, faces and lines in the different parts (each file counts 20) | 8 million | 40 million | 3.6 million |
 | Faces and lines in the whole model | 15 million | 80 million | 7 million |
 | Samples painted, each face over the others | 5 billion | 15 billion | 1.1 billion |
 | A part's files, one inside the other | 64 | 64 | |
