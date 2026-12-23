@@ -10,7 +10,9 @@ const LABELS: Record<ProviderId, string> = { github: 'GitHub', google: 'Google',
  * Nothing is linked by the email alone: the server keeps the pending link
  * (auth/pendingLinks.ts) until someone signed in to that account says yes
  * here. Signed in as someone else, or not at all, the page asks them to
- * sign in to that account first and brings them back.
+ * sign in to that account first and brings them back. "Link" on Profile
+ * comes here too, and then the addresses may differ: the page says which
+ * account it is.
  */
 export function LinkPage() {
   const qc = useQueryClient();
@@ -30,7 +32,7 @@ export function LinkPage() {
     mutationFn: api.cancelLink,
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ['pending-link'] });
-      navigate('/');
+      navigate(pending.data?.signedInAsTarget ? '/profile#sign-in' : '/');
     },
     onError: toastFailed('cancel that'),
   });
@@ -55,7 +57,14 @@ export function LinkPage() {
           <>
             <h1 className="text-xl font-semibold">Link {label} to your account?</h1>
             <p className="text-sm text-muted">
-              Its email address matches this account. Once linked, “Continue with {label}” signs you in here.
+              {pending.data.email && !pending.data.sameEmail ? (
+                <>
+                  It’s the {label} account of <strong className="text-ink">{pending.data.email}</strong>. The email of this account stays as it is.
+                </>
+              ) : (
+                'Its email address matches this account.'
+              )}{' '}
+              Once linked, “Continue with {label}” signs you in here.
             </p>
             {confirm.error && (
               <p role="alert" className="text-sm text-danger">

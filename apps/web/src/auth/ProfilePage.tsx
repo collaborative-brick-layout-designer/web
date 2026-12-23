@@ -1,8 +1,9 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 
 import { SignInFirst } from './signIn';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from '../api';
+import { api, errorText } from '../api';
 import { AppHeader } from '../AppHeader';
 import { DevicesSection } from './DevicesSection';
 import { AccountBackupSection } from '../backup/AccountBackupSection';
@@ -11,10 +12,22 @@ import { DeleteAccountSection } from '../privacy/DeleteAccount';
 import { HelpButton } from '../help/HelpButton';
 import { useHashScroll } from '../ui/useHashScroll';
 import { SetPasswordForm } from './SetPasswordForm';
+import { SIGN_IN_ERRORS } from './LoginPage';
 import { ChangePasswordForm } from './ChangePasswordForm';
 import { ConfirmEmailPrompt } from './ConfirmEmailPrompt';
 
+/** Why "Link" didn't go through (the server's `?error=`). */
+const LINK_ERRORS: Record<string, string> = {
+  ...SIGN_IN_ERRORS,
+  canceled: 'You canceled, so nothing was linked.',
+  oauth_error: 'Linking didn’t go through. Please try again.',
+  invalid_state: 'That took too long or was started in another tab. Please try again.',
+  provider_account_already_linked: errorText('provider_account_already_linked'),
+};
+
 export function ProfilePage() {
+  const [params] = useSearchParams();
+  const failed = params.get('error');
   const qc = useQueryClient();
   const me = useQuery({ queryKey: ['me'], queryFn: api.me });
   const providers = useQuery({ queryKey: ['providers'], queryFn: api.providers });
@@ -119,6 +132,11 @@ export function ProfilePage() {
           <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">
             Linked sign-in methods
           </h2>
+          {failed && (
+            <p role="alert" className="rounded-lg border border-danger/40 bg-danger/10 p-3 text-sm text-danger">
+              {LINK_ERRORS[failed] ?? LINK_ERRORS.oauth_error}
+            </p>
+          )}
           <ul className="rounded-lg border border-line">
             {providers.data?.providers.map((p) => {
               const linked = user.linkedProviders.includes(p.id);
@@ -131,7 +149,7 @@ export function ProfilePage() {
                   {linked ? (
                     <span className="text-sm text-emerald-400">linked</span>
                   ) : p.enabled ? (
-                    <a href={`/api/auth/${p.id}`} className="-my-2 inline-flex min-h-11 min-w-11 items-center justify-center text-sm text-accent-text hover:underline">
+                    <a href={`/api/auth/${p.id}?link=1`} aria-label={`Link ${p.label}`} className="-my-2 inline-flex min-h-11 min-w-11 items-center justify-center text-sm text-accent-text hover:underline">
                       link
                     </a>
                   ) : (

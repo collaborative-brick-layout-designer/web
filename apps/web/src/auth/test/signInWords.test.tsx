@@ -10,7 +10,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { LoginPage, SIGN_IN_ERRORS } from '../LoginPage';
 import { LinkPage } from '../LinkPage';
 
-function stub(opts: { passwordEnabled: boolean; pending?: { provider: string; signedInAsTarget: boolean } | null }) {
+function stub(opts: { passwordEnabled: boolean; pending?: { provider: string; signedInAsTarget: boolean; email?: string; sameEmail?: boolean } | null }) {
   vi.stubGlobal('fetch', async (input: string) => {
     const url = String(input);
     if (url === '/api/auth/me') return Response.json({ user: null });
@@ -62,6 +62,21 @@ describe('a sign-in canceled at the provider', () => {
   it('keeps its own words for a sign-in that really took too long', () => {
     expect(SIGN_IN_ERRORS.invalid_state).toContain('took too long');
     expect(SIGN_IN_ERRORS.canceled).not.toBe(SIGN_IN_ERRORS.invalid_state);
+  });
+});
+
+describe('the link page, signed in', () => {
+  it('names the account when its address is another one', async () => {
+    stub({ passwordEnabled: true, pending: { provider: 'github', signedInAsTarget: true, email: 'ann@work.example', sameEmail: false } });
+    show('/link');
+    expect(await screen.findByText('ann@work.example')).toBeTruthy();
+    expect(screen.queryByText(/matches this account/)).toBeNull();
+  });
+
+  it('says it matches when it does', async () => {
+    stub({ passwordEnabled: true, pending: { provider: 'github', signedInAsTarget: true, email: 'ann@example.com', sameEmail: true } });
+    show('/link');
+    expect(await screen.findByText(/matches this account/)).toBeTruthy();
   });
 });
 
