@@ -60,11 +60,14 @@ export function setModulePinned(doc: Y.Doc, id: string, pinned: boolean): void {
   updateSidecarModule(doc, id, (m) => withPinned(m, pinned));
 }
 
+/** Why a pinned module doesn't move or turn. */
+export function pinnedText(m: Pick<SidecarModule, 'name'>): string {
+  return `“${m.name || 'This module'}” is pinned in place. Unpin it from its ⋯ menu to move it, or use Edit module to change its parts.`;
+}
+
 /** Says why a move didn't happen: the module is pinned in place. */
 export function tellPinned(m: SidecarModule): void {
-  useEditorStore
-    .getState()
-    .showNotice(`“${m.name || 'This module'}” is pinned in place. Unpin it from its ⋯ menu to move it, or use Edit module to change its parts.`, 'error', 6000);
+  useEditorStore.getState().showNotice(pinnedText(m), 'error', 6000);
 }
 
 /**
