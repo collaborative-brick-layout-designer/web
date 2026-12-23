@@ -409,3 +409,58 @@ describe('DocHub — lifecycle hardening', () => {
     expect(docHub.peek(layoutId)).toBeUndefined();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Edits stored in another order than they were made in
+// ---------------------------------------------------------------------------
+
+describe('DocHub — opening a layout whose stored edits arrived out of order', () => {
+  beforeEach(() => { resetDb(); });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('lands what has nothing left to wait for, and stores it like any edit', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const userId = await createUser();
+    const layoutId = await createLayout(userId);
+    // Three steps of one person; the second exists next to an entry nobody sent, and by itself.
+    const mine = new Y.Doc();
+    mine.clientID = 999;
+    const steps: Uint8Array[] = [];
+    mine.on('update', (u: Uint8Array) => steps.push(u));
+    for (const k of ['first', 'entry', 'last']) mine.getMap('notes').set(k, k);
+    const nobody = new Y.Doc();
+    nobody.clientID = 4242;
+    nobody.getArray('entries').push(['theirs']);
+    const next = new Y.Doc();
+    Y.applyUpdate(next, steps[0]!);
+    Y.applyUpdate(next, Y.encodeStateAsUpdate(nobody));
+    next.clientID = 999;
+    const before = Y.encodeStateVector(next);
+    next.getArray('entries').push(['mine']);
+    const waiting = new Y.Doc();
+    Y.applyUpdate(waiting, Y.encodeStateAsUpdate(next, before));
+    Y.applyUpdate(waiting, steps[2]!);
+
+    const longAgo = new Date(Date.now() - 3_600_000);
+    await db.update(schema.layouts).set({ docSnapshot: Buffer.from(Y.encodeStateAsUpdate(waiting)), updatedAt: longAgo }).where(eq(schema.layouts.id, layoutId));
+    for (const u of steps.slice(0, 2)) await db.insert(schema.layoutUpdates).values({ layoutId, doc: 'main', updateBytes: Buffer.from(u), createdAt: longAgo });
+
+    const session = await docHub.getOrCreate(layoutId);
+    const all = { first: 'first', entry: 'entry', last: 'last' };
+    expect(session.doc.getMap('notes').toJSON()).toEqual(all);
+    await session.flushBatch();
+    const rows = await db.select().from(schema.layoutUpdates).where(eq(schema.layoutUpdates.layoutId, layoutId));
+    expect(rows.length).toBe(3);
+    const stored = await db.select().from(schema.layouts).where(eq(schema.layouts.id, layoutId)).get();
+    expect(stored!.updatedAt.getTime()).toBeGreaterThan(longAgo.getTime());
+    // Whose edit it was isn't known: nobody is named for it.
+    expect(session.editors.size).toBe(0);
+    expect(await db.select().from(schema.auditEvents).all()).toEqual([]);
+
+    await docHub.close(layoutId);
+    const again = await docHub.getOrCreate(layoutId);
+    expect(again.doc.getMap('notes').toJSON()).toEqual(all);
+    await docHub.close(layoutId);
+    expect(errors).not.toHaveBeenCalled();
+  });
+});
