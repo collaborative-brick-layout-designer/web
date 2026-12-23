@@ -95,7 +95,7 @@ test('a cannery named on a module goes along to the Module library and to anothe
 
   // Saved to the Module library: its row says "1 industry".
   await page.getByRole('button', { name: 'Panels', exact: true }).click();
-  await page.getByLabel('Modules', { exact: true }).check();
+  await page.getByRole('checkbox', { name: 'Modules', exact: true }).check();
   await page.mouse.click(400, 400);
   await expect(page.getByTestId('module-places-note')).toHaveText('1 industry');
   await page.getByRole('button', { name: `More for Depot ${stamp}` }).click();
@@ -112,9 +112,9 @@ test('a cannery named on a module goes along to the Module library and to anothe
   await page.goto(`/editor/${other}`);
   await expect(page.locator('canvas').first()).toBeVisible({ timeout: 20000 });
   await page.getByRole('button', { name: 'Panels', exact: true }).click();
-  await page.getByLabel('Modules', { exact: true }).uncheck();
-  await page.getByLabel('Places', { exact: true }).uncheck();
-  await page.getByLabel('Module library', { exact: true }).check();
+  await page.getByRole('checkbox', { name: 'Modules', exact: true }).uncheck();
+  await page.getByRole('checkbox', { name: 'Places', exact: true }).uncheck();
+  await page.getByRole('checkbox', { name: 'Module library', exact: true }).check();
   await page.mouse.click(400, 400);
   const libRow = page.getByTestId('module-library-row').filter({ hasText: `Depot ${stamp}` });
   await expect(libRow.getByTestId('module-library-places')).toHaveText('1 industry');

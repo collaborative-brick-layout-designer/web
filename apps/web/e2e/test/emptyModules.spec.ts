@@ -59,7 +59,7 @@ test('an empty module says "No parts yet" and can\'t be inserted', async ({ page
 
   // The Module library panel in the editor.
   await page.getByRole('button', { name: 'Panels', exact: true }).click();
-  await page.getByLabel('Module library', { exact: true }).check();
+  await page.getByRole('checkbox', { name: 'Module library', exact: true }).check();
   await page.mouse.click(600, 500);
   const row = page.getByTestId('module-library-row').filter({ hasText: 'Blank module' });
   await expect(row.getByTestId('module-empty')).toHaveText('No parts yet');

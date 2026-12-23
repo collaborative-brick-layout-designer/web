@@ -595,10 +595,10 @@ test.describe('desktop and web live editing', () => {
         await expect.poll(async () => (await serverModules())[0]).toMatchObject({ name: `${NAME} east` });
         await expect.poll(async () => (await serverModules())[0]!.members.length).toBe(parts.length - 1);
         await page.getByRole('button', { name: 'Panels', exact: true }).click();
-        await page.getByLabel('Modules', { exact: true }).check();
+        await page.getByRole('checkbox', { name: 'Modules', exact: true }).check();
         // (Esc closes the Panels list, and only that.)
         await page.keyboard.press('Escape');
-        await expect(page.getByLabel('Modules', { exact: true })).toBeHidden();
+        await expect(page.getByRole('checkbox', { name: 'Modules', exact: true })).toBeHidden();
         await expect(page.getByRole('button', { name: `More for ${NAME} east` })).toBeVisible({ timeout: 10_000 });
       });
 
@@ -728,7 +728,7 @@ test.describe('desktop and web live editing', () => {
       await page.waitForTimeout(1000);
       await page.keyboard.press('f');
       await page.getByRole('button', { name: 'Panels', exact: true }).click();
-      await page.getByLabel('Routes', { exact: true }).check();
+      await page.getByRole('checkbox', { name: 'Routes', exact: true }).check();
       await page.keyboard.press('Escape');
 
       // The web draws and saves a route: the desktop has it.
