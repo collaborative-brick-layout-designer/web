@@ -522,9 +522,13 @@ describe('left alone', () => {
       list(doc).push(many);
     });
     place(doc, { placedId: 'placed-1', moduleId: crane, version: 1, bytes: contents(V1), placement: { degrees: 0, x: 100, y: 50 } });
-    const t = performance.now();
+    const looks = vi.spyOn(Y.Map.prototype, 'get');
     expect(withExtraCopies(doc)).toEqual([]);
-    expect(performance.now() - t).toBeLessThan(500);
+    const n = looks.mock.calls.length;
+    looks.mockRestore();
+    // Each of the 5000 parts is looked at once: two reads at most, and a few for the layout itself.
+    expect(n).toBeGreaterThan(5000);
+    expect(n).toBeLessThan(10_200);
     await layout(() => {});
   });
 });

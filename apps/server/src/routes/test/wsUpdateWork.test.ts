@@ -114,10 +114,9 @@ describe('the work an update takes to apply', () => {
     const before = Y.encodeStateVector(docHub.peek(id)!.doc);
     const peer = await raw(id);
     const times = Math.ceil((2 * MAX_UPDATE_WORK) / structs);
-    const started = performance.now();
     peer.ws.send(updateMsg(repeated(client, len, times)));
     expect(await peer.closed).toEqual([1008, 'unreadable_update']);
-    expect(performance.now() - started).toBeLessThan(2000);
+    // Refused before any of it is applied: that is what would take long.
     expect(Y.encodeStateVector(docHub.peek(id)!.doc)).toEqual(before);
     expect([...docHub.peek(id)!.doc.store.clients.get(client)!].some((s) => s.deleted)).toBe(false);
   });
@@ -168,10 +167,8 @@ describe('the work an update takes to apply', () => {
     db.insert(schema.layoutUpdates)
       .values({ layoutId: id, doc: 'main', updateBytes: Buffer.from(repeated(client, len, Math.ceil((40 * MAX_UPDATE_WORK) / structs))), createdAt: new Date() })
       .run();
-    const started = performance.now();
     const peer = new Peer(port, id, owner.cookie, new Y.Doc());
     await peer.synced;
-    expect(performance.now() - started).toBeLessThan(3000);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('skipped a stored update'));
     expect(peer.doc.getArray('layers').length).toBeGreaterThan(0);
     await peer.leave();

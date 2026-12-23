@@ -66,9 +66,11 @@ describe('in a big layout', () => {
     const places: OpsPlace[] = Array.from({ length: 1000 }, (_, i) => ({ id: `p${i}`, kind: i % 10 ? 'industry' : 'yard', spots: [{ id: 's', capacity: 5, usable: null, role: '', track: 1 }] }));
     const cars: OpsCar[] = Array.from({ length: 2000 }, (_, i) => ({ id: `c${i}`, length: 32, at: { place: `p${i % 1000}`, spot: 's' }, onTrack: true, train: '', unit: 0, fromEngine: 0, to: { place: `p${(i * 7 + 3) % 1000}`, spot: '', why: 'waybill' }, hold: false }));
     const jobs: OpsJob[] = Array.from({ length: 100 }, (_, j) => ({ id: `j${j}`, train: '', stops: Array.from({ length: 40 }, (_, k) => `p${(j * 37 + k * 11) % 1000}`) }));
-    const t0 = performance.now();
-    const r = routeCars({ places, cars, jobs });
-    expect(performance.now() - t0).toBeLessThan(2000);
+    // (Counted, not timed: a job's stops are read a few times, not once for each of the 2000 cars.)
+    let looks = 0;
+    const counted = jobs.map(({ stops, ...j }) => ({ ...j, get stops() { looks += 1; return stops; } }));
+    const r = routeCars({ places, cars, jobs: counted });
+    expect(looks).toBeLessThan(10 * jobs.length);
     // Every car is accounted for: going, there, or why not.
     expect(r.cars.size + r.arrived.length + r.cantRoute.length).toBe(2000);
     expect(r.cantRoute.some((c) => c.why === 'tooMuch')).toBe(true);
@@ -76,9 +78,11 @@ describe('in a big layout', () => {
 
   it('makes 2000 waybills over 2000 places', () => {
     const places: MakePlace[] = Array.from({ length: 2000 }, (_, i) => ({ id: `p${i}`, ships: ['boxcar'], accepts: ['boxcar'], capacity: 2 }));
-    const t0 = performance.now();
-    const r = makeWaybills(Array.from({ length: 2000 }, (_, i) => ({ id: `c${i}`, type: 'boxcar', at: '' })), places, new Map(), 9);
-    expect(performance.now() - t0).toBeLessThan(3000);
+    // (Counted, not timed: each car goes over the places a few times, 7.5 on average here.)
+    let looks = 0;
+    const counted = places.map(({ id, ...p }) => ({ ...p, get id() { looks += 1; return id; } }));
+    const r = makeWaybills(Array.from({ length: 2000 }, (_, i) => ({ id: `c${i}`, type: 'boxcar', at: '' })), counted, new Map(), 9);
+    expect(looks).toBeLessThan(12 * 2000 * places.length);
     expect(r.made.length + r.skipped.length).toBe(2000);
     expect(r.made.length).toBe(2000);
   });

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # CI's quick checks, here, before you push: commit messages, the typecheck
-# of every package, and lint. Half a minute at most; the tests are CI's.
+# of every package, and lint. About a minute; the tests are CI's.
 #
 #   scripts/check-push.sh      (or: pnpm check:push)
 #
