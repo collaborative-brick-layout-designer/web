@@ -176,7 +176,7 @@ function Row({
         {done && (
           <p role="status" className="mt-1 text-xs font-semibold text-muted" data-testid="notification-outcome">
             {done}
-            {act.data?.already ? ' (someone else answered first)' : ''}
+            {act.data?.already && n.outcomeBy && !n.outcomeBy.you ? ' (someone else answered first)' : ''}
           </p>
         )}
         {error && <p className="mt-1 text-xs text-danger">{error.message}</p>}

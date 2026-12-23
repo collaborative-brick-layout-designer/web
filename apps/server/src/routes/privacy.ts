@@ -15,7 +15,7 @@ import { eq } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
 import { isDemoUser } from '../demo/demoAccount.js';
 import { writeAuditEvent } from '../audit/writeAuditEvent.js';
-import { describeExport, exportPath, listExports, nextExportAllowedAt, startExport } from '../privacy/exports.js';
+import { describeExport, downloadSettled, exportPath, listExports, nextExportAllowedAt, startExport } from '../privacy/exports.js';
 import { privacySettings } from '../privacy/settings.js';
 import { clearSessionCookie, requireUser } from '../auth/cookie.js';
 import { confirmMatches, deletionSummary, requestDeletion } from '../privacy/accountDeletion.js';
@@ -99,6 +99,7 @@ export async function privacyRoutes(app: FastifyInstance): Promise<void> {
       const path = exportPath(row.id);
       if (!out.downloadUrl || !existsSync(path)) return reply.code(410).send({ error: 'export_gone', message: 'This download has expired. Ask for a new one.' });
       await db.update(schema.dataExports).set({ downloadedAt: new Date() }).where(eq(schema.dataExports.id, row.id));
+      await downloadSettled(row);
       await writeAuditEvent({
         resourceKind: row.subjectKind === 'user' ? 'user' : 'org',
         resourceId: row.subjectId,

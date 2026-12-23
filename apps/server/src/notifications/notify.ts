@@ -9,7 +9,7 @@
 // everyone who got it then sees "Ann approved this" instead of the buttons.
 
 import { randomUUID } from 'node:crypto';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { db, schema, sqlite } from '../db/index.js';
 import { publish } from '../events/audience.js';
 import { clubAudience, type ClubNotice } from '../access/clubNotices.js';
@@ -180,6 +180,43 @@ export async function resolve(subject: Subject, outcome: Outcome, by: string | n
     hintNotifications(open.map((o) => o.userId));
   } catch (err) {
     logError('[notifications] could not close a request’s notifications', err);
+  }
+}
+
+/**
+ * News that is over ("Your account will be deleted", and it was kept): the
+ * notifications of `type` that `userIds` still have open are done and read,
+ * so they don't stand beside the news that ended them. `since`/`until`:
+ * only those made between.
+ */
+export async function noLonger(type: NotificationType, userIds: readonly string[], only: { club?: string; since?: Date; until?: Date } = {}, at = new Date()): Promise<void> {
+  try {
+    const n = schema.notifications;
+    if (userIds.length === 0) return;
+    const open = await db
+      .select({ id: n.id, userId: n.userId })
+      .from(n)
+      .where(
+        and(
+          eq(n.type, type),
+          inArray(n.userId, [...userIds]),
+          isNull(n.doneAt),
+          only.club ? eq(n.clubOrgId, only.club) : undefined,
+          only.since ? gte(n.createdAt, only.since) : undefined,
+          only.until ? lte(n.createdAt, only.until) : undefined,
+        ),
+      )
+      .all();
+    if (open.length === 0) return;
+    for (let i = 0; i < open.length; i += 400) {
+      db.update(n)
+        .set({ doneAt: at, outcome: 'gone', readAt: sql`coalesce(${n.readAt}, ${at.getTime()})` })
+        .where(inArray(n.id, open.slice(i, i + 400).map((o) => o.id)))
+        .run();
+    }
+    hintNotifications(open.map((o) => o.userId));
+  } catch (err) {
+    logError('[notifications] could not close news that is over', err);
   }
 }
 

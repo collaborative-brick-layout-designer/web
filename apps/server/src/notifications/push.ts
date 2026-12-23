@@ -27,6 +27,7 @@ import { db, schema } from '../db/index.js';
 import { env } from '../env.js';
 import { getPlatformSettings } from '../auth/platformSettings.js';
 import { isSessionActive } from '../auth/session.js';
+import { channelsFor, settingsFor } from './settings.js';
 import { membersOnly } from './visible.js';
 import { encryptSecret, readSecret } from '../secrets/secretBox.js';
 
@@ -249,9 +250,11 @@ export interface PushPayload {
   link: string;
 }
 
-export function payloadFor(n: Pick<schema.Notification, 'id' | 'title' | 'body' | 'link'>): PushPayload {
+export function payloadFor(n: Pick<schema.Notification, 'id' | 'title' | 'body' | 'link' | 'subjectKind'>): PushPayload {
   const body = n.body.length > BODY_MAX ? `${n.body.slice(0, BODY_MAX - 1)}…` : n.body;
-  return { id: n.id, title: n.title, body, link: n.link ?? '/notifications' };
+  // An invite's or offer's thing isn't theirs to open yet: the pop-up goes to where they answer.
+  const toAnswer = /_invite$|^layout_transfer$/.test(n.subjectKind ?? '');
+  return { id: n.id, title: n.title, body, link: toAnswer ? '/notifications' : (n.link ?? '/notifications') };
 }
 
 type Sender = (sub: { endpoint: string; keys: { p256dh: string; auth: string } }, payload: string, opts: webpush.RequestOptions) => Promise<{ statusCode: number }>;
@@ -324,8 +327,8 @@ export async function sendDuePush(now = new Date()): Promise<number> {
     const claimed = db.update(d).set({ state: 'sending' }).where(and(eq(d.id, job.id), eq(d.state, 'waiting'))).run();
     if (claimed.changes === 0) continue;
     const n = await db.select().from(schema.notifications).where(and(eq(schema.notifications.id, job.notificationId), await membersOnly(job.userId))).get();
-    // Off for the site, gone (or its club left), or read or answered meanwhile: nothing to pop up.
-    if (!on || !n || n.readAt || n.doneAt) {
+    // Off for the site, gone (or its club left), read, answered or turned off meanwhile: nothing to pop up.
+    if (!on || !n || !channelsFor((await settingsFor([job.userId])).get(job.userId)!, n.type, n.clubOrgId).push || n.readAt || n.doneAt) {
       db.update(d).set({ state: 'skipped' }).where(eq(d.id, job.id)).run();
       continue;
     }

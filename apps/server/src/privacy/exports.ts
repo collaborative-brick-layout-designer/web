@@ -23,6 +23,7 @@ import { writeOwnedFiles, type FileCounts, type Owner } from './exportFiles.js';
 import { privacySettings } from './settings.js';
 import { ZipFileWriter, ZipTooBigError } from './zipWriter.js';
 import { postPersonalNote } from '../routes/warnings.js';
+import { noLonger } from '../notifications/notify.js';
 import { siteUrl } from '../email/sendNotice.js';
 import { publish } from '../events/audience.js';
 import { privacyContact } from './page.js';
@@ -283,9 +284,12 @@ async function buildExport(id: string): Promise<void> {
 
 
 /** Where the person who asked finds it. */
-function pageFor(row: DataExport): string {
+async function pageFor(row: DataExport): Promise<string> {
   if (row.reason === 'admin') return '/admin?tab=privacy';
-  if (row.reason === 'club') return '/orgs';
+  if (row.reason === 'club') {
+    const org = await db.select({ slug: schema.orgs.slug }).from(schema.orgs).where(eq(schema.orgs.id, row.subjectId)).get();
+    return org ? `/orgs/${org.slug}/admin?tab=settings#club-data` : '/orgs';
+  }
   return '/profile#my-data';
 }
 
@@ -294,7 +298,7 @@ async function tellRequester(id: string, ok: boolean): Promise<void> {
   if (!row?.requestedBy) return;
   const who = await db.select({ email: schema.users.email }).from(schema.users).where(eq(schema.users.id, row.requestedBy)).get();
   if (!who) return;
-  const page = pageFor(row);
+  const page = await pageFor(row);
   const what = row.reason === 'self' ? 'Your data download' : 'The data download you asked for';
   const until = row.expiresAt ? row.expiresAt.toUTCString() : '';
   const text = ok ? `${what} is ready. You can download it until ${until}.` : `${what} could not be made. ${row.error ?? ''}`.trim();
@@ -302,6 +306,12 @@ async function tellRequester(id: string, ok: boolean): Promise<void> {
   void publish({ kind: 'me', owner: { kind: 'user', id: row.requestedBy }, action: 'update:export' });
   if (row.reason === 'admin') void publish({ kind: 'admin', action: 'update:export' }, { ownerless: true });
   // Emailed as they chose in Settings › Notifications (right away, by default).
+}
+
+/** Downloaded, or past its date: "Your data download is ready" stops waiting. */
+export async function downloadSettled(row: Pick<DataExport, 'requestedBy' | 'readyAt'>): Promise<void> {
+  // The note goes out in the moment after the download is ready.
+  if (row.requestedBy && row.readyAt) await noLonger('account.export_ready', [row.requestedBy], { since: row.readyAt, until: new Date(row.readyAt.getTime() + 60_000) });
 }
 
 /**
@@ -316,6 +326,7 @@ export async function failInterruptedExports(): Promise<number> {
     .update(schema.dataExports)
     .set({ status: 'failed', error: 'The server restarted while making this download. Please ask again.' })
     .where(inArray(schema.dataExports.id, stuck));
+  for (const id of stuck) await tellRequester(id, false);
   return stuck.length;
 }
 
@@ -329,6 +340,7 @@ export async function purgeExpiredExports(now = new Date()): Promise<number> {
     if (!expired || r.status === 'building') continue;
     removeExportFile(r.id);
     await db.delete(schema.dataExports).where(eq(schema.dataExports.id, r.id));
+    await downloadSettled(r);
     gone++;
   }
   // Files with no row (an erased account's, or an interrupted build).

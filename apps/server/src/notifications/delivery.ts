@@ -102,8 +102,8 @@ export async function sendDue(now = new Date()): Promise<number> {
     if (claimed.changes === 0) continue;
     const n = await db.select().from(schema.notifications).where(and(eq(schema.notifications.id, job.notificationId), await membersOnly(job.userId))).get();
     const user = await db.select({ email: schema.users.email }).from(schema.users).where(eq(schema.users.id, job.userId)).get();
-    // Gone (or its club left), already read or answered in the app meanwhile, or no email here: nothing to send.
-    if (!n || !user || !canSend || (n.readAt && !WARNING_TYPES.has(n.type)) || (n.doneAt && !WARNING_TYPES.has(n.type))) {
+    // Gone (or its club left), already read or answered in the app, turned off meanwhile, or no email here: nothing to send.
+    if (!n || !user || !canSend || channelsFor((await settingsFor([job.userId])).get(job.userId)!, n.type, n.clubOrgId).email !== 'now' || (n.readAt && !WARNING_TYPES.has(n.type)) || (n.doneAt && !WARNING_TYPES.has(n.type))) {
       db.update(d).set({ state: 'skipped' }).where(eq(d.id, job.id)).run();
       continue;
     }
@@ -181,7 +181,12 @@ export async function summaryFor(userId: string, kind: 'daily' | 'weekly', s: Re
     .orderBy(desc(n.createdAt))
     .all();
   const deferredIds = new Set(deferred.map((x) => x.nid));
-  const items = rows.filter((r) => deferredIds.has(r.id) || channelsFor(s, r.type, r.clubOrgId).email === kind);
+  const items = rows.filter((r) => {
+    // A request answered, taken back or gone meanwhile isn't news any more.
+    if (r.doneAt && !WARNING_TYPES.has(r.type)) return false;
+    const email = channelsFor(s, r.type, r.clubOrgId).email;
+    return deferredIds.has(r.id) ? email !== 'off' : email === kind;
+  });
   if (deferred.length) db.update(d).set({ state: 'sent', sentAt: now }).where(inArray(d.id, deferred.map((x) => x.id))).run();
   const user = await db.select({ email: schema.users.email }).from(schema.users).where(eq(schema.users.id, userId)).get();
   if (items.length === 0 || !user || !canSend) {

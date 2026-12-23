@@ -37,7 +37,7 @@ import { placedCopiesOfModulesOf, unlockPlacedCopies } from '../sharedModules/li
 import { publish } from '../events/audience.js';
 import { sendNoticeEmail } from '../email/sendNotice.js';
 import { postPersonalNote } from '../routes/warnings.js';
-import { closeGoneRequests, notify } from '../notifications/notify.js';
+import { closeGoneRequests, noLonger, notify } from '../notifications/notify.js';
 import { clubSharingAfterErase, clubSharingBeforeErase } from '../clubPartners/partners.js';
 import { backgroundImagePath } from './exportFiles.js';
 import { removeExportsOf } from './exports.js';
@@ -248,6 +248,7 @@ export async function cancelDeletionOnSignIn(userId: string): Promise<boolean> {
   if (!user?.deletionDueAt) return false;
   await db.update(schema.users).set({ deletionRequestedAt: null, deletionDueAt: null }).where(eq(schema.users.id, userId));
   await writeAuditEvent({ resourceKind: 'user', resourceId: userId, userId, eventType: 'deletion_cancel', payload: { by: 'sign_in' } });
+  await noLonger('account.deletion_scheduled', [userId]);
   await postPersonalNote(userId, 'Welcome back. You signed in, so your account will not be deleted. Everything in it is just as you left it.', '/profile#delete-account', {
     kind: { type: 'account.deletion_cancelled', title: 'Your account will not be deleted' },
   });

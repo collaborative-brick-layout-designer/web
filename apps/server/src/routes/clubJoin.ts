@@ -28,7 +28,7 @@
 import { clubLogoUrls } from './clubLogos.js';
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { and, count, eq, inArray, sql } from 'drizzle-orm';
+import { and, count, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
 import { requireUser } from '../auth/cookie.js';
 import { isDemoUser } from '../demo/demoAccount.js';
@@ -172,6 +172,18 @@ export async function clubJoinRoutes(app: FastifyInstance): Promise<void> {
     },
   );
 
+  /** In the club now: invites to it still waiting for them are answered too. */
+  const closeInvites = async (orgId: string, userId: string): Promise<void> => {
+    const u = await db.select({ email: schema.users.email }).from(schema.users).where(eq(schema.users.id, userId)).get();
+    if (!u) return;
+    const i = schema.orgInvites;
+    const gone = await db
+      .delete(i)
+      .where(and(eq(i.orgId, orgId), isNull(i.acceptedAt), sql`lower(${i.invitedEmail}) = ${u.email.trim().toLowerCase()}`))
+      .returning({ id: i.id });
+    for (const g of gone) await resolve({ kind: 'org_invite', id: g.id }, 'accepted', userId);
+  };
+
   // ---- join, or ask to join ----------------------------------------------------
   app.post<{ Params: { slug: string }; Body: { message?: unknown } }>(
     '/api/orgs/:slug/join',
@@ -198,6 +210,7 @@ export async function clubJoinRoutes(app: FastifyInstance): Promise<void> {
           .delete(schema.orgJoinRequests)
           .where(and(eq(schema.orgJoinRequests.orgId, org.id), eq(schema.orgJoinRequests.userId, user.id)));
         await writeAuditEvent({ resourceKind: 'org', resourceId: org.id, userId: user.id, eventType: 'join', payload: {} });
+        await closeInvites(org.id, user.id);
         return { status: 'member' as const, slug: org.slug };
       }
 
@@ -317,6 +330,7 @@ export async function clubJoinRoutes(app: FastifyInstance): Promise<void> {
         payload: { targetUserId: request.userId },
       });
       await resolve({ kind: 'join_request', id: request.id }, 'accepted', user.id);
+      await closeInvites(org.id, request.userId);
       await notify({
         type: 'club.join_approved',
         to: [request.userId],

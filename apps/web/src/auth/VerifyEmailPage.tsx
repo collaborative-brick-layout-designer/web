@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { loginPath, safeNext, SwitchAccountButton, useHere } from './signIn';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api';
 import { SetPasswordForm } from './SetPasswordForm';
 
@@ -27,6 +27,7 @@ export function VerifyEmailPage() {
   const [params2] = useSearchParams();
   const next = safeNext(params2.get('next'));
   const here = useHere();
+  const me = useQuery({ queryKey: ['me'], queryFn: api.me });
 
   const verify = useMutation({
     mutationFn: () => api.verifyEmail(params.token!),
@@ -90,8 +91,8 @@ export function VerifyEmailPage() {
         {verify.isError && !isConfirmStep(verify.error) && (
           <>
             <p className="text-danger">{(verify.error as Error).message}</p>
-            <a href="/login" className="tap-target inline-flex items-center text-sm text-accent-text hover:underline">
-              Back to sign in
+            <a href={me.data?.user ? '/profile' : '/login'} className="tap-target inline-flex items-center text-sm text-accent-text hover:underline">
+              {me.data?.user ? 'You’re signed in: go to your Profile' : 'Back to sign in'}
             </a>
           </>
         )}
