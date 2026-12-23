@@ -223,6 +223,22 @@ export async function makeModule(page: Page, name: string, opts: { alsoSave?: bo
 }
 
 /**
+ * Waits until the open editor has loaded every panel and dialog it fetches
+ * once idle, so they open with the Wi-Fi off. Use it before
+ * `setOffline(true)`: the first file of a panel arriving isn't enough (its
+ * imports come after it), nor is `networkidle`, which is already reached
+ * before the editor starts on them. It asks the app's own preload, from the
+ * same module instance the page runs.
+ */
+export async function panelsLoaded(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const path = '/src/ui/lazyRetry.ts';
+    const { preloadLazy } = (await import(path)) as { preloadLazy: () => Promise<void> };
+    await preloadLazy();
+  });
+}
+
+/**
  * Waits until the open layout's map has every part picture it asked for
  * (MapLoadingCard's `part-pictures` marker), and the parts that got one have
  * been drawn with it. Use it before counting draws: a picture arriving draws
