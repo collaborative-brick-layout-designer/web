@@ -7,7 +7,8 @@
 // already has an account with a password: her GitHub account has the
 // same email, so signing in with it doesn't take her account over; it
 // asks, and once she's signed in to her account she links GitHub from
-// Profile. A Google account whose address Google hasn't confirmed is
+// Profile. Lena links the GitHub account she has at another address from her
+// Profile, and Omar is told when his is somebody else's already. A Google account whose address Google hasn't confirmed is
 // turned away with a reason, and so is a sign-in the person cancels (said as canceled).
 //
 // The providers are the e2e stand-in (e2e/oauthMock.ts): the server runs
@@ -110,6 +111,47 @@ test('a GitHub account with an existing account’s email links only once that a
   await page.getByRole('link', { name: 'Continue with GitHub' }).click();
   await expect(page).toHaveURL(/\/$/);
   expect((await me(page))?.email).toBe(email);
+});
+
+test('Link on Profile adds a GitHub account with another email address to the account signed in', async ({ page, browser }) => {
+  const email = `j-oauth-lena-${ts}@example.com`;
+  const work = { id: 300000 + (ts % 100000), login: `lena${ts}`, name: 'Lena at Work', email: `j-oauth-lena-work-${ts}@example.com` };
+  await signIn(page, email, 'Lena');
+  const github = page.locator('#sign-in li', { hasText: 'GitHub' });
+
+  // She changes her mind at GitHub first: Profile says nothing was linked.
+  await page.goto('/profile');
+  await github.getByRole('link', { name: 'Link GitHub' }).click();
+  await expect(page.getByRole('alert')).toHaveText('You canceled, so nothing was linked.');
+  expect(await me(page)).toMatchObject({ email, linkedProviders: [] });
+
+  mock.next('github', work);
+  await github.getByRole('link', { name: 'Link GitHub' }).click();
+  await expect(page.getByRole('heading', { name: 'Link GitHub to your account?' })).toBeVisible();
+  await expect(page.getByText(work.email)).toBeVisible();
+  await page.getByRole('button', { name: 'Link GitHub' }).click();
+  await expect(page).toHaveURL(/\/profile#sign-in$/);
+  await expect(github.getByText('linked')).toBeVisible();
+  expect(await me(page)).toMatchObject({ email, displayName: 'Lena', linkedProviders: ['github'] });
+
+  // GitHub signs her in to the same account.
+  await page.context().clearCookies();
+  mock.next('github', work);
+  await page.goto('/login');
+  await page.getByRole('link', { name: 'Continue with GitHub' }).click();
+  await expect(page).toHaveURL(/\/$/);
+  expect((await me(page))?.email).toBe(email);
+
+  // Omar picks that same GitHub account by mistake.
+  const omar = await browser.newContext();
+  const o = await omar.newPage();
+  await signIn(o, `j-oauth-omar-${ts}@example.com`, 'Omar');
+  await o.goto('/profile');
+  mock.next('github', work);
+  await o.locator('#sign-in li', { hasText: 'GitHub' }).getByRole('link', { name: 'Link GitHub' }).click();
+  await expect(o.getByRole('alert')).toContainText('already linked to another account here');
+  expect(await me(o)).toMatchObject({ displayName: 'Omar', linkedProviders: [] });
+  await omar.close();
 });
 
 test('an unconfirmed Google address, and a canceled sign-in, say why on the sign-in page', async ({ page }) => {
