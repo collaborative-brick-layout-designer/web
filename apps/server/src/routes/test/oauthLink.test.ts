@@ -10,6 +10,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { eq } from 'drizzle-orm';
 import { db, loginAs, resetDb, schema } from '../../test/helpers.js';
 import { attachUser } from '../../auth/cookie.js';
+import { forgetLinkingForTests, PENDING_LINK_TTL_MS } from '../../auth/pendingLinks.js';
 
 // Before env.ts is read.
 vi.hoisted(() => {
@@ -131,6 +132,25 @@ describe('Link on Profile', () => {
     }
     expect(links()).toEqual([]);
     expect(people()).toEqual(['ann@example.com', 'bob@example.com']);
+  });
+
+  it('one that ran out, or that a restart forgot, says so on Profile and makes no account', async () => {
+    atGithub(7, 'ann@work.example');
+    for (const lose of [() => vi.setSystemTime(Date.now() + PENDING_LINK_TTL_MS + 1000), forgetLinkingForTests]) {
+      const start = await get('/api/auth/github?link=1', ann.cookie);
+      const state = new URL(start.headers.location as string).searchParams.get('state')!;
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+      try {
+        lose();
+        const back = await get(`/api/auth/github/callback?code=c&state=${state}`, `${ann.cookie}; ${setCookies(start)}`);
+        expect(back.headers.location).toBe('/profile?error=invalid_state#sign-in');
+        expect(setCookies(back)).toBe('');
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+    expect(people()).toEqual(['ann@example.com']);
+    expect(links()).toEqual([]);
   });
 
   it('starts only from this site’s own page, signed in', async () => {

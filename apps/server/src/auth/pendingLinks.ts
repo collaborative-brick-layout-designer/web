@@ -74,19 +74,34 @@ export function consumePendingLink(token: string): void {
   pending.delete(token);
 }
 
+/** A state that starts so was made for "Link" on Profile, whatever the server still remembers of it. */
+const LINK_STATE = 'link.';
+
 /** Sign-ins started by "Link" on Profile, by their state: the session that started each. */
 const linking = new Map<string, { sessionId: string; expiresAt: number }>();
 
-export function startLinking(state: string, sessionId: string): void {
+/** Note who started linking. Returns the state to send along. */
+export function startLinking(sessionId: string): string {
+  const state = LINK_STATE + randomBytes(32).toString('base64url');
   const now = Date.now();
   for (const [s, l] of linking) if (l.expiresAt < now) linking.delete(s);
   while (linking.size >= MAX_PENDING) linking.delete(linking.keys().next().value!);
   linking.set(state, { sessionId, expiresAt: now + PENDING_LINK_TTL_MS });
+  return state;
 }
 
-/** The session that started linking with this state, once; null for an ordinary sign-in. */
+export function isLinking(state: string): boolean {
+  return state.startsWith(LINK_STATE);
+}
+
+/** Forget who started linking, as a restart does (tests). */
+export function forgetLinkingForTests(): void {
+  linking.clear();
+}
+
+/** The session that started linking with this state, once; null when it ran out or isn't known any more. */
 export function takeLinking(state: string): { sessionId: string } | null {
   const l = linking.get(state);
   linking.delete(state);
-  return l ? { sessionId: l.sessionId } : null;
+  return l && l.expiresAt >= Date.now() ? { sessionId: l.sessionId } : null;
 }

@@ -12,6 +12,7 @@ import {
   peekPendingLink,
   PENDING_LINK_COOKIE,
   PENDING_LINK_TTL_MS,
+  isLinking,
   startLinking,
   takeLinking,
 } from '../../auth/pendingLinks.js';
@@ -172,8 +173,7 @@ function providerRoutes(app: FastifyInstance, provider: OAuthProvider) {
   app.get<{ Querystring: { next?: string; link?: string } }>(`/api/auth/${id}`, { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req, reply) => {
     const linking = linkStart(req, req.query.link);
     if (linking === 'refuse') return reply.redirect('/profile#sign-in');
-    const state = client.randomState();
-    if (linking) startLinking(state, linking.sessionId);
+    const state = linking ? startLinking(linking.sessionId) : client.randomState();
     const verifier = provider.pkce ? client.randomPKCECodeVerifier() : '';
     const params: Record<string, string> = { redirect_uri: callbackUrl(id), scope: provider.scope, state };
     if (provider.pkce) {
@@ -188,11 +188,13 @@ function providerRoutes(app: FastifyInstance, provider: OAuthProvider) {
   app.get(`/api/auth/${id}/callback`, { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req, reply) => {
     const params = req.query as { code?: string; state?: string; error?: string };
     const stored = takeStateCookies(req, reply);
-    const linking = takeLinking(stored.state);
+    // Marked in the state itself: one that ran out, or that a restart forgot, never becomes an ordinary sign-in.
+    const linking = isLinking(stored.state) || isLinking(params.state ?? '');
+    const started = linking ? takeLinking(stored.state) : null;
     const sentBack = sentBackWithoutCode(params, stored.state);
-    if (sentBack) return oauthFailure(reply, sentBack, !!linking);
-    if (!params.code || !params.state || !stored.state || params.state !== stored.state) {
-      return oauthFailure(reply, 'invalid_state', !!linking);
+    if (sentBack) return oauthFailure(reply, sentBack, linking);
+    if (!params.code || !params.state || !stored.state || params.state !== stored.state || (linking && !started)) {
+      return oauthFailure(reply, 'invalid_state', linking);
     }
     let accessToken: string;
     try {
@@ -201,18 +203,18 @@ function providerRoutes(app: FastifyInstance, provider: OAuthProvider) {
       // The provider refused the code, or answered with something that isn't
       // a token: the sign-in page says it didn't work.
       req.log.warn({ err, provider: id }, 'sign-in code exchange failed');
-      return oauthFailure(reply, 'oauth_error', !!linking);
+      return oauthFailure(reply, 'oauth_error', linking);
     }
     let profile: NormalisedProfile;
     try {
       profile = id === 'google' ? await fetchGoogleProfile(accessToken, provider.profileUrls.user) : await fetchGithubProfile(accessToken, provider.profileUrls);
     } catch (e) {
-      if (e instanceof UnverifiedEmailError) return oauthFailure(reply, 'email_not_verified', !!linking);
-      if (e instanceof GithubEmailUnavailableError) return oauthFailure(reply, 'email_unavailable', !!linking);
+      if (e instanceof UnverifiedEmailError) return oauthFailure(reply, 'email_not_verified', linking);
+      if (e instanceof GithubEmailUnavailableError) return oauthFailure(reply, 'email_unavailable', linking);
       req.log.warn({ err: e, provider: id }, 'sign-in profile read failed');
-      return oauthFailure(reply, 'oauth_error', !!linking);
+      return oauthFailure(reply, 'oauth_error', linking);
     }
-    if (linking) return await offerLink(req, reply, id, profile, linking.sessionId);
+    if (started) return await offerLink(req, reply, id, profile, started.sessionId);
     return await completeLogin(reply, id, profile, stored.next);
   });
 }
@@ -237,8 +239,7 @@ function oidcRoutes(app: FastifyInstance) {
       req.log.warn({ err }, 'single sign-on discovery failed');
       return oauthFailure(reply, 'sso_unavailable', !!linking);
     }
-    const state = client.randomState();
-    if (linking) startLinking(state, linking.sessionId);
+    const state = linking ? startLinking(linking.sessionId) : client.randomState();
     const verifier = client.randomPKCECodeVerifier();
     const nonce = client.randomNonce();
     const params: Record<string, string> = {
@@ -257,11 +258,13 @@ function oidcRoutes(app: FastifyInstance) {
   app.get('/api/auth/oidc/callback', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req, reply) => {
     const params = req.query as { code?: string; state?: string; error?: string };
     const stored = takeStateCookies(req, reply);
-    const linking = takeLinking(stored.state);
+    // Marked in the state itself: one that ran out, or that a restart forgot, never becomes an ordinary sign-in.
+    const linking = isLinking(stored.state) || isLinking(params.state ?? '');
+    const started = linking ? takeLinking(stored.state) : null;
     const sentBack = sentBackWithoutCode(params, stored.state);
-    if (sentBack) return oauthFailure(reply, sentBack, !!linking);
-    if (!params.code || !params.state || !stored.state || params.state !== stored.state) {
-      return oauthFailure(reply, 'invalid_state', !!linking);
+    if (sentBack) return oauthFailure(reply, sentBack, linking);
+    if (!params.code || !params.state || !stored.state || params.state !== stored.state || (linking && !started)) {
+      return oauthFailure(reply, 'invalid_state', linking);
     }
     let profile: NormalisedProfile;
     try {
@@ -276,11 +279,11 @@ function oidcRoutes(app: FastifyInstance) {
       });
       profile = await fetchOidcProfile(config, tokens);
     } catch (e) {
-      if (e instanceof UnverifiedEmailError) return oauthFailure(reply, 'email_not_verified', !!linking);
+      if (e instanceof UnverifiedEmailError) return oauthFailure(reply, 'email_not_verified', linking);
       req.log.warn({ err: e }, 'single sign-on failed');
-      return oauthFailure(reply, 'oauth_error', !!linking);
+      return oauthFailure(reply, 'oauth_error', linking);
     }
-    if (linking) return await offerLink(req, reply, 'oidc', profile, linking.sessionId);
+    if (started) return await offerLink(req, reply, 'oidc', profile, started.sessionId);
     return await completeLogin(reply, 'oidc', profile, stored.next);
   });
 }
