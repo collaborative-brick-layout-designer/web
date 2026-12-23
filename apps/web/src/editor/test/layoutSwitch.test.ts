@@ -293,7 +293,7 @@ describe('switching layouts', () => {
     act(() => p.emit('sync', false));
     act(() => addLayer(p.doc, 'offline-edit'));
     act(() => p.emit('connection-close', { code: 1008, reason: 'ops_refused' }));
-    expect(result.current.loadError?.message).toMatch(/An operating session is running/);
+    expect(result.current.loadError?.message).toMatch(/An operating session doesn't allow the changes/);
     unmount();
     const copy = useRefusedCopies.getState().copies.find((c) => c.layoutId === 'F');
     expect(copy?.why).toBe('session');

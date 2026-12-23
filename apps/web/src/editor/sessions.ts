@@ -115,14 +115,14 @@ export function bannerText(s: SessionState): string {
   return role ? `${s.running.name} running · you’re the ${role}` : `${s.running.name} running · you’re watching`;
 }
 
-/** Whether the log has no room for another session. */
+/** Whether the log is full: no other session can start. */
 export const logIsFull = (s: Pick<SessionState, 'log'>): boolean => s.log.length >= SESSION_LIMITS.log;
 
 /** What to do about a full log: only a past session's part of it can go, and not while one is paused. */
 export function logFullText(status: string): string {
   return status === 'paused'
-    ? 'The session log is full. End this session first. Then you can delete a past session, under Past sessions, to make room.'
-    : 'The session log is full. Delete a past session, under Past sessions, to make room for the next one.';
+    ? 'The session log is full. End this session first. Then delete a past session, under Past sessions, to start the next one.'
+    : 'The session log is full. Delete a past session, under Past sessions, to start the next one.';
 }
 
 /** The number for the next session's name: one more than there are, and than any has ("Session 3 — Nov 22"), as deleted ones leave gaps. */
