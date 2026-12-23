@@ -94,6 +94,18 @@ test('a panel’s menu, the Sheets panel and the map’s menu in the editor, in 
   }, color);
   expect(lightness).toBeGreaterThan(150);
   expect(await axeProblems(page)).toEqual([]);
+  // The panels with lists to pick from.
+  for (const name of ['Parts list', 'Module library', 'Venue library']) {
+    const toggle = async () => {
+      await page.getByRole('button', { name: 'Panels', exact: true }).click();
+      await page.getByLabel(name, { exact: true }).click();
+      await page.keyboard.press('Escape');
+    };
+    await toggle();
+    await page.waitForTimeout(500);
+    expect(await axeProblems(page), name).toEqual([]);
+    await toggle();
+  }
 
   // The Sheets panel's ⋯: opens with the focus in it, Escape closes it.
   const panelMenu = page.getByRole('button', { name: 'Move or hide Sheets' });

@@ -4,6 +4,7 @@
 
 import { test, expect, devices } from '@playwright/test';
 import { signIn } from '../helpers';
+import { findOverflow } from '../mobileChecks';
 
 const PART = 'ts_narrowgauge_straight.8';
 const { defaultBrowserType: _a, ...pixel7 } = devices['Pixel 7'];
@@ -58,4 +59,20 @@ test('picked parts move to another sheet from the Sheets panel', async ({ page, 
   await expect(notice).toBeVisible();
   expect(await notice.textContent()).not.toBe(before);
   await expect(moveHere).toHaveCount(2);
+});
+
+test('the Anchored label dialog fits a phone', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'touch emulation');
+  await signIn(page, `phone-label-${Date.now()}@example.com`, 'Phone Label');
+  const { id } = (await (await page.request.post('/api/layouts', { data: { title: 'Phone label' } })).json()) as { id: string };
+  await page.goto(`/editor/${id}`);
+  await expect(page.locator('canvas').first()).toBeVisible({ timeout: 15000 });
+  await page.getByTestId('mode-switch').getByRole('radio', { name: 'Edit' }).tap();
+  await page.getByTestId('editor-header').getByRole('button', { name: /Phone label/ }).tap();
+  await page.getByTestId('phone-map').tap();
+  await page.getByTestId('menu-sheet').getByRole('menuitem', { name: 'Insert', exact: true }).tap();
+  await page.getByTestId('menu-sheet').getByRole('menuitem', { name: 'Anchored label…', exact: true }).tap();
+  await expect(page.getByRole('dialog', { name: 'Anchored label' })).toBeVisible();
+  // The text box and the choice of where it sits ran off its right edge.
+  expect(await findOverflow(page)).toEqual([]);
 });

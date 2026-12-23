@@ -9,7 +9,7 @@
 //
 // Commits via `editRulerItem` + `attachRulerEndpoint` mutations.
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type * as Y from 'yjs';
 import type {
   CircularRulerItem,
@@ -43,6 +43,7 @@ const RULER_UNITS = [
 
 export function EditRulerDialog({ item, layerId, doc, onClose }: Props) {
   useEscape(onClose);
+  const ids = useId();
   const [color, setColor] = useState<string>(colorSpecToArgb(item.color));
   const [lineThickness, setLineThickness] = useState(item.lineThickness);
   const [displayDistance, setDisplayDistance] = useState(item.displayDistance);
@@ -124,29 +125,29 @@ export function EditRulerDialog({ item, layerId, doc, onClose }: Props) {
           <Row label="Color">
             <ColorAlphaInput label="Line color" value={color} onChange={setColor} />
           </Row>
-          <Row label="Thickness">
-            <NumberField label="Line thickness" value={lineThickness} setValue={setLineThickness} step={0.5} min={RULER_LIMITS.lineThickness.min} max={RULER_LIMITS.lineThickness.max} />
+          <Row label="Thickness" htmlFor={`${ids}-1`}>
+            <NumberField label="Line thickness" id={`${ids}-1`} value={lineThickness} setValue={setLineThickness} step={0.5} min={RULER_LIMITS.lineThickness.min} max={RULER_LIMITS.lineThickness.max} />
           </Row>
         </fieldset>
 
         <fieldset className="mt-3 space-y-2 rounded-lg border border-line p-3 text-sm">
           <legend className="px-1 text-xs uppercase tracking-wider text-muted">Distance</legend>
-          <Row label="Show distance">
-            <input aria-label="Show distance"
+          <Row label="Show distance" htmlFor={`${ids}-2`}>
+            <input aria-label="Show distance" id={`${ids}-2`}
               type="checkbox"
               checked={displayDistance}
               onChange={(e) => setDisplayDistance(e.target.checked)}
             />
           </Row>
-          <Row label="Show unit">
-            <input aria-label="Show unit"
+          <Row label="Show unit" htmlFor={`${ids}-3`}>
+            <input aria-label="Show unit" id={`${ids}-3`}
               type="checkbox"
               checked={displayUnit}
               onChange={(e) => setDisplayUnit(e.target.checked)}
             />
           </Row>
-          <Row label="Unit">
-            <select aria-label="Unit"
+          <Row label="Unit" htmlFor={`${ids}-4`}>
+            <select aria-label="Unit" id={`${ids}-4`}
               value={unit}
               onChange={(e) => setUnit(parseInt(e.target.value, 10))}
               className="rounded-lg border border-border bg-soft px-2 py-1 text-xs"
@@ -162,15 +163,15 @@ export function EditRulerDialog({ item, layerId, doc, onClose }: Props) {
 
         <fieldset className="mt-3 space-y-2 rounded-lg border border-line p-3 text-sm">
           <legend className="px-1 text-xs uppercase tracking-wider text-muted">Label</legend>
-          <Row label="Font">
-            <input aria-label="Font"
+          <Row label="Font" htmlFor={`${ids}-5`}>
+            <input aria-label="Font" id={`${ids}-5`}
               value={fontFamily}
               onChange={(e) => setFontFamily(e.target.value)}
               className="rounded-lg border border-border bg-soft px-2 py-1"
             />
           </Row>
-          <Row label="Size">
-            <NumberField label="Label size" value={fontSize} setValue={setFontSize} step={1} min={RULER_LIMITS.fontSize.min} max={RULER_LIMITS.fontSize.max} />
+          <Row label="Size" htmlFor={`${ids}-6`}>
+            <NumberField label="Label size" id={`${ids}-6`} value={fontSize} setValue={setFontSize} step={1} min={RULER_LIMITS.fontSize.min} max={RULER_LIMITS.fontSize.max} />
           </Row>
           <Row label="Style">
             <div className="flex items-center gap-3 text-xs">
@@ -194,8 +195,8 @@ export function EditRulerDialog({ item, layerId, doc, onClose }: Props) {
           <Row label="Color">
             <ColorAlphaInput label="Guideline color" value={guidelineColor} onChange={setGuidelineColor} />
           </Row>
-          <Row label="Thickness">
-            <NumberField label="Guidelines thickness"
+          <Row label="Thickness" htmlFor={`${ids}-7`}>
+            <NumberField label="Guidelines thickness" id={`${ids}-7`}
               value={guidelineThickness}
               setValue={setGuidelineThickness}
               step={0.5}
@@ -203,8 +204,8 @@ export function EditRulerDialog({ item, layerId, doc, onClose }: Props) {
               max={RULER_LIMITS.guidelineThickness.max}
             />
           </Row>
-          <Row label="Dashes">
-            <input
+          <Row label="Dashes" htmlFor={`${ids}-8`}>
+            <input id={`${ids}-8`}
               aria-label="Dashes: dash and gap lengths in pixels, such as 4, 2 (empty for a solid line)"
               placeholder="4, 2"
               value={dashCsv}
@@ -217,15 +218,15 @@ export function EditRulerDialog({ item, layerId, doc, onClose }: Props) {
         {linear && (
           <fieldset className="mt-3 space-y-2 rounded-lg border border-line p-3 text-sm">
             <legend className="px-1 text-xs uppercase tracking-wider text-muted">Linear</legend>
-            <Row label="Allow offset">
-              <input aria-label="Allow offset"
+            <Row label="Allow offset" htmlFor={`${ids}-9`}>
+              <input aria-label="Allow offset" id={`${ids}-9`}
                 type="checkbox"
                 checked={allowOffset}
                 onChange={(e) => setAllowOffset(e.target.checked)}
               />
             </Row>
-            <Row label="Offset (studs)">
-              <NumberField label="Offset (studs)" value={offsetDistance} setValue={setOffsetDistance} step={0.5} min={-RULER_LIMITS.distance} max={RULER_LIMITS.distance} />
+            <Row label="Offset (studs)" htmlFor={`${ids}-10`}>
+              <NumberField label="Offset (studs)" id={`${ids}-10`} value={offsetDistance} setValue={setOffsetDistance} step={0.5} min={-RULER_LIMITS.distance} max={RULER_LIMITS.distance} />
             </Row>
             <Row label="Start">
               <span className="text-xs text-muted">
@@ -257,8 +258,8 @@ export function EditRulerDialog({ item, layerId, doc, onClose }: Props) {
         {circular && (
           <fieldset className="mt-3 space-y-2 rounded-lg border border-line p-3 text-sm">
             <legend className="px-1 text-xs uppercase tracking-wider text-muted">Circular</legend>
-            <Row label="Radius (studs)">
-              <NumberField label="Radius (studs)" value={radius} setValue={setRadius} step={0.5} min={0} max={RULER_LIMITS.distance} />
+            <Row label="Radius (studs)" htmlFor={`${ids}-11`}>
+              <NumberField label="Radius (studs)" id={`${ids}-11`} value={radius} setValue={setRadius} step={0.5} min={0} max={RULER_LIMITS.distance} />
             </Row>
             <Row label="Center">
               <span className="text-xs text-muted">
@@ -294,16 +295,17 @@ export function EditRulerDialog({ item, layerId, doc, onClose }: Props) {
   );
 }
 
-function Row({ label, children }: { label: string; children: React.ReactNode }) {
+function Row({ label, htmlFor, children }: { label: string; /** The field the words focus. */ htmlFor?: string; children: React.ReactNode }) {
   return (
     <div className="flex items-center gap-2">
-      <span className="w-32 text-xs text-muted">{label}</span>
+      {htmlFor ? <label htmlFor={htmlFor} className="w-32 text-xs text-muted">{label}</label> : <span className="w-32 text-xs text-muted">{label}</span>}
       <div className="flex flex-1 items-center gap-2">{children}</div>
     </div>
   );
 }
 
 function NumberField({
+  id,
   label,
   value,
   setValue,
@@ -311,6 +313,7 @@ function NumberField({
   min,
   max,
 }: {
+  id: string;
   label: string;
   value: number;
   setValue: (v: number) => void;
@@ -321,6 +324,7 @@ function NumberField({
   return (
     <input
       type="number"
+      id={id}
       aria-label={label}
       value={value}
       step={step}
