@@ -1,7 +1,7 @@
 // Regression tests for the editor's undo scope and the connectivity
 // write-back's interaction with it.
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import type { Catalog, PartMetadata } from '@cld/parts-catalog/browser';
 import { createDefaultLayoutDoc, docToBbm, readSidecarFromDoc } from '@cld/ydoc';
@@ -136,11 +136,12 @@ describe('connectivity write-back', () => {
     expect(origins).toEqual([CONNECTIVITY_ORIGIN]);
   });
 
-  it('scales linearly: 5k bricks recompute + write-back well under a second', () => {
+  /** How many values recomputing reads from a layout of `n` parts, per part. */
+  function readsPerPart(n: number): number {
     const doc = createDefaultLayoutDoc();
     const layerId = brickLayerId(doc);
     doc.transact(() => {
-      for (let i = 0; i < 5000; i++) {
+      for (let i = 0; i < n; i++) {
         placeBrick(doc, layerId, {
           partNumber: 'track.0',
           x: (i % 100) * 16,
@@ -150,9 +151,17 @@ describe('connectivity write-back', () => {
         });
       }
     });
-    const t0 = performance.now();
+    const reads = vi.spyOn(Y.Map.prototype, 'get');
     recomputeConnectivity(doc, trackCatalog());
-    // Was ~8 s with the O(n^2) per-brick linear scan.
-    expect(performance.now() - t0).toBeLessThan(1500);
+    const count = reads.mock.calls.length;
+    reads.mockRestore();
+    return count / n;
+  }
+
+  it('scales linearly: a part costs the same among 5000 as among 500', () => {
+    // (A search through all of them for each took 8 s.)
+    const small = readsPerPart(500);
+    expect(small).toBeGreaterThan(0);
+    expect(readsPerPart(5000)).toBeLessThan(small * 1.5);
   });
 });

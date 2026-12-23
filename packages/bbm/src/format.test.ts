@@ -126,10 +126,28 @@ describe('parseXmlFloat / parseXmlInt read like desktop QString::toFloat / toInt
   });
 });
 
+/**
+ * How many times longer `run` takes on four times as much, both measured
+ * here and now: about 4 when it reads its input once, 16 when it starts
+ * over at each character. (The quickest of several tries each.)
+ */
+function growth(run: (n: number) => void, n: number): number {
+  const quickest = (size: number) => {
+    let best = Infinity;
+    for (let i = 0; i < 7; i++) {
+      const t = performance.now();
+      for (let k = 0; k < 20; k++) run(size);
+      best = Math.min(best, performance.now() - t);
+    }
+    return best;
+  };
+  quickest(n);
+  return quickest(4 * n) / quickest(n);
+}
+
 describe('parseXmlFloat on hostile input', () => {
   it('rejects a huge digit run in linear time (no regex backtracking blow-up)', () => {
-    const t = performance.now();
     expect(parseXmlFloat(`${'9'.repeat(50_000)}x`)).toBe(0);
-    expect(performance.now() - t).toBeLessThan(200);
+    expect(growth((n) => parseXmlFloat(`${'9'.repeat(n)}x`), 10_000)).toBeLessThan(9);
   });
 });

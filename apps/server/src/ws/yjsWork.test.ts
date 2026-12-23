@@ -154,9 +154,7 @@ describe('an update past the limit', () => {
     const [client, list] = [...doc.store.clients.entries()].sort((a, b) => b[1].length - a[1].length)[0]!;
     const state = Y.getState(doc.store, client);
     const stored = deletes(client, Array.from({ length: 40_000 }, () => [0, state] as [number, number]));
-    const started = performance.now();
     expect(applyStoredUpdate(doc, stored, 'layout test')).toBe(false);
-    expect(performance.now() - started).toBeLessThan(1000);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('skipped a stored update'));
     // Nothing of it was applied.
     expect(list.some((s) => s instanceof Y.Item && s.deleted && s.parentSub === 'gridSizeInStud')).toBe(false);

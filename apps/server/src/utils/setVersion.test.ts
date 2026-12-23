@@ -3,7 +3,7 @@
 // with the set's parts, where they sit, or its name, and with nothing else.
 
 import { describe, expect, it } from 'vitest';
-import { nestedSetVersion, setVersion, setVersionText, withNestedSetVersions } from './setVersion.js';
+import { NESTED_SET_BUDGET, nestedSetVersion, setVersion, setVersionText, withNestedSetVersions } from './setVersion.js';
 
 const subparts = [
   { subKey: 'Shed', x: 0, y: -11.5, angle: 0 },
@@ -119,16 +119,21 @@ describe('a set naming the same set many times', () => {
   it('keeps a set’s own version when its sets inside need too much working out', () => {
     // 20 sets each naming every other one: far more chains than the budget.
     const n = 20;
+    let looks = 0;
     const parts: P[] = Array.from({ length: n }, (_, i) => ({
       key: `custom:${i}`,
       partNumber: `s${i}`,
       kind: 'group',
-      subparts: Array.from({ length: n }, (_, j) => ({ subKey: `s${j}` })).filter((_, j) => j !== i),
+      get subparts() {
+        looks += 1;
+        return Array.from({ length: n }, (_, j) => ({ subKey: `s${j}` })).filter((_, j) => j !== i);
+      },
       setVersion: String(i).padStart(16, '0'),
     }));
-    const started = performance.now();
     const out = withNestedSetVersions(parts);
-    expect(performance.now() - started).toBeLessThan(2000);
+    // It stops at the budget: that many sets are looked into, not every chain.
+    expect(looks).toBeGreaterThan(n);
+    expect(looks).toBeLessThanOrEqual(NESTED_SET_BUDGET);
     expect(out).toHaveLength(n);
   });
 });
