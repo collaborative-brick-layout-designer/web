@@ -32,9 +32,11 @@ on:
 permissions:
   contents: read
 
+# A pull request's newer push cancels its older run. Each commit on main is
+# its own group, so its run always finishes.
 concurrency:
-  group: live-smoke-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.sha) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   BLUEBRICK_PARTS_SHA: 85b41f50adea006686a3bf70e0727026a8f0971b
