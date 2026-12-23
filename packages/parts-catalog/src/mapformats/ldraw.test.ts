@@ -16,6 +16,25 @@ import { bricksOf, oracleMap, oracleText, PARTS, ROOT, unmatched } from './oracl
 
 const corpus = (name: string) => readBbm(readFileSync(resolve(ROOT, 'packages/bbm/tests/fixtures', name), 'utf8')).map;
 
+/**
+ * How many times longer `run` takes on four times as much, both measured
+ * here and now: about 4 when it reads its input once, 16 when it starts
+ * over at each character. (The quickest of several tries each.)
+ */
+function growth(run: (n: number) => void, n: number): number {
+  const quickest = (size: number) => {
+    let best = Infinity;
+    for (let i = 0; i < 7; i++) {
+      const t = performance.now();
+      for (let k = 0; k < 20; k++) run(size);
+      best = Math.min(best, performance.now() - t);
+    }
+    return best;
+  };
+  quickest(n);
+  return quickest(4 * n) / quickest(n);
+}
+
 describe.skipIf(!existsSync(PARTS))('LDraw maps match vanilla BlueBrick', () => {
   let lib: MapLibrary;
   beforeAll(async () => {
@@ -202,10 +221,12 @@ describe.skipIf(!existsSync(PARTS))('LDraw maps match vanilla BlueBrick', () => 
   });
 
   it('reads a hostile number in linear time (no regex backtracking blow-up)', () => {
-    const t = performance.now();
-    readLDrawMap(`1 8 ${'9'.repeat(50_000)}x 0 0 1 0 0 0 1 0 0 0 1 2865.dat`, lib, { mpd: false });
-    readFourDBrixMap(`<data><node><coordinates x="${'9'.repeat(50_000)}x" y="0" z="0"/></node></data>`, lib);
-    expect(performance.now() - t).toBeLessThan(500);
+    const ldraw = (n: number) => readLDrawMap(`1 8 ${'9'.repeat(n)}x 0 0 1 0 0 0 1 0 0 0 1 2865.dat`, lib, { mpd: false });
+    const brix = (n: number) => readFourDBrixMap(`<data><node><coordinates x="${'9'.repeat(n)}x" y="0" z="0"/></node></data>`, lib);
+    for (const read of [ldraw, brix]) {
+      read(50_000);
+      expect(growth(read, 10_000)).toBeLessThan(9);
+    }
   });
 });
 
