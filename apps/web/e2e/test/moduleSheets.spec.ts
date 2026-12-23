@@ -110,7 +110,7 @@ test('a module keeps its sheets, and adding it asks where a missing sheet goes',
 
   // Hide Buildings: the module's outline fits the rest, with sparser dashes, and the panel says so.
   await page.getByRole('button', { name: 'Panels', exact: true }).click();
-  await page.getByLabel('Modules', { exact: true }).check();
+  await page.getByRole('checkbox', { name: 'Modules', exact: true }).check();
   await page.mouse.click(400, 400);
   await expect.poll(() => frameDash(page)).toEqual([6, 4]);
   await sheetsPanel(page).getByRole('checkbox', { name: 'Show Buildings' }).uncheck();

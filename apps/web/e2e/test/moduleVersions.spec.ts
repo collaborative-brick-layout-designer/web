@@ -121,7 +121,7 @@ test.describe('module versions', () => {
     await page.keyboard.press('Control+a');
     await makeModule(page, 'Loop');
     await page.getByRole('button', { name: 'Panels', exact: true }).click();
-    await page.getByLabel('Modules', { exact: true }).check();
+    await page.getByRole('checkbox', { name: 'Modules', exact: true }).check();
     await page.mouse.click(400, 400);
     await page.getByRole('button', { name: 'More for Loop' }).click();
     await page.getByRole('menuitem', { name: 'Save to Module library…' }).click();

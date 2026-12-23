@@ -38,7 +38,7 @@ test('make a module, save it to the Module library, find it on Home', async ({ p
 
   // Modules panel: right-click it > Save to Module library…
   await page.getByRole('button', { name: 'Panels', exact: true }).click();
-  await page.getByLabel('Modules', { exact: true }).check();
+  await page.getByRole('checkbox', { name: 'Modules', exact: true }).check();
   await page.mouse.click(400, 400);
   await page.getByText(`Siding ${ts}`, { exact: true }).click({ button: 'right' });
   await expect(page.getByText(`Siding ${ts}`, { exact: true }).locator('..')).toContainText('2 parts');

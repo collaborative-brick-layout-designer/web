@@ -82,7 +82,7 @@ test('saving a module shows it in the open Module library at once', async ({ pag
   await page.keyboard.press('Control+a');
   await makeModule(page, `Siding ${ts}`);
   await page.getByRole('button', { name: 'Panels', exact: true }).click();
-  await page.getByLabel('Modules', { exact: true }).check();
+  await page.getByRole('checkbox', { name: 'Modules', exact: true }).check();
   await page.mouse.click(400, 400);
   await page.getByText(`Siding ${ts}`, { exact: true }).first().click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Save to Module library…' }).click();

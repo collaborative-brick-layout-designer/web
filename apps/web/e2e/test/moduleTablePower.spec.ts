@@ -12,7 +12,7 @@ const PART = 'ts_narrowgauge_straight.8';
 
 async function openModulesPanel(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Panels', exact: true }).click();
-  await page.getByLabel('Modules', { exact: true }).check();
+  await page.getByRole('checkbox', { name: 'Modules', exact: true }).check();
   await page.mouse.click(400, 400);
 }
 
@@ -79,15 +79,15 @@ test('set a module’s table and power, see the summary, and take them through t
   await expect(page.locator('canvas').first()).toBeVisible({ timeout: 15000 });
   // Only the Module library, so its rows have the room (the Modules panel is remembered open).
   await page.getByRole('button', { name: 'Panels', exact: true }).click();
-  await page.getByLabel('Modules', { exact: true }).uncheck();
-  await page.getByLabel('Module library', { exact: true }).check();
+  await page.getByRole('checkbox', { name: 'Modules', exact: true }).uncheck();
+  await page.getByRole('checkbox', { name: 'Module library', exact: true }).check();
   await page.mouse.click(400, 400);
   const libRow = page.getByTestId('module-library-row').filter({ hasText: `Depot ${ts}` });
   await expect(libRow.getByTestId('module-library-setup')).toHaveText('MILS · 30¾″ · Power: 3 outlets, ~60 W, plug at the back');
   await libRow.getByRole('button', { name: 'Add to layout' }).click();
   await page.getByRole('button', { name: 'Panels', exact: true }).click();
-  await page.getByLabel('Module library', { exact: true }).uncheck();
-  await page.getByLabel('Modules', { exact: true }).check();
+  await page.getByRole('checkbox', { name: 'Module library', exact: true }).uncheck();
+  await page.getByRole('checkbox', { name: 'Modules', exact: true }).check();
   await page.mouse.click(400, 400);
   await expect(page.getByTestId('module-setup-summary').getByTestId('module-setup-power')).toHaveText('Power: 1 module needs 3 outlets, ~60 W', {
     timeout: 15000,

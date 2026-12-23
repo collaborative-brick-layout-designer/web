@@ -72,7 +72,7 @@ async function openLayout(page: Page, title: string): Promise<string> {
 async function moduleRow(page: Page) {
   if (!(await page.getByTestId('module-more').first().isVisible().catch(() => false))) {
     await page.getByRole('button', { name: 'Panels', exact: true }).click();
-    await page.getByLabel('Modules', { exact: true }).check();
+    await page.getByRole('checkbox', { name: 'Modules', exact: true }).check();
     await page.mouse.click(700, 820);
   }
   return page.locator('li').filter({ has: page.getByRole('button', { name: `More for ${NAME}` }) });
