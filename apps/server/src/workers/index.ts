@@ -37,6 +37,7 @@ import { runDemoReset, sweepDemoSpaces } from '../demo/reset.js';
 import { privacyTick, privacyTickSummary } from '../privacy/tick.js';
 import { notificationsTick } from '../notifications/delivery.js';
 import { pushSetting, vapidKeys } from '../notifications/push.js';
+import { settleNames } from '../files/originalNames.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -202,6 +203,7 @@ async function compactOne(id: string): Promise<boolean> {
     }
     // Corrupt or too costly to apply (ws/yjsWork.ts): skipped.
     for (const u of updates) applyStoredUpdate(doc, u.updateBytes as Uint8Array, `layout ${layout.id}`);
+    settleNames(doc);
     const fresh = Y.encodeStateAsUpdate(doc);
     await db
       .update(schema.layouts)
