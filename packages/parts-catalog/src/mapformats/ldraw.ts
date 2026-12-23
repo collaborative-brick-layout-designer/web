@@ -37,7 +37,8 @@ function splitLine(line: string): string[] {
   line.split('"').forEach((part, i) => {
     if (!part) return;
     if (i % 2) out.push(part);
-    else out.push(...part.split(/[ \t]+/).filter((s) => s !== ''));
+    // One at a time: a damaged line can hold more words than a call takes arguments.
+    else for (const word of part.split(/[ \t]+/)) if (word) out.push(word);
   });
   return out;
 }
