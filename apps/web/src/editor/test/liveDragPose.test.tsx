@@ -203,7 +203,13 @@ describe('overlays follow the drag before the drop', () => {
       [2, { user: { id: 'u', displayName: 'Sam', avatarUrl: null, color: '#f00' }, cursor: null, selection: { brickIds: ['a'] }, tool: 'select', lastActivityMs: Date.now() }],
     ]);
     const awareness = { clientID: 1, getStates: () => states, on: () => undefined, off: () => undefined } as never;
-    const rectX = () => drawn.filter((d) => d.type === 'Rect').at(-1)!.props.x as number;
+    // (One shape draws the outlines of all the parts Sam has picked.)
+    const rectX = () => {
+      let at = NaN;
+      const outlines = drawn.filter((d) => d.type === 'Shape').at(-1)!.props.sceneFunc as (ctx: unknown, shape: unknown) => void;
+      outlines({ beginPath: () => undefined, rect: (x: number) => (at = x), strokeShape: () => undefined }, null);
+      return at;
+    };
     const root = await draw(h(RemoteCursors, { awareness, map: MAP }));
     const before = rectX();
     await act(async () => useLiveDragPose.getState().setPose(SHIFT));

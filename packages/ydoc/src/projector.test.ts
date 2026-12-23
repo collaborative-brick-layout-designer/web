@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { readBbm } from '@cld/bbm';
 import type { LayerBrick } from '@cld/model';
@@ -193,6 +193,26 @@ describe('createDocProjector', () => {
     const again = p.project().layers.find((l) => l.id === id) as LayerBrick;
     expect(again.name).toBe('renamed');
     expect(again.bricks).toBe(list);
+    expect(p.project()).toEqual(docToBbm(doc));
+  });
+
+  it('moving every part never works out where each is in its sheet’s list', () => {
+    const doc = loadFixture();
+    const p = createDocProjector(doc);
+    p.project();
+    // Yjs counts from the start of the list for each: the square of the parts.
+    const path = vi.spyOn(Y.YEvent.prototype, 'path', 'get');
+    try {
+      doc.transact(() => {
+        for (const y of doc.getMap<Y.Map<unknown>>('layerData').values()) {
+          const bricks = y.get('bricks');
+          if (bricks instanceof Y.Array) for (const b of bricks.toArray() as Y.Map<unknown>[]) b.set('displayArea', { x: 1, y: 2, width: 3, height: 4 });
+        }
+      });
+      expect(path).not.toHaveBeenCalled();
+    } finally {
+      path.mockRestore();
+    }
     expect(p.project()).toEqual(docToBbm(doc));
   });
 });
