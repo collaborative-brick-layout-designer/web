@@ -46,6 +46,7 @@ import { perPerson } from '../utils/rateLimits.js';
 import { clearPendingLayoutShares, clearPendingModuleShares, clearPendingPartShares, handedOverIds } from '../access/pendingShares.js';
 import { notifyAccessChanged } from '../ws/liveAccess.js';
 import { syncStoredLayout } from '../sharedModules/placed.js';
+import { moduleSharesChanged } from '../sharedModules/lifecycle.js';
 import { emptyPlan, planSetCopy, planSetMove, type SetMovePlan } from '../access/setMoves.js';
 
 const KINDS: { kind: CreditKind; path: string; token: 'layouts:write' | 'parts:write' | 'venues:write'; word: string }[] = [
@@ -197,6 +198,8 @@ export async function returnToAuthor(
       followCopy(tx, 'module', id, copyId, orgId);
     });
     await clearPendingModuleShares(id);
+    // Its copies in the club's layouts no longer follow it (the club has its own copy now), unless it is shared with the club.
+    await moduleSharesChanged(id);
   } else if (kind === 'custom-part') {
     const src = await db.select().from(schema.customParts).where(eq(schema.customParts.id, id)).get();
     if (!src) return refuse(404, 'not_found');

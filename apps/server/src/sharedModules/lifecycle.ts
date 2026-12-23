@@ -5,9 +5,10 @@
 // layouts; only their state changes ("No longer shared", "Deleted by its
 // owner"), and with the owner's account erased, the lock comes off.
 
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
 import { syncModuleShareParts } from '../access/moduleShares.js';
+import { updatesSettled } from '../notifications/sharedModules.js';
 import { fallbackName } from '../utils/publicName.js';
 import { onAccessChanged } from '../ws/liveAccess.js';
 import { detachModule } from './apply.js';
@@ -16,16 +17,21 @@ import { refreshStatesForLayout, refreshStatesForModule } from './placed.js';
 /** A module was saved, shared, unshared, handed over, deleted or restored. */
 export async function moduleSharesChanged(moduleId: string): Promise<void> {
   await syncModuleShareParts(moduleId);
-  await refreshStatesForModule(moduleId);
+  for (const layoutId of await refreshStatesForModule(moduleId)) await updatesSettled(layoutId);
 }
 
-/** The placed copies of every module `userId` owns alone, in other people's and clubs' layouts. */
+/** The placed copies of every module `userId` owns alone (those in Recently deleted too), in other people's and clubs' layouts. */
 export async function placedCopiesOfModulesOf(userId: string): Promise<{ layoutId: string; placedId: string }[]> {
+  const placed = schema.layoutSharedModules;
+  const own = db.select({ id: schema.modules.id }).from(schema.modules).where(eq(schema.modules.ownerUserId, userId));
+  const deleted = db
+    .select({ id: schema.trashItems.itemId })
+    .from(schema.trashItems)
+    .where(and(eq(schema.trashItems.kind, 'module'), eq(schema.trashItems.ownerUserId, userId), isNull(schema.trashItems.ownerOrgId)));
   return db
-    .select({ layoutId: schema.layoutSharedModules.layoutId, placedId: schema.layoutSharedModules.placedId })
-    .from(schema.layoutSharedModules)
-    .innerJoin(schema.modules, eq(schema.modules.id, schema.layoutSharedModules.moduleId))
-    .where(eq(schema.modules.ownerUserId, userId))
+    .select({ layoutId: placed.layoutId, placedId: placed.placedId })
+    .from(placed)
+    .where(or(inArray(placed.moduleId, own), inArray(placed.moduleId, deleted)))
     .all();
 }
 

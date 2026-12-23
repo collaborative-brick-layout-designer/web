@@ -21,6 +21,8 @@ import { and, eq } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
 import { requireGlobalAdmin, requireUser } from '../auth/cookie.js';
 import { writeAuditEvent } from '../audit/writeAuditEvent.js';
+import { moduleSharesChanged } from '../sharedModules/lifecycle.js';
+import { refreshStatesForLayout } from '../sharedModules/placed.js';
 import { docHub } from '../ws/docHub.js';
 import { publish } from '../events/audience.js';
 import { catalogChoice, getMembership, loadOrgBySlug } from './orgs.js';
@@ -123,6 +125,9 @@ export async function clubDeletionRoutes(app: FastifyInstance): Promise<void> {
       // They changed hands: pending invites and transfers sent for them go.
       await clearPendingSharesFor(kind, rows.map((r) => r.id));
       if (kind === 'layouts') await docHub.closeMany(rows.map((r) => r.id), 'layout_moved');
+      // Shared modules follow the new owners: which placed copies still get updates is worked out again.
+      if (kind === 'layouts') for (const r of rows) await refreshStatesForLayout(r.id);
+      else for (const r of rows) await moduleSharesChanged(r.id);
       const hintKind = kind === 'layouts' ? 'layout' : 'module';
       void publish({ kind: hintKind, owner: { kind: 'org', id: org.id }, action: 'update:move' });
       void publish(
