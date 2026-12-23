@@ -12,6 +12,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { writeBbm, writeSidecar } from '@cld/bbm';
 import { decodeDoc, exportBbmFromDoc, exportSidecarFromDoc } from '@cld/ydoc';
 import { db, schema } from '../db/index.js';
+import { withNames } from '../files/originalNames.js';
 import { env } from '../env.js';
 import { currentDocBytes } from '../routes/layouts.js';
 import { trashContent, trashIdsOf } from '../trash/trash.js';
@@ -53,7 +54,7 @@ export async function layoutFileBytes(
   /** Whose custom parts may be named by part number (customPartNumbers.ts). */
   viewer: PartViewer,
 ): Promise<Uint8Array | null> {
-  const doc = decodeDoc(docBytes);
+  const doc = decodeDoc(withNames(docBytes));
   try {
     const exported = exportBbmFromDoc(doc);
     if (!exported) return null;
@@ -67,7 +68,7 @@ export async function layoutFileBytes(
       { name: 'manifest.json', data: Buffer.from(JSON.stringify(manifest)) },
       { name: 'layout.bbm', data: Buffer.from(writeBbm(map), 'utf8') },
     ];
-    const sidecar = exportSidecarFromDoc(doc) ?? (sidecarSnapshot ? exportSidecarFromDoc(decodeDoc(sidecarSnapshot)) : null);
+    const sidecar = exportSidecarFromDoc(doc) ?? (sidecarSnapshot ? exportSidecarFromDoc(decodeDoc(withNames(sidecarSnapshot))) : null);
     if (sidecar) {
       const json = JSON.parse(writeSidecar(sidecar)) as Record<string, unknown>;
       delete json.bbmHashSha256;
@@ -171,7 +172,7 @@ export async function writeOwnedFiles(zip: ZipFileWriter, owner: Owner): Promise
     if (file) {
       zip.add(`layouts/${name}.bld-layout`, file);
     } else {
-      zip.add(`layouts/${name}.ydoc`, bytes);
+      zip.add(`layouts/${name}.ydoc`, withNames(bytes));
       counts.raw++;
     }
     counts.layouts++;
@@ -191,7 +192,7 @@ export async function writeOwnedFiles(zip: ZipFileWriter, owner: Owner): Promise
     }
     if (file) zip.add(`modules/${name}.bld-layout`, file);
     else {
-      zip.add(`modules/${name}.ydoc`, bytes);
+      zip.add(`modules/${name}.ydoc`, withNames(bytes));
       counts.raw++;
     }
     if (row.thumbnail) zip.add(`modules/${name}.${row.thumbnailMime === 'image/webp' ? 'webp' : 'png'}`, row.thumbnail as Uint8Array);
@@ -255,7 +256,7 @@ export async function writeOwnedFiles(zip: ZipFileWriter, owner: Owner): Promise
     }
     if (file) zip.add(`${folder}/${name}.bld-layout`, file);
     else {
-      zip.add(`${folder}/${name}.ydoc`, t.doc);
+      zip.add(`${folder}/${name}.ydoc`, withNames(t.doc));
       counts.raw++;
     }
     if (t.kind === 'module' && t.thumbnail) zip.add(`${folder}/${name}.${t.thumbnail.ext}`, t.thumbnail.bytes);

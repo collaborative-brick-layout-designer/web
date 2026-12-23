@@ -27,6 +27,7 @@ import sharp from 'sharp';
 import { modulePlaces, venueOwnLengthUnit, withPlaces, writeBbm, type Sidecar, type Venue } from '@cld/bbm';
 import type { BbmMap } from '@cld/model';
 import { BUDGET_LIMITS_KEY, decodeDoc, encodeDoc, exportBbmFromDoc, exportSidecarFromDoc, importSidecarIntoDoc, seedFromBbm } from '@cld/ydoc';
+import { withNames } from '../files/originalNames.js';
 import { db, schema } from '../db/index.js';
 import { can } from '../access/clubPermissions.js';
 import { layoutFileBytes, smallZip } from '../privacy/exportFiles.js';
@@ -161,7 +162,8 @@ export function publishLayoutDoc(docBytes: Uint8Array, sidecarSnapshot: Uint8Arr
  * that has it, so most are never opened here). Null when it can't be made.
  */
 export function publishedDoc(stored: Uint8Array): Buffer | null {
-  const bytes = Buffer.from(stored);
+  // (Original files by name, whenever it was published: files/originalNames.ts.)
+  const bytes = Buffer.from(withNames(stored));
   if (!bytes.includes(BUDGET_LIMITS_KEY)) return bytes;
   return publishLayoutDoc(bytes, null)?.doc ?? null;
 }

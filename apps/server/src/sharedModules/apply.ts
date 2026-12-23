@@ -33,6 +33,7 @@ import {
   type Placement,
 } from '@cld/modules';
 import { db, schema } from '../db/index.js';
+import { withNames } from '../files/originalNames.js';
 import { docHub, type DocSession } from '../ws/docHub.js';
 import { syncLayoutSharedModules } from './placed.js';
 import { rememberSharedGeometry } from '../ws/sharedGeometry.js';
@@ -136,7 +137,7 @@ export async function versionBytes(moduleId: string, version: number): Promise<U
     .from(schema.moduleVersions)
     .where(and(eq(schema.moduleVersions.moduleId, moduleId), eq(schema.moduleVersions.version, version)))
     .get();
-  return row ? (row.docSnapshot as Uint8Array) : null;
+  return row ? withNames(row.docSnapshot as Uint8Array) : null;
 }
 
 export function batchesOrNull(bytes: Uint8Array | null): ModuleBatch[] | null {
