@@ -21,6 +21,7 @@ import * as Y from 'yjs';
 import { WebsocketProvider } from 'y-websocket';
 import { Awareness } from 'y-protocols/awareness';
 import { canReadDoc, keepSidecarThroughUndo, mayAddDuplicates, removeDuplicateItems, repairSidecarCache, stampMemberKeys, stampShared } from '@cld/ydoc';
+import { skipSweepAfterBigDeletes } from './bigDeletes';
 import { watchModuleMerges } from './moduleMergeGuard';
 import { keepRefusedCopy, type RefusedWhy } from './refusedCopies';
 import { announceSignInEnded } from '../demo/demoVisitor';
@@ -362,6 +363,7 @@ export function useLayoutDoc(layoutId: string, canEdit?: boolean): LayoutDocStat
     setStatus({ kind: 'connecting' });
 
     const fresh = new Y.Doc();
+    skipSweepAfterBigDeletes(fresh);
     // y-websocket appends `/<roomname>` to the base URL; we want the
     // ROOM to be the literal layout id (no slashes), so we include the
     // `/ws/layout` prefix in `wsUrlBase` and use `layoutId` as room.

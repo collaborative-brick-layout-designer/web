@@ -154,10 +154,10 @@ export interface DocProjector {
 }
 
 /**
- * Build a cached projector for `doc`. Invalidation is driven by Yjs
- * observers: a change anywhere below a brick / layer Y.Map evicts that
- * node and every ancestor, so only the changed bricks (and their layer)
- * are re-read on the next `project()`.
+ * Build a cached projector for `doc`. Invalidation is driven by each
+ * transaction's list of changes: a change anywhere below a brick / layer
+ * Y.Map evicts that node and every ancestor, so only the changed bricks
+ * (and their layer) are re-read on the next `project()`.
  */
 /** How many parts the projectors read, and how many whole sheets (for tests). */
 export const projectorStats = { partsRead: 0, wholeSheets: 0 };
@@ -246,32 +246,42 @@ export function createDocProjector(doc: Y.Doc): DocProjector {
     return b;
   };
 
-  const onLayerData = (events: Array<Y.YEvent<Y.AbstractType<unknown>>>): void => {
-    current = null;
-    for (const ev of events) {
-      if (ev.target instanceof Y.Array) orderCache.delete(ev.target);
-      else if (ev.target.parent instanceof Y.Array && (ev as Y.YMapEvent<unknown>).keysChanged?.has('z')) orderCache.delete(ev.target.parent);
-      let t: Y.AbstractType<unknown> | null = ev.target;
-      while (t && t !== layerData) {
-        brickCache.delete(t);
-        layerCache.delete(t);
-        groupsCache.delete(t);
-        const up = t.parent as Y.AbstractType<unknown> | null;
+  // From the transaction's own list of what changed, before any observer
+  // runs. (`observeDeep` works out each event's path, which for a part is its
+  // place in its sheet's list, counted from the start: moving all 7,520
+  // parts of a big layout counted to 28 million.)
+  const onChanged = (tr: Y.Transaction): void => {
+    for (const [type, keys] of tr.changed) {
+      const path: Y.AbstractType<unknown>[] = [];
+      let t = type as unknown as Y.AbstractType<unknown> | null;
+      while (t && t !== (layerData as unknown)) {
+        path.push(t);
+        t = t.parent as Y.AbstractType<unknown> | null;
+      }
+      if (!t) continue; // not in a sheet
+      current = null;
+      const target = type as unknown;
+      const list = path[1] as unknown;
+      if (target instanceof Y.Array) orderCache.delete(target);
+      else if (list instanceof Y.Array && keys.has('z')) orderCache.delete(list);
+      for (const [i, node] of path.entries()) {
+        brickCache.delete(node);
+        layerCache.delete(node);
+        groupsCache.delete(node);
         // A part (a Y.Map in a sheet's list) changed: re-read it only.
-        const list: unknown = up;
-        if (list instanceof Y.Array && t instanceof Y.Map) {
-          let set = changedParts.get(list);
-          if (!set) changedParts.set(list, (set = new Set()));
-          set.add(t);
+        const up = path[i + 1] as unknown;
+        if (up instanceof Y.Array && node instanceof Y.Map) {
+          let set = changedParts.get(up);
+          if (!set) changedParts.set(up, (set = new Set()));
+          set.add(node as Y.Map<unknown>);
         }
-        t = up;
       }
     }
   };
   const onOther = (): void => {
     current = null;
   };
-  layerData.observeDeep(onLayerData);
+  doc.on('beforeObserverCalls', onChanged);
   meta.observeDeep(onOther);
   layerOrder.observe(onOther);
 
@@ -299,7 +309,7 @@ export function createDocProjector(doc: Y.Doc): DocProjector {
       return brickSource.get(brick);
     },
     destroy(): void {
-      layerData.unobserveDeep(onLayerData);
+      doc.off('beforeObserverCalls', onChanged);
       meta.unobserveDeep(onOther);
       layerOrder.unobserve(onOther);
       current = null;

@@ -1,6 +1,7 @@
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { presenceTextColor } from '../presenceColors';
-import { Group, Line, Rect, Text } from 'react-konva';
+import { Group, Line, Rect, Shape, Text } from 'react-konva';
+import type Konva from 'konva';
 import type { Awareness } from 'y-protocols/awareness';
 import type { BbmMap, Brick } from '@cld/model';
 import { useRemotePeers } from '../useAwareness';
@@ -55,27 +56,7 @@ export function RemoteCursors({
     <Group>
       {peers.map(({ clientId, state }) => (
         <Group key={clientId} listening={false}>
-          {state.selection.brickIds.map((id) => {
-            const brick = brickIndex.get(id);
-            if (!brick) return null;
-            // Outline the brick's display area in the peer's color
-            // — semi-transparent so it doesn't drown out the local
-            // selection's solid blue dashes.
-            return (
-              <Rect
-                key={id}
-                x={studToPx(brick.displayArea.x) - px}
-                y={studToPx(brick.displayArea.y) - px}
-                width={studToPx(brick.displayArea.width) + 2 * px}
-                height={studToPx(brick.displayArea.height) + 2 * px}
-                stroke={state.user.color}
-                strokeWidth={2}
-                strokeScaleEnabled={false}
-                opacity={0.6}
-                listening={false}
-              />
-            );
-          })}
+          <PeerPicks picked={state.selection.brickIds.join(SEP)} bricks={brickIndex} color={state.user.color} px={px} />
           {state.cursor && (() => {
             // Display names are now user-editable (up to 60 chars, see
             // PATCH /api/auth/me) — clamp the on-canvas label so a long
@@ -119,3 +100,23 @@ export function RemoteCursors({
     </Group>
   );
 }
+
+/**
+ * The outlines of the parts one person has picked, in their color: one
+ * shape for them all, kept while the picks, the parts and the zoom are the
+ * same. Their cursor moves up to 20 times a second, and with all 7,520 parts
+ * of a big layout picked each move made and drew an outline per part again.
+ */
+const PeerPicks = memo(function PeerPicks({ picked, bricks, color, px }: { picked: string; bricks: ReadonlyMap<string, Brick>; color: string; px: number }) {
+  const outlines = useMemo(() => {
+    const areas = picked === '' ? [] : picked.split(SEP).flatMap((id) => bricks.get(id)?.displayArea ?? []);
+    return (ctx: Konva.Context, shape: Konva.Shape) => {
+      ctx.beginPath();
+      for (const a of areas) ctx.rect(studToPx(a.x) - px, studToPx(a.y) - px, studToPx(a.width) + 2 * px, studToPx(a.height) + 2 * px);
+      ctx.strokeShape(shape);
+    };
+  }, [picked, bricks, px]);
+  if (picked === '') return null;
+  // Semi-transparent so it doesn't drown out the local selection's solid blue dashes.
+  return <Shape sceneFunc={outlines} stroke={color} strokeWidth={2} strokeScaleEnabled={false} opacity={0.6} listening={false} />;
+});
