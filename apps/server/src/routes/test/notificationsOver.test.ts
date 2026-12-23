@@ -38,6 +38,12 @@ type Who = { cookie: string; id: string };
 type Item = { type: string; title: string; link: string | null; readAt: number | null; outcome: string | null };
 
 const tomorrow = () => new Date(Date.now() + 25 * 3600_000);
+/** Just after the next daily summary is due (08:00 UTC, what the settings start with): it covers the day before. */
+const summaryTime = () => {
+  const t = new Date();
+  t.setUTCHours(8, 5, 0, 0);
+  return t.getTime() > Date.now() ? t : new Date(t.getTime() + 24 * 3600_000);
+};
 const KEYS = { p256dh: `B${'p'.repeat(86)}`, auth: 'a'.repeat(22) };
 
 describe('notifications that are over', () => {
@@ -103,7 +109,7 @@ describe('notifications that are over', () => {
     const [n] = await ask('One of many');
     await db.update(schema.notificationDeliveries).set({ state: 'deferred' }).where(eq(schema.notificationDeliveries.notificationId, n!.id));
     await set(bob, { pauseEmail: true });
-    expect(await sendSummaries(tomorrow())).toBe(0);
+    expect(await sendSummaries(summaryTime())).toBe(0);
     expect(mail.sent).toEqual([]);
   });
 
@@ -113,7 +119,7 @@ describe('notifications that are over', () => {
     const asked = (await db.select().from(schema.orgJoinRequests).get())!;
     await ask('Still waiting');
     expect((await call(ann, 'POST', `/api/orgs/arklug/join-requests/${asked.id}/approve`)).statusCode).toBe(200);
-    expect(await sendSummaries(tomorrow())).toBe(1);
+    expect(await sendSummaries(summaryTime())).toBe(1);
     expect(mail.sent[0]!.items.map((i) => i.title)).toEqual(['Still waiting']);
   });
 
