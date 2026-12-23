@@ -91,6 +91,12 @@ describe('parts and submodels that multiply each other', () => {
     expect(part.sprite).toBeNull();
   });
 
+  it('files that only name themselves, over and over, count too', async () => {
+    const loader = await loaderOf(doubling(12, ref('p12.dat').repeat(20_000)));
+    loader.sizeOf('p0.dat');
+    expect(loader.tooBig).toBe('anywhere');
+  });
+
   it('what the desktop still draws but this browser doesn’t is left to the server', async () => {
     // 2^20 files at 20 each: between the two limits.
     const loader = await loaderOf(doubling(19, '0 nothing\n'));

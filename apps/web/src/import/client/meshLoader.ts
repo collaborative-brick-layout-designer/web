@@ -132,7 +132,9 @@ export class MeshLoader {
   private count(dat: ParsedDat, size: PartSize): boolean {
     const tris = dat.triColors.length;
     const edges = dat.edgeColors.length;
-    this.counted += SUBFILE_COST + tris + edges;
+    // Each file it names too: a file can name itself thousands of times and
+    // never add a face.
+    this.counted += SUBFILE_COST + dat.subrefs.length + tris + edges;
     this.tooBig = this.inside.length >= MAX_SUBFILE_DEPTH ? 'anywhere' : tooBig('partFaces', this.counted);
     if (this.tooBig === 'anywhere') return false;
     size.tris += tris;
