@@ -922,7 +922,7 @@ describe('the log and the host, for everyone', () => {
       taken(r, r.person('ed', 'editor'), (d) => rec(d, OPS_SESSIONS_KEY, 's1').set('name', 'Friday'));
       taken(r, r.person('ed', 'editor'), (d) => all(d).delete('s1'));
       const p = room('paused');
-      taken(p, p.person('ed', 'editor'), (d) => all(d).set('s2', new Y.Map(Object.entries(session('s2', 'setup')))));
+      taken(p, p.person('ed', 'editor'), (d) => all(d).set('s2', new Y.Map(Object.entries(session('s2', 'setup', { host: '' })))));
       taken(p, p.person('ed', 'editor'), (d) => rec(d, OPS_SESSIONS_KEY, 's1').set('name', 'Friday'));
       taken(p, p.person('ed', 'editor'), (d) => all(d).delete('s2'));
     });

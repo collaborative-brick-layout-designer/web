@@ -126,7 +126,7 @@ export function logFullText(status: string): string {
 }
 
 /** The number for the next session's name: one more than there are, and than any has ("Session 3 — Nov 22"), as deleted ones leave gaps. */
-export function nextSessionNumber(sessions: readonly { name?: unknown }[]): number {
+export function nextSessionNumber(sessions: readonly Readonly<Record<string, unknown>>[]): number {
   let n = sessions.length;
   for (const s of sessions) {
     const m = typeof s.name === 'string' ? /^\D+(\d{1,3}) — /.exec(s.name) : null;
