@@ -2,8 +2,8 @@ name: Journeys
 
 # The whole app, driven in a real browser against a real server: the
 # journeys under apps/web/e2e/test/journeys/ (a club member's paths from end
-# to end) plus a core set of e2e specs on every PR and again on main after
-# every merge, and every e2e spec at night. Unit tests can all pass while a feature is useless (New module once
+# to end) and every other e2e spec, on every PR, again on main after every
+# merge, and at night. Unit tests can all pass while a feature is useless (New module once
 # made a module nothing could open); this is the check that catches that.
 
 on:
@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       full:
-        description: Run every e2e spec, not only the journeys and the core set
+        description: Run it as the night does (its shards, its report and the timings)
         type: boolean
         default: false
 
@@ -35,11 +35,81 @@ env:
   BLUEBRICK_PARTS_SHA: 85b41f50adea006686a3bf70e0727026a8f0971b
 
 jobs:
-  journeys:
-    name: Journeys (e2e)
+  # On pull requests, and on main after each merge: every spec, in five parts
+  # that run side by side, each on its own machine with its own server and
+  # database. They used to run the journeys and a core set only, so a renamed
+  # button broke specs that nobody saw until the night.
+  parts-plan:
+    name: Every spec (plan)
     if: github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.full)
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Specs share one server. One that changes site settings and doesn't
+      # put them back changes what the next spec sees: clubDeletion turned
+      # catalog review off, and the modules journey failed after it.
+      - name: Specs that change site settings put them back
+        run: |
+          bad=$(grep -rlE "patch\('/api/admin/settings'" apps/web/e2e/test | xargs -r grep -L 'siteSettingsAtDefaults()' || true)
+          if [ -n "$bad" ]; then
+            echo "::error::These specs change site settings without siteSettingsAtDefaults() (e2e/dbHelpers.ts):"
+            echo "$bad"
+            exit 1
+          fi
+
+      # The timings the last finished night wrote (the runs after each merge
+      # write none); the copy in the repo if there is none.
+      - name: Last run's timings
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for id in $(gh run list -R "$GITHUB_REPOSITORY" -w journeys.yml -b main -e schedule -s completed -L 10 --json databaseId -q '.[].databaseId'); do
+            if gh run download "$id" -R "$GITHUB_REPOSITORY" -n e2e-timings -D .e2e-timings 2>/dev/null; then
+              echo "Timings from run $id"
+              break
+            fi
+          done
+          if [ -f .e2e-timings/shard-timings.json ]; then
+            mv .e2e-timings/shard-timings.json timings.json
+          else
+            echo "Timings from apps/web/e2e/shard-timings.json"
+            cp apps/web/e2e/shard-timings.json timings.json
+          fi
+
+      - name: Plan the parts
+        id: plan
+        run: |
+          plan=$(node .github/scripts/e2e-shards.mjs split apps/web/e2e timings.json 5)
+          {
+            echo "| Part | Specs | Planned |"
+            echo "|---|---|---|"
+            echo "$plan" | jq -r '.matrix[] | "| \(.shard) | \(.files | split(" ") | length) | \(.minutes) min |"'
+            echo
+            echo "$plan" | jq -r 'if .untimed == [] then "Every spec has a time from an earlier run." else "Specs with no time yet, counted as a minute each:", "", (.untimed[] | "- `\(.file)`: part \(.shard)") end'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          git ls-files 'apps/web/e2e/*.spec.*' | sed 's#^apps/web/##' > all-specs.txt
+          echo "$plan" | jq -r '.matrix[].files | gsub(" "; "\n")' > planned.txt
+          node .github/scripts/e2e-shards.mjs same all-specs.txt planned.txt
+          echo "matrix=$(echo "$plan" | jq -c .matrix)" >> "$GITHUB_OUTPUT"
+
+  part:
+    name: Every spec (part ${{ matrix.shard }} of 5)
+    needs: parts-plan
+    runs-on: ubuntu-latest
+    # The specs stop themselves at 30 minutes (--global-timeout) and still
+    # write their report; this is the backstop for a hung setup.
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false # one run shows every failure
+      matrix:
+        include: ${{ fromJSON(needs.parts-plan.outputs.matrix) }}
     env: &e2e-env
       DB_PATH: ${{ github.workspace }}/.e2e/e2e.sqlite
       PARTS_DIR: ${{ github.workspace }}/.e2e/BlueBrickParts
@@ -65,84 +135,60 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Specs share one server. One that changes site settings and doesn't
-      # put them back changes what the next spec sees: clubDeletion turned
-      # catalog review off, and the modules journey failed after it.
-      - name: Specs that change site settings put them back
-        run: |
-          bad=$(grep -rlE "patch\('/api/admin/settings'" apps/web/e2e/test | xargs -r grep -L 'siteSettingsAtDefaults()' || true)
-          if [ -n "$bad" ]; then
-            echo "::error::These specs change site settings without siteSettingsAtDefaults() (e2e/dbHelpers.ts):"
-            echo "$bad"
-            exit 1
-          fi
-
       - uses: ./.github/actions/e2e-stack
         with:
           parts-sha: ${{ env.BLUEBRICK_PARTS_SHA }}
 
       # Playwright starts the Vite dev server itself (playwright.config.ts
-      # webServer), proxying /api, /ws and /parts to the server above.
-      # The journeys change site-wide settings (catalogs, review, limits) the
-      # way an admin would, so they run one at a time.
-      - name: Journeys
-        working-directory: apps/web
-        run: npx playwright test e2e/test/journeys/ --workers=1 --retries=1 --reporter=list,html
-
-      - name: Core specs
-        working-directory: apps/web
-        run: >
-          npx playwright test
-          e2e/test/auth.spec.ts
-          e2e/test/layouts.spec.ts
-          e2e/test/editor.spec.ts
-          e2e/test/flexTouch.spec.ts
-          e2e/test/snapping.spec.ts
-          e2e/test/snapTouchReplay.spec.ts
-          e2e/test/layoutFile.spec.ts
-          e2e/test/savedViews.spec.ts
-          e2e/test/moduleEditor.spec.ts
-          e2e/test/moduleVersions.spec.ts
-          e2e/test/modulesPanel.spec.ts
-          e2e/test/orgs.spec.ts
-          e2e/test/partsOnHome.spec.ts
-          e2e/test/publicShare.spec.ts
-          e2e/test/desktopParity.spec.ts
-          e2e/test/tours.spec.ts
-          e2e/test/livePresence.spec.ts
-          e2e/test/bigLayoutWork.spec.ts
-          e2e/test/a11y.spec.ts
-          --workers=2 --retries=1 --reporter=list,html
-
-      # The e2e specs this pull request adds or changes, beyond the two sets
-      # above, so a spec changed in a PR runs before the night does. One at
-      # a time, since some of them change site-wide settings.
-      - name: Specs this pull request changed
-        if: github.event_name == 'pull_request'
+      # webServer), proxying /api, /ws and /parts to the server above. One
+      # spec at a time: several change site-wide settings, as an admin would.
+      - name: Specs (about ${{ matrix.minutes }} min)
         working-directory: apps/web
         env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          core=" auth layouts editor flexTouch snapping snapTouchReplay layoutFile savedViews moduleEditor moduleVersions modulesPanel orgs partsOnHome publicShare desktopParity tours livePresence bigLayoutWork a11y "
-          specs=""
-          for f in $(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[] | select(.status != "removed") | .filename'); do
-            case "$f" in
-              apps/web/e2e/test/journeys/*) ;;
-              apps/web/e2e/test/*.spec.ts)
-                name=$(basename "$f" .spec.ts)
-                case "$core" in *" $name "*) ;; *) specs="$specs ${f#apps/web/}" ;; esac ;;
-            esac
-          done
-          if [ -z "$specs" ]; then echo "No other e2e specs changed."; exit 0; fi
-          echo "Running:$specs"
-          npx playwright test $specs --workers=1 --retries=1 --reporter=list,html
+          PLAYWRIGHT_JSON_OUTPUT_NAME: part.json
+        run: >
+          npx playwright test ${{ matrix.files }}
+          --workers=1 --retries=1 --global-timeout=1800000
+          --reporter=list,html,json
+
+      # What this part ran, for the last job to add up.
+      - name: The specs it ran
+        run: node .github/scripts/e2e-shards.mjs files apps/web/part.json e2e | tee ran-${{ matrix.shard }}.txt
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ran-${{ matrix.shard }}
+          path: ran-${{ matrix.shard }}.txt
+          retention-days: 3
+
+      - name: Upload the Playwright report and traces
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report-${{ matrix.shard }}
+          path: |
+            apps/web/playwright-report/
+            apps/web/test-results/
+            .e2e/server.log
+          retention-days: 14
+
+  production-build:
+    name: Big layout on the production build
+    if: github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.full)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env: *e2e-env
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/e2e-stack
+        with:
+          parts-sha: ${{ env.BLUEBRICK_PARTS_SHA }}
 
       # The big-layout spec once more, on the production build (vite build,
       # vite preview) as the live site runs it: a click right after a pan
       # passed on the dev server and picked two parts there, as the faster
       # build let the click in before the frame that redraws the hit canvas.
-      # The dev server above has stopped; the preview takes its port.
       - name: Big layout on the production build
         working-directory: apps/web
         run: |
@@ -151,17 +197,49 @@ jobs:
           for i in $(seq 30); do curl -sf http://localhost:5173/ > /dev/null && break; sleep 1; done
           npx playwright test e2e/test/bigLayoutWork.spec.ts --workers=1 --retries=1 --reporter=list
 
-      - name: Upload the Playwright report and traces
+      - name: Upload the traces
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-report
+          name: production-build-traces
           path: |
-            apps/web/playwright-report/
             apps/web/test-results/
             .e2e/server.log
             .e2e/preview.log
           retention-days: 14
+
+  # The check main requires. It always runs and passes only when every job
+  # above ended with success: GitHub counts a skipped required job as passed.
+  journeys:
+    name: Journeys (e2e)
+    needs: [parts-plan, part, production-build]
+    if: always() && (github.event_name == 'pull_request' || github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.full))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every job above passed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTS" | jq -e 'length == 3 and all(.[]; .result == "success")' > /dev/null || {
+            echo "::error::Not every part of the browser specs passed (see above)"
+            exit 1
+          }
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ran-*
+          merge-multiple: true
+          path: ran
+
+      # Every spec in the repo ran in exactly one part.
+      - name: No spec was left out
+        run: |
+          git ls-files 'apps/web/e2e/*.spec.*' | sed 's#^apps/web/##' > all-specs.txt
+          node .github/scripts/e2e-shards.mjs same all-specs.txt ran/*.txt
 
   # At night: every spec, split across shards that run side by side. Each
   # shard is its own machine with its own server and database, and runs its
