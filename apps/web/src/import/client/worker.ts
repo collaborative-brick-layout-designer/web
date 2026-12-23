@@ -7,10 +7,10 @@ import { MapLibrary } from '@cld/parts-catalog/browser';
 import { catalogFromParts } from '../../editor/catalogFromParts';
 import { convertPart } from './convert';
 import { isLayoutFile, layoutBbm, readLayout, type LayoutSummary } from './layout';
-import { SubfileLoop } from './meshLoader';
 import { importedPartKey, suggestedImportName, type PreparedPart } from './prepare';
-import { formatOf, NeedsServer, prepareModel } from './prepareModel';
+import { formatOf, prepareModel } from './prepareModel';
 import { RemoteLdd } from './lddSource';
+import { TooBigHere } from './limits';
 import type { FromWorker, ToWorker } from './protocol';
 import { toRgba, type Image } from './rasterize';
 import { RemoteLibrary } from './remoteSource';
@@ -113,10 +113,9 @@ async function convert(msg: Extract<ToWorker, { type: 'convert' }>) {
 scope.onmessage = (e: MessageEvent<ToWorker>) => {
   const msg = e.data;
   (msg.type === 'analyse' ? analyse(msg) : convert(msg)).catch((err: unknown) => {
-    const loop = err instanceof SubfileLoop;
-    // A model problem is the model's; anything else (memory, a missing
-    // browser feature, the network, a model only the server can compose)
-    // the server may manage.
-    send({ type: 'failed', message: (err as Error)?.message ?? String(err), fallback: !loop || err instanceof NeedsServer });
+    // A model's own problem is in the analysis; anything thrown (memory, a
+    // missing browser feature, the network, a model only the server can
+    // compose, one too big for this browser) the server may manage.
+    send({ type: 'failed', message: (err as Error)?.message ?? String(err), fallback: true, ...(err instanceof TooBigHere ? { tellPeople: true } : {}) });
   });
 };

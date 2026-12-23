@@ -9,22 +9,23 @@ import { emptyRead, readLDraw, type LDrawReadResult } from './ldrawReader';
 import { SafeZip, STUDIO_PASSWORDS, ZipReadFailed, type ZipEntry, type ZipReadError } from './zip';
 
 const MAX_MODEL_BYTES = 128 * 1024 * 1024;
+const MAX_MODELS_TOTAL = 2 * MAX_MODEL_BYTES; // every .ldr looked at
 const MAX_CUSTOM_PART_BYTES = 64 * 1024 * 1024;
 const MAX_CUSTOM_PARTS_TOTAL = 512 * 1024 * 1024;
 const MAX_CUSTOM_PARTS = 5000;
 
-function friendly(why: ZipReadError, entry: string): string {
+function friendly(why: ZipReadError): string {
   switch (why) {
     case 'aes':
-      return "This Studio file is locked with a password (AES encryption), so it can't be opened. Save it again in Studio without a password and import that copy.";
+      return "This Studio file is locked with a password, so it can't be opened. Save it again in Studio without a password and import that copy.";
     case 'wrong-password':
-      return "This Studio file is encrypted in a way we don't recognise. Open it in a current version of Studio, save it again and import that copy.";
+      return "This Studio file is encrypted in a way the app doesn't recognize. Open it in a current version of Studio, save it again and import that copy.";
     case 'too-big':
-      return `The model in this Studio file (${entry}) is too large to import.`;
+      return 'The model in this Studio file is too big to import.';
     case 'unsupported':
-      return `This Studio file uses a compression method we can't read (${entry}). Save it again in Studio and import that copy.`;
+      return "This Studio file is packed in a way the app can't read. Save it again in Studio and import that copy.";
     default:
-      return `The model in this Studio file is damaged (${entry} failed its check).`;
+      return 'The model in this Studio file is damaged.';
   }
 }
 
@@ -35,7 +36,7 @@ function modelCandidates(zip: SafeZip): ZipEntry[] {
   if (first) out.push(first);
   let model2: ZipEntry | null = null;
   for (const e of zip.entries) {
-    if (e.isDir || out.includes(e) || !e.name.toLowerCase().endsWith('.ldr')) continue;
+    if (e.isDir || e === first || !e.name.toLowerCase().endsWith('.ldr')) continue;
     const base = e.name.slice(e.name.lastIndexOf('/') + 1).toLowerCase();
     if (base === 'modelv1.ldr') continue;
     if (base === 'model2.ldr') {
@@ -78,23 +79,23 @@ export async function readStudioIo(bytes: Uint8Array): Promise<LDrawReadResult> 
   const out = emptyRead();
   const zip = new SafeZip(bytes, STUDIO_PASSWORDS);
   if (!zip.valid) {
-    out.error = "This isn't a Studio model, or the file is damaged: Studio .io files are ZIP archives and this one can't be opened.";
+    out.error = "This isn't a Studio model, or the file is damaged.";
     return out;
   }
   let ldr: Uint8Array | null = null;
   let firstError: ZipReadError | null = null;
-  let firstEntry = '';
+  let looked = 0;
   const candidates = modelCandidates(zip);
   for (const entry of candidates) {
     let data: Uint8Array;
     try {
-      data = await zip.read(entry, MAX_MODEL_BYTES);
+      // A damaged file can list thousands of empty models.
+      const room = Math.min(MAX_MODEL_BYTES, MAX_MODELS_TOTAL - looked);
+      looked += Math.min(entry.size, room);
+      data = await zip.read(entry, room);
     } catch (e) {
       const why = e instanceof ZipReadFailed ? e.why : 'damaged';
-      if (!firstError) {
-        firstError = why;
-        firstEntry = entry.name;
-      }
+      firstError ??= why;
       // Every entry of an AES file is AES; no point trying the rest.
       if (why === 'aes' || why === 'wrong-password') break;
       continue;
@@ -108,8 +109,8 @@ export async function readStudioIo(bytes: Uint8Array): Promise<LDrawReadResult> 
     }
   }
   if (!ldr) {
-    if (firstError) out.error = friendly(firstError, firstEntry);
-    else if (candidates.length === 0) out.error = 'This Studio file has no model in it (model.ldr is missing).';
+    if (firstError) out.error = friendly(firstError);
+    else if (candidates.length === 0) out.error = 'This Studio file has no model in it.';
     else out.error = 'The model in this Studio file is empty.';
     return out;
   }
@@ -123,7 +124,7 @@ export async function readStudioIo(bytes: Uint8Array): Promise<LDrawReadResult> 
     const name = customPartName(e);
     if (!name) continue;
     if (++count > MAX_CUSTOM_PARTS || total + e.size > MAX_CUSTOM_PARTS_TOTAL) {
-      out.warnings.push('This Studio file has more custom parts than we unpack; some may be missing.');
+      out.warnings.push('This Studio file has more custom parts than the app unpacks, so some may be missing.');
       break;
     }
     try {
@@ -134,11 +135,11 @@ export async function readStudioIo(bytes: Uint8Array): Promise<LDrawReadResult> 
       unreadable.push(name);
     }
   }
-  if (unreadable.length) out.warnings.push(`Some custom parts in this Studio file couldn't be unpacked and won't show: ${unreadable.join(', ')}`);
+  if (unreadable.length) out.warnings.push(`Some custom parts in this Studio file couldn't be unpacked, so they're left out: ${unreadable.join(', ')}`);
 
   const nested = readLDraw(new TextDecoder().decode(ldr));
   if (!nested.ok) {
-    if (!nested.error) nested.error = "The model in this Studio file can't be read.";
+    if (!nested.error) nested.error = 'The model in this Studio file is damaged.';
     return nested;
   }
   nested.warnings = [...out.warnings, ...nested.warnings];

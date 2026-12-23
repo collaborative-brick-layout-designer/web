@@ -38,8 +38,10 @@ const BUNDLED: [number, number, number, number, boolean][] = [
 const bundled = new Map<number, Rgba>(BUNDLED.map(([code, r, g, b, t]) => [code, { r, g, b, a: t ? 160 : 255 }]));
 const UNKNOWN: Rgba = { r: 180, g: 180, b: 180, a: 255 };
 
-/** The desktop's ldrawColor: the bundled table, light grey for an unknown code. */
+/** The desktop's ldrawColor: a color written out (0x2RRGGBB, see-through 0x3RRGGBB), else the bundled table, light grey for an unknown code. */
 export function bundledColor(code: number): Rgba {
+  const kind = code >> 24;
+  if (kind === 2 || kind === 3) return { r: (code >> 16) & 255, g: (code >> 8) & 255, b: code & 255, a: kind === 3 ? 128 : 255 };
   return bundled.get(code) ?? UNKNOWN;
 }
 
@@ -55,9 +57,22 @@ function parseHex(s: string): Rgba | null {
   return null;
 }
 
+/** A whole number as a C++ int holds it; null past that. */
+const int32 = (v: number) => (v >= -2147483648 && v <= 2147483647 ? v : null);
+
 /** Qt's QString::toInt: optional sign, decimal digits only. */
 export function qtInt(s: string): number | null {
-  return /^[+-]?\d+$/.test(s) ? parseInt(s, 10) : null;
+  return /^[+-]?\d+$/.test(s) ? int32(parseInt(s, 10)) : null;
+}
+
+/**
+ * The color in a model's or part's line (the desktop's parseLDrawColor): a
+ * code, or a color written out as 0x2RRGGBB (0x3RRGGBB: see-through), which
+ * is its own code. Null when it is neither.
+ */
+export function parseLDrawColor(s: string): number | null {
+  if (!/^0x/i.test(s)) return qtInt(s);
+  return /^0x[0-9a-f]+$/i.test(s) ? int32(parseInt(s, 16)) : null;
 }
 
 /** LDConfig's color line keyword, in LDraw's own (British) spelling. */

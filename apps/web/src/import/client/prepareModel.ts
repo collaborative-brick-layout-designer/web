@@ -15,8 +15,7 @@ import { externalConnections, toBlueBrickMap } from './connections';
 import { LDrawFiles } from './library';
 import { MeshLoader } from './meshLoader';
 import { Palette } from './palette';
-import { emptyPart, formerNames, friendlyImportWarnings, prepareLDraw, type PrepareOptions, type PreparedPart } from './prepare';
-import { IMPORT_RASTER, rasterizeMeshTopDown } from './rasterize';
+import { drawMesh, emptyPart, fillFromRaster, formerNames, friendlyImportWarnings, prepareLDraw, type PrepareOptions, type PreparedPart } from './prepare';
 import { readStudioIo } from './studioReader';
 import { stockGuessFor } from './stockGuess';
 
@@ -62,6 +61,10 @@ async function prepareLdd(fileName: string, bytes: Uint8Array, opts: ModelOption
     out.error = `Could not read ${fileName}: ${read.error}`;
     return out;
   }
+  if (read.parts.length === 0) {
+    out.error = 'The model is empty.';
+    return out;
+  }
   out.title = read.title.trim();
   out.designer = read.author;
   const mapping = new LddMapping();
@@ -76,20 +79,15 @@ async function prepareLdd(fileName: string, bytes: Uint8Array, opts: ModelOption
     opts.signal?.throwIfAborted();
     opts.onDraw?.();
     const baked = bakeLdd(read, shapes, readMaterials(materialsXml));
-    const rast = baked.mesh.triColor.length ? rasterizeMeshTopDown(baked.mesh, IMPORT_RASTER) : null;
+    const rast = drawMesh(out, baked.mesh, baked.tooBig);
     out.warnings = friendlyImportWarnings(baked.errors, true);
     out.stats.lddRendered = baked.rendered;
     out.stats.unresolved = baked.skipped;
-    if (!rast?.image) {
-      out.error = 'LDD’s brick database on this site has no geometry for this model.';
+    if (!rast) {
+      out.error ||= 'LDD’s brick database on this site has no geometry for this model.';
       return out;
     }
-    out.sprite = rast.image;
-    out.widthStuds = Math.round(rast.spriteStuds.width);
-    out.heightStuds = Math.round(rast.spriteStuds.height);
-    out.snapMargin = rast.snapMargin;
-    out.contentStuds = { ...rast.meshBoundsXZ, x: rast.meshBoundsXZ.x - rast.spriteStuds.x, y: rast.meshBoundsXZ.y - rast.spriteStuds.y };
-    out.baseOnGrid = rast.baseOnGrid;
+    fillFromRaster(out, rast);
     // Snap points need LDraw part numbers: through ldraw.xml (its built-in
     // track even without one). LDD's mesh frame and the LDraw model's top
     // view line up. With an LDraw library, each part's real centre is checked.

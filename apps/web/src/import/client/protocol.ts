@@ -23,5 +23,9 @@ export type FromWorker =
   | { type: 'analysed'; analysis: Omit<ImportAnalysis, 'part'> & { part: (Omit<NonNullable<ImportAnalysis['part']>, 'preview'> & { preview: Blob }) | null } }
   | { type: 'made-part'; partKey: string; displayName: string; xml: string; png: Blob; widthStuds: number; heightStuds: number; connections: number }
   | { type: 'made-layout'; bbm: string; sheets: number; bricks: number }
-  /** `fallback`: the server's converter may do better (not a problem with the file itself). */
-  | { type: 'failed'; message: string; fallback: boolean };
+  /**
+   * `fallback`: the server's converter may do better (not a problem with the
+   * file itself). `tellPeople`: the message is for people, to show when no
+   * server takes over; without it, it's the browser's own.
+   */
+  | { type: 'failed'; message: string; fallback: boolean; tellPeople?: boolean };

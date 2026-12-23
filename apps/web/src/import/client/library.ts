@@ -59,6 +59,13 @@ export class LDrawFiles {
     return this.texts.get(key);
   }
 
+  /** One key for every way of writing a file's name. */
+  keyOf(name: string): string {
+    const key = refKey(name);
+    const base = baseName(key);
+    return this.overlay.has(base) ? `own:${base}` : key;
+  }
+
   /** Whether `name` resolves to a file (after `load`). */
   has(name: string): boolean {
     return this.get(name) != null;
@@ -72,20 +79,25 @@ export class LDrawFiles {
     const batch = opts.batch ?? 200;
     const seen = new Set<string>();
     let pending: string[] = [];
-    const want = (name: string) => {
-      const key = refKey(name);
+    // The model's own files need no fetching, but what they use might. A
+    // list, not a call a file: a damaged model's can nest thousands deep.
+    const own: string[] = [];
+    const see = (name: string) => {
+      const key = this.keyOf(name);
       if (!key || seen.has(key)) return;
       seen.add(key);
-      // The model's own files need no fetching, but what they use might.
-      const own = this.overlay.get(baseName(key));
-      if (own !== undefined) {
-        for (const line of own.split(/\r?\n/)) {
+      const text = this.overlay.get(baseName(refKey(name)));
+      if (text !== undefined) own.push(text);
+      else if (!this.texts.has(key)) pending.push(name);
+    };
+    const want = (name: string) => {
+      see(name);
+      while (own.length) {
+        for (const line of own.pop()!.split(/\r?\n/)) {
           const child = subfileOf(line);
-          if (child) want(child);
+          if (child) see(child);
         }
-        return;
       }
-      if (!this.texts.has(key)) pending.push(name);
     };
     for (const r of roots) want(r);
     let done = 0;

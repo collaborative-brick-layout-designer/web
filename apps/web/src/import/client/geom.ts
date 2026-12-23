@@ -48,18 +48,13 @@ export interface Mesh {
   shade?: Float64Array;
 }
 
-/** A mesh made bit by bit (a part's, while it's baked). */
-export class MeshBuilder {
-  tri: number[] = [];
-  triColor: number[] = [];
-  edge: number[] = [];
-  edgeColor: number[] = [];
-
-  get triCount(): number {
-    return this.triColor.length;
-  }
-
-  build(): Mesh {
-    return { tri: Float64Array.from(this.tri), triColor: Uint32Array.from(this.triColor), edge: Float64Array.from(this.edge), edgeColor: Uint32Array.from(this.edgeColor) };
-  }
+/** A mesh with room for so many triangles and edges (`shade` too for a model's). */
+export function newMesh(tris: number, edges: number, shaded = false): Mesh {
+  return {
+    tri: new Float64Array(tris * 9),
+    triColor: new Uint32Array(tris),
+    edge: new Float64Array(edges * 6),
+    edgeColor: new Uint32Array(edges),
+    ...(shaded ? { shade: new Float64Array(tris) } : {}),
+  };
 }

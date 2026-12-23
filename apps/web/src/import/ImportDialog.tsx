@@ -229,6 +229,10 @@ export function ImportDialog({ file, into, isAdmin = false, onClose, onDone, onS
     }
     if (e instanceof FallBack) {
       // No server to take over: an admin turned it off, or there isn't one.
+      if (e.forPeople) {
+        setError(e.message);
+        return;
+      }
       setError(
         status.data?.reason === 'backup_off'
           ? 'Your browser couldn’t read this one, and this site reads models only in your browser, so it can’t be imported here.'
@@ -457,7 +461,8 @@ export function ImportDialog({ file, into, isAdmin = false, onClose, onDone, onS
     } catch (e) {
       if (!mounted.current) return;
       setJob(started);
-      setMakeError((e as Error).message);
+      // The browser's own words (out of memory, say) are no help to anyone.
+      setMakeError(e instanceof FallBack ? 'Your browser couldn’t finish it, perhaps for lack of memory. Closing other tabs can help; if it happens again, import the file anew.' : (e as Error).message);
     }
   }
 

@@ -287,7 +287,19 @@ export function readLDrawMap(text: string, lib: MapLibrary, opts: LDrawReadOptio
     currentLayer('ruler').rulerItems.push(item);
   };
 
+  // "0 MLCAD HIDE 0 ...": a hidden comment, read as if it weren't. A loop,
+  // not a call each: a damaged line can hide itself thousands of times.
   const parseMeta = (line: string, t: string[], i: number): void => {
+    let hidden = false;
+    while (t[i] === 'MLCAD' && t[i + 1] === 'HIDE' && t[i + 2] === '0') {
+      hidden = true;
+      i += 3;
+    }
+    readMeta(line, t, i);
+    if (hidden && layer) layer.visible = false;
+  };
+
+  const readMeta = (line: string, t: string[], i: number): void => {
     if (i >= t.length) return;
     const key = t[i]!;
     if (key.startsWith('Author')) map.author = restAfterToken(line, t[1]);
@@ -302,8 +314,7 @@ export function readLDrawMap(text: string, lib: MapLibrary, opts: LDrawReadOptio
       else map.comment += `${line.slice(5)}\n`;
     } else if (key === 'MLCAD') {
       if (t[i + 1] === 'HIDE') {
-        if (t[i + 2] === '0') parseMeta(line, t, i + 3);
-        else if (t[i + 2] === '1') parseBrick(t, i + 3);
+        if (t[i + 2] === '1') parseBrick(t, i + 3);
         if (layer) layer.visible = false;
       } else if (t[i + 1] === 'BTG' && t.length > 3) {
         pendingGroup = groupNamed(line.slice(line.indexOf(t[3]!)).trim()).id;

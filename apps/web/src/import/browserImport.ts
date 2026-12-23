@@ -13,7 +13,15 @@ import type { ImportAnalysis, ImportStatus } from './importApi';
 export type BrowserProgress = { phase: 'reading' | 'fetching' | 'drawing'; done?: number; total?: number };
 
 /** Why the browser couldn't, when the server should take over. */
-export class FallBack extends Error {}
+export class FallBack extends Error {
+  /** `forPeople`: words to show when no server takes over; else the message is the browser's own. */
+  constructor(
+    message: string,
+    readonly forPeople = false,
+  ) {
+    super(message);
+  }
+}
 
 /** Whether this browser can import `fileName` itself here. */
 export function canImportInBrowser(fileName: string, status: Pick<ImportStatus, 'browser'> | null | undefined): boolean {
@@ -54,7 +62,7 @@ export class BrowserImport {
       const w = this.waiting;
       this.waiting = null;
       if (!w) return;
-      if (m.type === 'failed') w.reject(m.fallback ? new FallBack(m.message) : new Error(m.message));
+      if (m.type === 'failed') w.reject(m.fallback ? new FallBack(m.message, m.tellPeople) : new Error(m.message));
       else w.resolve(m);
     };
     // A crash, or the worker's code that wouldn't load: the server takes over.
@@ -66,9 +74,10 @@ export class BrowserImport {
   }
 
   private fail(e: Error) {
-    // A crash with nobody waiting yet (the worker's code failed to load while the
-    // catalog was still coming) is kept, and the next question gets it as its answer.
-    if (!this.waiting && this.worker) this.broken = e;
+    // Kept, so the next question gets it as its answer instead of waiting for a
+    // worker that's gone: a crash with nobody waiting yet (its code failed to load
+    // while the catalog was still coming), or one while the part was being made.
+    if (this.worker) this.broken = e;
     const w = this.waiting;
     this.waiting = null;
     w?.reject(e);
