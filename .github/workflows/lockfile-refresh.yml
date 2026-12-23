@@ -71,8 +71,20 @@ jobs:
           } > /tmp/body.md
           echo "$(node .github/scripts/lock-versions.mjs --count /tmp/before.txt /tmp/after.txt) package(s) changed."
 
+      # Nothing else tests this branch: a pull request GitHub's own token
+      # opens starts no workflows. A failure here is a new version that breaks us.
+      - name: Test with the new versions
+        if: steps.update.outputs.changed == 'true'
+        run: |
+          pnpm typecheck
+          pnpm lint
+          pnpm build
+          pnpm test
+
       - name: Push the branch
         if: steps.update.outputs.changed == 'true'
+        env:
+          LEFTHOOK: '0' # the git hooks' checks ran above
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
