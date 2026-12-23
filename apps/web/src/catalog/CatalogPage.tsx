@@ -15,6 +15,7 @@ import { AppHeader } from '../AppHeader';
 import { HelpButton } from '../help/HelpButton';
 import { SaveToPicker } from '../owners/OwnerControls';
 import { CollectionCard, CollectionsSection } from './Collections';
+import { useWithdrawFromCatalog } from './ShareToCatalog';
 import { TrustedBadge } from './TrustedBadge';
 import { AddToCollectionDialog, type CollectionTarget } from './AddToCollection';
 import { ItemCoverDialog } from './ItemCover';
