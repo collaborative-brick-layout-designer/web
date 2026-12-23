@@ -63,6 +63,8 @@ jobs:
             echo
             echo "Every dependency moved to the newest version its range in package.json already allows (\`pnpm update -r --no-save\`): patch and minor only, no range or major changes. CI's \`--frozen-lockfile\` keeps the lock where it is between these refreshes."
             echo
+            echo "**The checks don't start by themselves**, because the Actions bot pushed this branch. Press **Update branch** on the pull request (or close and reopen it) to start them."
+            echo
             echo "| Package | Before | After |"
             echo "|---|---|---|"
             node .github/scripts/lock-versions.mjs --table /tmp/before.txt /tmp/after.txt
