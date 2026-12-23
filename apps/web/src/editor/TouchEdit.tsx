@@ -61,7 +61,7 @@ interface Actions {
   delete: () => void;
 }
 
-function BarButton({ label, short, onClick, children, pressed, danger, testId }: {
+function BarButton({ label, short, onClick, children, pressed, danger, testId, blocked }: {
   label: string;
   /** Shown under the icon when the full label is too long for a phone's bar (it stays the button's name). */
   short?: string;
@@ -70,18 +70,21 @@ function BarButton({ label, short, onClick, children, pressed, danger, testId }:
   pressed?: boolean;
   danger?: boolean;
   testId?: string;
+  /** Why it does nothing now: it looks switched off, and a tap says this instead. */
+  blocked?: string | null;
 }) {
   return (
     <button
       type="button"
       aria-label={label}
+      {...(blocked ? { 'aria-disabled': true, title: blocked } : {})}
       {...(pressed !== undefined ? { 'aria-pressed': pressed } : {})}
       {...(testId ? { 'data-testid': testId } : {})}
-      onClick={onClick}
+      onClick={blocked ? () => useEditorStore.getState().showNotice(blocked, 'error', 6000) : onClick}
       // Sized to its word (not equal shares), so nine fit across a Pixel 7 without the words running into each other.
       className={`flex min-h-14 min-w-11 shrink-0 grow flex-col items-center justify-center gap-0.5 rounded-control px-0.5 text-[11px] font-bold leading-tight ${
         pressed ? 'bg-accent text-accent-ink' : danger ? 'text-red-600 hover:bg-soft dark:text-red-400' : 'text-ink hover:bg-soft'
-      }`}
+      }${blocked ? ' opacity-40' : ''}`}
     >
       {children}
       <span className="whitespace-nowrap">{short ?? label}</span>
@@ -107,14 +110,20 @@ const Pencil = () => (<svg {...svg}><path d="M4 20h4L19 9l-4-4L4 16z" /><path d=
 const UndoIcon = () => (<svg {...svg}><path d="M9 14L4 9l5-5" /><path d="M4 9h11a5 5 0 0 1 0 10h-3" /></svg>);
 const RedoIcon = () => (<svg {...svg}><path d="M15 14l5-5-5-5" /><path d="M20 9H9a5 5 0 0 0 0 10h3" /></svg>);
 
-/** Undo / Redo, floating over the top corner of the map while editing by touch. */
-export function TouchUndoRedo({ undo, top }: { undo: { canUndo: boolean; canRedo: boolean; undo: () => void; redo: () => void }; top: string }) {
+/**
+ * Undo / Redo, floating over the map on a touch screen: in its top corner
+ * while editing (`top`), and placed by its parent in a running session.
+ */
+export function TouchUndoRedo({ undo, top }: { undo: { canUndo: boolean; canRedo: boolean; undo: () => void; redo: () => void }; top?: string }) {
   const btn = 'flex size-11 items-center justify-center rounded-full text-ink hover:bg-soft disabled:opacity-35';
   return (
     <div
+      role="group"
+      aria-label="Undo and redo"
+      data-testid="touch-undo"
       data-no-gesture
-      className="absolute z-10 flex gap-1 rounded-full border border-line bg-panel p-0.5 shadow-pop"
-      style={{ top, left: 'max(0.5rem, env(safe-area-inset-left))' }}
+      className={`flex gap-1 rounded-full border border-line bg-panel p-0.5 shadow-pop ${top === undefined ? 'pointer-events-auto' : 'absolute z-10'}`}
+      style={top === undefined ? undefined : { top, left: 'max(0.5rem, env(safe-area-inset-left))' }}
     >
       <button type="button" aria-label="Undo" title="Undo" disabled={!undo.canUndo} onClick={undo.undo} className={btn}>
         <UndoIcon />
@@ -128,15 +137,17 @@ export function TouchUndoRedo({ undo, top }: { undo: { canUndo: boolean; canRedo
 
 /**
  * The bar along the bottom of the map while editing by touch. With parts
- * picked: Rotate left / right, Duplicate, Module (make one, or the picked
- * module's menu), More actions (Save as set, Group, Ungroup and the rest:
+ * picked: Turn left / right (for text and rulers too), Duplicate, Module
+ * (make one, or the picked module's menu), More actions (Save as set, Group, Ungroup and the rest:
  * TouchPickedSheet: Copy, Cut and Paste are there too), Delete, Select
  * more, Select area and Done. With nothing picked: Add part, Paste, Tools
  * (measure and paint: TouchTools), Select more, Select area and Sheets.
  * While measuring or painting, the bar is TouchDrawBar.
  */
-export function TouchActionBar({ actions, onAddPart, onPaste, onTools, onSheets, onEditText, onModule, onMore }: {
+export function TouchActionBar({ actions, turnBlocked, onAddPart, onPaste, onTools, onSheets, onEditText, onModule, onMore }: {
   actions: Actions;
+  /** Why what is picked can't be turned; null when it can. */
+  turnBlocked?: (() => string | null) | undefined;
   /** Opens the measure and paint tools (TouchToolsSheet). */
   onTools?: (() => void) | undefined;
   /** Paste what was copied (in this layout, another one, or another device), in the middle of the view. */
@@ -161,6 +172,9 @@ export function TouchActionBar({ actions, onAddPart, onPaste, onTools, onSheets,
   const oneRuler = parts === 0 && anno.labels.length + anno.texts.length === 0 && anno.rulers.length === 1;
   if (drawing && onAddPart) return <TouchDrawBar />;
   if (count === 0 && !onAddPart) return null;
+  // (Labels aren't turned: Turn left / right leave them as they are, as R does.)
+  const turns = parts + anno.texts.length + anno.rulers.length > 0;
+  const noTurn = turns ? (turnBlocked?.() ?? null) : null;
   const toggleMore = () => useEditorStore.setState({ touchSelectMore: !more });
   const toggleArea = () => useEditorStore.setState({ touchSelectArea: !area });
   // With parts picked the bar is full, so it shows the short word.
@@ -199,10 +213,14 @@ export function TouchActionBar({ actions, onAddPart, onPaste, onTools, onSheets,
         // On the narrowest phones the row scrolls sideways rather than squeezing the words together.
         <div className="flex items-stretch overflow-x-auto [scrollbar-width:none]">
           {oneText && onEditText && <BarButton label="Edit text" onClick={onEditText} testId="edit-text"><Pencil /></BarButton>}
+          {turns && (
+            <>
+              <BarButton label="Turn left" short="Left" blocked={noTurn} onClick={() => actions.rotate(false)}><RotLeft /></BarButton>
+              <BarButton label="Turn right" short="Right" blocked={noTurn} onClick={() => actions.rotate(true)}><RotRight /></BarButton>
+            </>
+          )}
           {parts > 0 && (
             <>
-              <BarButton label="Turn left" short="Left" onClick={() => actions.rotate(false)}><RotLeft /></BarButton>
-              <BarButton label="Turn right" short="Right" onClick={() => actions.rotate(true)}><RotRight /></BarButton>
               <BarButton label="Duplicate" onClick={() => actions.duplicate(true)}><Copy /></BarButton>
               {onModule && <BarButton label="Module" onClick={onModule} testId="touch-module"><ModuleIcon /></BarButton>}
               {onMore && <BarButton label="More actions" short="Actions" onClick={onMore} testId="touch-more"><Dots /></BarButton>}

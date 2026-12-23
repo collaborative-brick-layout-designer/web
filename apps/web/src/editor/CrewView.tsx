@@ -110,7 +110,7 @@ export function CrewView({ view, state, userId, open = false }: Props) {
       aria-label="Your switch list"
       data-testid="crew-view"
       data-no-gesture
-      className="pointer-events-auto absolute inset-x-2 bottom-2 z-20 flex max-h-[60%] flex-col overflow-hidden rounded-card border border-line bg-panel text-sm shadow-pop"
+      className="pointer-events-auto flex min-h-0 w-full flex-col overflow-hidden rounded-card border border-line bg-panel text-sm shadow-pop"
     >
       <div className="flex items-center gap-2 px-3 py-2">
         <button type="button" className="min-h-11 min-w-0 flex-1 text-left" aria-expanded={expanded} data-testid="crew-toggle" onClick={() => setExpanded(!expanded)}>

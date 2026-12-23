@@ -80,7 +80,7 @@ import { formatLength } from '../venues/designer/units';
 import { useLengthUnit } from '../theme/PrefsProvider';
 import { newRoute, problemText, saveRoute, useHiddenRoutes, useRouteStatuses, useRoutes } from './routes';
 import type { RouteDraft } from './editorStore';
-import type { LogEntry, OpsSession, Route, RouteFound, RouteProblem, TrackPosition } from '@cld/parts-catalog/browser';
+import type { LogEntry, OpsReach, OpsSession, Route, RouteFound, RouteProblem, TrackPosition } from '@cld/parts-catalog/browser';
 import { legLabel, switchAt, switchMenuItems, useSwitchStates, useTrackNetwork, type SwitchMenuItem } from './trackSwitches';
 import { useRunStore, useTrainRunner, useTrainScale } from './trainRun';
 import { RunPanel } from './RunPanel';
@@ -94,7 +94,7 @@ import { coarsePointer, useViewportSize } from './useViewportSize';
 import { useElementSize } from './useElementSize';
 import { useTouchView } from './useTouchView';
 import { TouchToolsSheet } from './TouchTools';
-import { besideTarget, readPhoneEdit, safeSessionStorage, writePhoneEdit, type Pt } from './touchGesture';
+import { besideTarget, onMapControl, readPhoneEdit, safeSessionStorage, writePhoneEdit, type Pt } from './touchGesture';
 import { useOnScreen } from './menuPosition';
 import { useMenuRoles } from '../ui/menu/useMenuRoles';
 import { AddPartSheet, ModeSwitch, TouchActionBar, TouchUndoRedo } from './TouchEdit';
@@ -206,6 +206,7 @@ import { dropPlacement, followsHere, forClipboard, libraryPlacement, pastedLoose
 import { sharedPlaced } from '@cld/modules';
 import { moduleDropTranslation, pasteGridOffset, placedModuleBatches } from './moduleDrop';
 import type { GroupTurn } from './snapFeel';
+import { turnBlocked } from './turnBlocked';
 import { absorbIntoEditedModule, openMakeModule, enterModuleEdit, leaveModuleEdit, selectionMayMove, setModulePinned } from './moduleActions';
 import { applyViewSheets, moduleNamesShown, pictureGrid, setModuleNamesSource, viewRegionStuds, type PictureSpec } from './savedViews';
 import { ViewsPanel, PictureIcon } from './ViewsPanel';
@@ -544,6 +545,9 @@ function Editor({ layoutId, docState, moduleMode }: { layoutId: string; docState
   const touchEditing = viewport.isMobile && !isViewer;
   /** A tablet (full editor, touch screen): the bar for picked parts. */
   const touchTablet = !viewport.isMobile && !isViewer && coarsePointer();
+  /** On a touch screen in a running session, for whoever moves its cars: Undo / Redo by the thumb (there is no edit toolbar then, and no Ctrl+Z). */
+  const movesCars = useEditorStore((s) => !!s.opsSession && reachesAny(s.opsSession.reach));
+  const sessionUndo = movesCars && (viewport.isMobile || coarsePointer());
   const [showAddPart, setShowAddPart] = useState(false);
   /** The phone's Map menu, opened from the layout-name menu (a new number opens it). */
   const [phoneMapOpen, setPhoneMapOpen] = useState(0);
@@ -1665,7 +1669,7 @@ function Editor({ layoutId, docState, moduleMode }: { layoutId: string; docState
         style={{
           gridColumn: '3',
           gridRow: '3',
-          ...(touchEditing || touchTablet ? { ['--touch-bar-h' as string]: '4.25rem' } : {}),
+          ...(touchEditing || touchTablet ? { ['--touch-bar-h' as string]: '4.25rem' } : sessionUndo && !crewShown ? { ['--touch-bar-h' as string]: '3.5rem' } : {}),
           // Below the floating Undo / Redo (and the saved view's name above them) on a phone.
           ...(touchEditing ? { ['--touch-top' as string]: activeView ? '6.5rem' : '3.75rem' } : {}),
         }}
@@ -1690,9 +1694,18 @@ function Editor({ layoutId, docState, moduleMode }: { layoutId: string; docState
         {(touchEditing || touchTablet) && (
           <TouchActionBar
             actions={{
-              rotate: (cw) => canvasActionsRef.current?.rotate(cw),
+              // One undo step a tap, however fast the taps come.
+              rotate: (cw) => {
+                undo.manager?.stopCapturing();
+                canvasActionsRef.current?.rotate(cw);
+                undo.manager?.stopCapturing();
+              },
               duplicate: (beside) => canvasActionsRef.current?.duplicate(beside),
               delete: () => canvasActionsRef.current?.delete(),
+            }}
+            turnBlocked={() => {
+              const st = useEditorStore.getState();
+              return turnBlocked(docMap, doc ? (readSidecarFromDoc(doc)?.modules ?? NO_MODULES) : NO_MODULES, { parts: st.selection, anno: st.annoSelection, editingModuleId: st.editingModuleId });
             }}
             onAddPart={() => setShowAddPart(true)}
             onPaste={() => canvasActionsRef.current?.clipboardByTouch('paste')}
@@ -1732,7 +1745,12 @@ function Editor({ layoutId, docState, moduleMode }: { layoutId: string; docState
         {touchModuleId && doc && <TouchModuleSheet doc={doc} moduleId={touchModuleId} onClose={() => setTouchModuleId(null)} />}
 
         <Canvas doc={doc} awareness={awareness} isViewer={isViewer} size={canvasSize} touchEl={canvasBox} phone={viewport.isMobile} saveNow={saveNow} placeAtCenterRef={placeAtCenterRef} exportImageRef={exportImageRef} canvasActionsRef={canvasActionsRef} undo={undo} onOpenVenueProps={() => setShowVenueProps(true)} onMakeModule={() => openMakeModule(doc)} sharedLayoutId={moduleMode ? null : layoutId} layoutKey={layoutId} />
-        {crewShown && opsNow && sessionState && <CrewView view={opsNow} state={sessionState} userId={me.data?.user?.id ?? ''} open={crewParam} />}
+        {(sessionUndo || (crewShown && opsNow && sessionState)) && (
+          <div className="pointer-events-none absolute inset-x-2 bottom-2 z-20 flex max-h-[calc(60%+3.5rem)] flex-col items-end gap-2">
+            {sessionUndo && <TouchUndoRedo undo={undo} />}
+            {crewShown && opsNow && sessionState && <CrewView view={opsNow} state={sessionState} userId={me.data?.user?.id ?? ''} open={crewParam} />}
+          </div>
+        )}
       </main>
       {showRight && (
         <DockColumn
@@ -2175,7 +2193,7 @@ function Canvas({
     freshHit();
     const shape = stage.getIntersection({ x: p.x + area.left - box.left, y: p.y + area.top - box.top });
     if (!shape) return null;
-    if (shape.name() === 'text-cell') return { kind: 'texts', id: shape.id(), node: shape };
+    if (shape.hasName('text-cell')) return { kind: 'texts', id: shape.id(), node: shape };
     // A picked ruler's round handles: the finger drags them, never pans.
     if (shape.name() === 'ruler-endpoint' || shape.name() === 'ruler-scale') return { kind: 'handle', id: '', node: shape };
     // A bend handle: the finger bends the run (BendHandles), never pans.
@@ -2190,13 +2208,13 @@ function Canvas({
       : { kind: 'labels', id: g.name().slice('label-'.length), node: g };
   };
   const isPicked = (id: string) => useEditorStore.getState().selection.includes(id);
-  /** Picked, so a finger on it drags it: a part or an anchored label (text cells don't drag). */
+  /** Picked, so a finger on it drags it: a part, an anchored label or a text. */
   const dragsPicked = (hit: ReturnType<typeof itemAt>) => {
     if (!hit) return false;
     if (hit.kind === 'handle') return true;
     if (hit.kind === 'brick') return isPicked(hit.id);
     if (hit.kind === 'car') return useEditorStore.getState().pickedCar === hit.id;
-    return hit.kind === 'labels' && useEditorStore.getState().annoSelection.labels.includes(hit.id);
+    return useEditorStore.getState().annoSelection[hit.kind].includes(hit.id);
   };
   /** A point of the canvas area in studs. */
   const areaStuds = (p: Pt): Pt | null => {
@@ -2388,7 +2406,7 @@ function Canvas({
     };
     const down = (e: TouchEvent) => {
       lastTouchAtRef.current = Date.now();
-      if ((e.target as Element | null)?.closest?.('[data-no-gesture]')) return;
+      if (onMapControl(e)) return;
       const area = touchEl.getBoundingClientRect();
       const under = (t: Touch) => itemAt({ x: t.clientX - area.left, y: t.clientY - area.top });
       if (e.touches.length >= 2) {
@@ -2399,7 +2417,7 @@ function Canvas({
         return;
       }
       const hit = e.touches[0] ? under(e.touches[0]) : null;
-      if (hit && hit.kind !== 'texts' && !dragsPicked(hit)) hold(hit.node);
+      if (hit && !dragsPicked(hit)) hold(hit.node);
     };
     touchEl.addEventListener('touchstart', down, { capture: true });
     touchEl.addEventListener('touchend', release);
@@ -3265,7 +3283,7 @@ function Canvas({
   // Cars on the track are dragged along it (Live Ops design 2.3).
   // (In a running session the map is locked, but your role's cars still move: a viewer crew's too.)
   const opsSession = useEditorStore((s) => s.opsSession);
-  const opsReachesAny = !!opsSession && (opsSession.reach.all || opsSession.reach.bricks.size > 0 || opsSession.reach.trains.size > 0);
+  const opsReachesAny = !!opsSession && reachesAny(opsSession.reach);
   const carsMove = (!isViewer || opsReachesAny) && !runMode && !routeDraft && !placingTrain && !placePick && tool === 'select';
   const opsBanner = opsSession ? `${opsSession.name} running · ${opsSession.reach.role ? `you’re the ${roleName(opsSession.reach.role)}` : 'you’re watching'}` : '';
   /** Putting a train on the track: its front goes where the click is, the rest of it the way more track lies. */
@@ -7530,6 +7548,11 @@ function TrainPlaceBanner({ name }: { name: string }) {
       </button>
     </div>
   );
+}
+
+/** Whether a role's reach has anything in it to move or flip. */
+function reachesAny(r: OpsReach): boolean {
+  return r.all || r.bricks.size > 0 || r.trains.size > 0;
 }
 
 /** A session runs (Live Ops design 4.4): who you are in it; the sheets are locked. */

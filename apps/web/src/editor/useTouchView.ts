@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { LONG_PRESS_MS, movedBeyondSlop, panView, pinchView, tapGuard, type Pt, type View } from './touchGesture';
+import { LONG_PRESS_MS, movedBeyondSlop, onMapControl, panView, pinchView, tapGuard, type Pt, type View } from './touchGesture';
 
 interface Options {
   /** One finger drags the view. Otherwise one finger is left to the canvas. */
@@ -115,11 +115,8 @@ export function useTouchView(
         gesture = null;
       }
     };
-    // Buttons laid over the map (the touch bar, Undo / Redo) take their
-    // own taps: a gesture there would swallow the click.
-    const onControl = (e: TouchEvent) => !!(e.target as Element | null)?.closest?.('[data-no-gesture]');
     const onStart = (e: TouchEvent) => {
-      if (onControl(e)) return;
+      if (onMapControl(e)) return;
       const wasPinch = gesture?.kind === 'pinch';
       begin(e);
       if (e.touches.length === 1) {
