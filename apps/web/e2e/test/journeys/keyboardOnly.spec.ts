@@ -75,7 +75,7 @@ test('a panel’s menu, the Sheets panel and the map’s menu in the editor, in 
 
   // The app's theme decides, not the computer's: a route that can't be followed reads on the dark panel.
   await page.getByRole('button', { name: 'Panels', exact: true }).click();
-  await page.getByLabel('Trains', { exact: true }).check();
+  await page.getByRole('checkbox', { name: 'Trains', exact: true }).check();
   await page.keyboard.press('Escape');
   const color = await page.evaluate(() => {
     const p = document.createElement('p');
@@ -98,7 +98,7 @@ test('a panel’s menu, the Sheets panel and the map’s menu in the editor, in 
   for (const name of ['Parts list', 'Module library', 'Venue library']) {
     const toggle = async () => {
       await page.getByRole('button', { name: 'Panels', exact: true }).click();
-      await page.getByLabel(name, { exact: true }).click();
+      await page.getByRole('checkbox', { name, exact: true }).click();
       await page.keyboard.press('Escape');
     };
     await toggle();

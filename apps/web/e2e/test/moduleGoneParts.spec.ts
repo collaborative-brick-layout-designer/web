@@ -66,9 +66,9 @@ async function placePart(page: Page): Promise<void> {
 
 async function openModulesPanel(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Panels', exact: true }).click();
-  await page.getByLabel('Modules', { exact: true }).check();
+  await page.getByRole('checkbox', { name: 'Modules', exact: true }).check();
   await page.keyboard.press('Escape');
-  await expect(page.getByLabel('Modules', { exact: true })).toBeHidden();
+  await expect(page.getByRole('checkbox', { name: 'Modules', exact: true })).toBeHidden();
 }
 
 test('a part deleted as it is put in a module drops out of the module’s list', async ({ page, browser }) => {

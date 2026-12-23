@@ -56,7 +56,7 @@ async function serverRoutes(page: Page, id: string): Promise<{ id: string; name:
 
 async function openRoutesPanel(page: Page) {
   await page.getByRole('button', { name: 'Panels', exact: true }).click();
-  await page.getByLabel('Routes', { exact: true }).check();
+  await page.getByRole('checkbox', { name: 'Routes', exact: true }).check();
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('routes-panel')).toBeVisible();
 }

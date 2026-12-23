@@ -133,7 +133,7 @@ function unzip(buf: Buffer): Map<string, Buffer> {
 
 async function openPanel(page: Page, label: string): Promise<void> {
   await page.getByRole('button', { name: 'Panels', exact: true }).click();
-  await page.getByLabel(label, { exact: true }).check();
+  await page.getByRole('checkbox', { name: label, exact: true }).check();
   await page.mouse.click(400, 400);
 }
 

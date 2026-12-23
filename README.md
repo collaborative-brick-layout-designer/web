@@ -699,8 +699,8 @@ the top of [apps/web/playwright.config.ts](apps/web/playwright.config.ts):
 start the API server on a test database with `ENABLE_PASSWORD_AUTH=true`,
 then run `DB_PATH=<that database> pnpm --filter @cld/web exec playwright test`.
 The `apps/web/e2e/test/journeys/` specs walk whole paths through the app (a
-new user, club life, the catalog, deleting, privacy, phones…). CI runs them
-with a core set of specs on every pull request, and every spec nightly.
+new user, club life, the catalog, deleting, privacy, phones…). CI runs
+every spec on every pull request, in five parts side by side, and nightly.
 
 `pnpm scan:secrets` and `pnpm scan:deps` run the secret and dependency scans
 that CI runs.
@@ -745,11 +745,13 @@ GitHub Actions workflows:
 - **`ci.yml`**: on every pull request, and on `main` after every merge, lint,
   typecheck, build, unit tests, the Docker build and the OSV scan; on pull
   requests also the conventional-commit check.
-- **`journeys.yml`**: the end-to-end journeys on every pull request and on
-  `main` after every merge, and every e2e spec nightly, split into shards of about 12 minutes by how long
-  each spec took the night before (`.github/scripts/e2e-shards.mjs`), with
-  their reports merged into one summary on the run page. Run it by hand with
-  `gh workflow run journeys.yml --ref <branch> -f full=true`.
+- **`journeys.yml`**: every e2e spec, the journeys among them, on every pull
+  request and on `main` after every merge, in five parts side by side; the
+  last job, *Journeys (e2e)*, passes only when every part did and no spec was
+  left out. Nightly again, in shards of about 12 minutes, with their reports
+  merged into one summary on the run page. Both are split by how long each
+  spec took the night before (`.github/scripts/e2e-shards.mjs`). Run the
+  nightly form by hand with `gh workflow run journeys.yml --ref <branch> -f full=true`.
 - **`secret-scan.yml`**: gitleaks.
 - **`nightly.yml`**: on every push to `main`, pushes the `:nightly` image to
   GHCR and uploads a Trivy report.
