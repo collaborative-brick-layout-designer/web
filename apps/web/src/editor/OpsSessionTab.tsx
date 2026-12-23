@@ -98,7 +98,7 @@ export function OpsSessionTab({ doc, view, state, canEdit, userId, layoutId, clu
         {canEdit ? (
           <div className="flex items-center gap-2">
             <button type="button" className={primary + tall} data-testid="ops-session-new" onClick={() => newSession(doc)}>
-              Start your first session
+              {state.past.length === 0 ? 'Start your first session' : 'New session'}
             </button>
             <HelpButton helpKey="ops.session" />
           </div>

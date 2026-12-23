@@ -10,6 +10,7 @@
 
 import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
+import { closeGoneRequests } from '../notifications/notify.js';
 import { sameEmail } from '../utils/validate.js';
 import { hasAtLeast, resolveResourceRole } from './resolveResourceRole.js';
 import type { CreditKind } from '../routes/credits.js';
@@ -29,17 +30,20 @@ export async function clearPendingLayoutShares(layoutId: string, exceptTransferI
       ),
     );
   await db.delete(schema.layoutInvites).where(and(eq(schema.layoutInvites.layoutId, layoutId), isNull(schema.layoutInvites.acceptedAt)));
+  await closeGoneRequests();
 }
 
 /** Delete a module's not-yet-accepted transfers and invites. Call whenever the module's owner changes. */
 export async function clearPendingModuleShares(moduleId: string): Promise<void> {
   await db.delete(schema.moduleTransfers).where(and(eq(schema.moduleTransfers.moduleId, moduleId), isNull(schema.moduleTransfers.acceptedAt)));
   await db.delete(schema.moduleInvites).where(and(eq(schema.moduleInvites.moduleId, moduleId), isNull(schema.moduleInvites.acceptedAt)));
+  await closeGoneRequests();
 }
 
 /** Delete a custom part's pending invites. Call whenever the part's owner changes. */
 export async function clearPendingPartShares(partId: string): Promise<void> {
   await db.delete(schema.customPartInvites).where(and(eq(schema.customPartInvites.customPartId, partId), isNull(schema.customPartInvites.acceptedAt)));
+  await closeGoneRequests();
 }
 
 /** Clear pending shares on each of a set of things that just changed hands. */

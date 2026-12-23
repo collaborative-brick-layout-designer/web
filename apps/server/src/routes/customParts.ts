@@ -17,6 +17,7 @@ import type { FastifyInstance } from 'fastify';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { parsePartXml, xmlForGifSprite } from '@cld/parts-catalog';
 import { db, schema } from '../db/index.js';
+import { closeGoneRequests } from '../notifications/notify.js';
 import { checkGrowth, type Subject } from '../limits/limits.js';
 import { recordUpload } from '../metrics/usage.js';
 import { requireUser } from '../auth/cookie.js';
@@ -428,6 +429,8 @@ export async function customPartRoutes(app: FastifyInstance): Promise<void> {
       // A set going: the parts it brought along to the people it was shared with go too.
       await revokeSetParts(req.params.id);
       await db.delete(schema.customParts).where(eq(schema.customParts.id, req.params.id));
+      // Its invites and offers went with it: nobody is waited for any more.
+      await closeGoneRequests();
       await writeAuditEvent({
         resourceKind: 'custom_part',
         resourceId: req.params.id,

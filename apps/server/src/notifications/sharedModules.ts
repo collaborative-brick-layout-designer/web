@@ -3,10 +3,10 @@
 // "Automatically". The people who could press Update hear about it, one
 // notification per layout, kept up to date while unread.
 
-import { and, eq, inArray, lt, ne } from 'drizzle-orm';
+import { and, eq, inArray, isNull, lt, ne } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
 import { clubMembersAccess } from '../access/clubPermissions.js';
-import { notifyGrouped } from './notify.js';
+import { hintNotifications, notifyGrouped } from './notify.js';
 
 /** Who could put a version in: the layout's owner, its editors, and a club's members who edit its layouts. */
 async function layoutUpdaters(layout: { id: string; ownerUserId: string | null; ownerOrgId: string | null }): Promise<string[]> {
@@ -54,6 +54,40 @@ export async function notifyUpdateWaiting(moduleId: string, actorId: string | nu
       link: `/editor/${l.id}`,
       groupKey: `updates:${l.id}`,
     });
+  }
+}
+
+/**
+ * Layout `layoutId` got an update (someone pressed Update), a copy in it no
+ * longer follows its module, or the layout is gone: once nothing waits in
+ * it, "An update waits" is read for everyone who still had it unread.
+ */
+export async function updatesSettled(layoutId: string): Promise<void> {
+  try {
+    const n = schema.notifications;
+    const unread = await db
+      .select({ id: n.id, userId: n.userId })
+      .from(n)
+      .where(and(eq(n.subjectKind, 'layout'), eq(n.subjectId, layoutId), eq(n.type, 'shared_modules.update_waiting'), isNull(n.readAt)))
+      .all();
+    if (unread.length === 0) return;
+    const waits = await db
+      .select({ id: schema.layoutSharedModules.placedId })
+      .from(schema.layoutSharedModules)
+      .innerJoin(schema.modules, eq(schema.modules.id, schema.layoutSharedModules.moduleId))
+      .where(
+        and(
+          eq(schema.layoutSharedModules.layoutId, layoutId),
+          eq(schema.layoutSharedModules.state, 'shared'),
+          lt(schema.layoutSharedModules.version, schema.modules.latestVersion),
+        ),
+      )
+      .get();
+    if (waits) return;
+    db.update(n).set({ readAt: new Date() }).where(inArray(n.id, unread.map((r) => r.id))).run();
+    hintNotifications(unread.map((r) => r.userId));
+  } catch (err) {
+    console.error('[notifications] could not settle “An update waits” for layout %s', layoutId, err);
   }
 }
 

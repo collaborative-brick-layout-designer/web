@@ -15,7 +15,8 @@ import { registerApiRoutes } from '../all.js';
 import { registerChangeHints } from '../../events/routeHints.js';
 import { purgeRetention } from '../../privacy/retention.js';
 import { eraseUser } from '../../privacy/accountDeletion.js';
-import { notify } from '../../notifications/notify.js';
+import { privacyTick } from '../../privacy/tick.js';
+import { closeGoneRequests, notify } from '../../notifications/notify.js';
 import { NOTIFICATION_TYPES } from '../../notifications/types.js';
 import { ACT_TICKET_HEADER } from '../../notifications/actTicket.js';
 
@@ -235,6 +236,44 @@ describe('notifications', () => {
       expect((await call(asker, 'POST', `/api/notifications/${m!.id}/act`, { action: 'decline' })).json()).toMatchObject({ ok: true, outcome: 'declined' });
       expect(await db.select().from(schema.layoutInvites).where(eq(schema.layoutInvites.invitedEmail, 'asker@example.com')).get()).toBeFalsy();
       expect(await db.select().from(schema.layoutCollaborators).where(eq(schema.layoutCollaborators.userId, asker.id)).get()).toBeFalsy();
+    });
+
+    it('an invite or offer whose layout, module or part is gone, or that ran out, stops waiting', async () => {
+      const waiting = async () => ((await call(member, 'GET', '/api/notifications/count')).json() as { waiting: number }).waiting;
+      const make = async (path: string, body: object) => ((await call(admin, 'POST', path, body)).json() as { id: string }).id;
+      const yard = await make('/api/layouts', { title: 'Yard' });
+      const depot = await make('/api/layouts', { title: 'Depot' });
+      const crane = await make('/api/modules', { title: 'Crane' });
+      const hall = await make('/api/layouts', { title: 'Hall' });
+      expect((await call(admin, 'POST', `/api/layouts/${yard}/invites`, { email: 'member@example.com', role: 'editor' })).statusCode).toBe(200);
+      expect((await call(admin, 'POST', `/api/layouts/${depot}/transfer`, { recipientEmail: 'member@example.com' })).statusCode).toBe(200);
+      expect((await call(admin, 'POST', `/api/modules/${crane}/invites`, { email: 'member@example.com', role: 'viewer' })).statusCode).toBeLessThan(300);
+      expect((await call(admin, 'POST', `/api/layouts/${hall}/invites`, { email: 'member@example.com', role: 'viewer' })).statusCode).toBe(200);
+      expect(await waiting()).toBe(4);
+      // Deleted, moved to a club, deleted…
+      expect((await call(admin, 'DELETE', `/api/layouts/${yard}`)).statusCode).toBe(200);
+      expect(await waiting()).toBe(3);
+      expect((await call(admin, 'POST', `/api/layouts/${depot}/transfer`, { recipientOrgSlug: 'arklug' })).statusCode).toBe(200);
+      expect(await waiting()).toBe(2);
+      expect((await call(admin, 'DELETE', `/api/modules/${crane}`)).statusCode).toBe(200);
+      expect(await waiting()).toBe(1);
+      const [gone] = await ofType(member, 'sharing.module_invite');
+      expect(gone).toMatchObject({ actions: [], outcome: 'gone' });
+      // …and one that ran out: the hourly clean-up.
+      const left = (await db.select().from(schema.layoutInvites).get())!;
+      await privacyTick(new Date(left.expiresAt.getTime() - 1000));
+      expect(await waiting()).toBe(1);
+      await privacyTick(new Date(left.expiresAt.getTime() + 1000));
+      expect(await waiting()).toBe(0);
+    });
+
+    it('an accepted invite keeps saying so through the clean-up', async () => {
+      const lay = (await call(admin, 'POST', '/api/layouts', { title: 'Yard' })).json() as { id: string };
+      await call(admin, 'POST', `/api/layouts/${lay.id}/invites`, { email: 'member@example.com', role: 'editor' });
+      const [n] = await ofType(member, 'sharing.layout_invite');
+      await call(member, 'POST', `/api/notifications/${n!.id}/act`, { action: 'accept' });
+      await closeGoneRequests();
+      expect((await ofType(member, 'sharing.layout_invite'))[0]).toMatchObject({ outcome: 'accepted' });
     });
 
     it('an invite to an address nobody has proven makes no notification', async () => {

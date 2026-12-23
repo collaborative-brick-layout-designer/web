@@ -11,7 +11,7 @@ import { Stage, Layer as KonvaLayer, Circle, Group, Image as KonvaImage, Line, R
 import Konva from 'konva';
 import type { KonvaEventObject } from 'konva/lib/Node';
 import { api, spriteUrlFor, type LayoutSummary, type PartWire } from '../api';
-import { DEMO_WAS_RESET, MERGE_REFUSED, OPS_REFUSED_NOTE, OPS_REFUSED_TEXT, SIGN_IN_TO_OPEN, useLayoutDoc, type LayoutDocState } from './useLayoutDoc';
+import { DEMO_WAS_RESET, MERGE_REFUSED, OPS_REFUSED_NOTE, OPS_REFUSED_TEXT, SESSION_REFUSED, SIGN_IN_TO_OPEN, UPDATE_REFUSED, useLayoutDoc, type LayoutDocState } from './useLayoutDoc';
 import { roleName, useLiveSessionState } from './sessions';
 import { CrewView, inCrew } from './CrewView';
 import { FastClock } from './FastClock';
@@ -7147,7 +7147,7 @@ function ErrorScreen({ err, what }: { err: Error; what: 'layout' | 'module' }) {
         <p className="font-semibold text-danger">
           {signIn
             ? `Sign in to open this ${what}`
-            : err.message === MERGE_REFUSED
+            : err.message === MERGE_REFUSED || err.message === UPDATE_REFUSED || err.message === SESSION_REFUSED
               ? 'Your changes weren’t sent'
               : err.message === DEMO_WAS_RESET
                 ? 'The demo was reset'

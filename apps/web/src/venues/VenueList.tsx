@@ -18,7 +18,7 @@ import { atLeast } from '../orgs/clubRoles';
 import { confirmDelete, showToast, toastDeleted } from '../ui/ConfirmDialog';
 import { RenameDialog } from '../ui/RenameDialog';
 import { VENUE_DELETE_WORDING } from '../ui/deleteWording';
-import { CatalogBadge, ShareToCatalogDialog, useCatalogStatus } from '../catalog/ShareToCatalog';
+import { CatalogBadge, ShareToCatalogDialog, useCatalogStatus, useWithdrawFromCatalog } from '../catalog/ShareToCatalog';
 import { restoreDeleted } from '../trash/RecentlyDeleted';
 import { failedToLoad, LoadFailed } from '../ui/LoadFailed';
 
@@ -51,6 +51,7 @@ export function VenueList({
   const [renaming, setRenaming] = useState<VenueSummary | null>(null);
   const hasClubs = (orgs?.length ?? 0) > 0;
   const catalog = useCatalogStatus();
+  const withdraw = useWithdrawFromCatalog();
   const [sharing, setSharing] = useState<VenueSummary | null>(null);
 
   const upload = useMutation({
@@ -174,6 +175,11 @@ export function VenueList({
                       {manage && catalog.enabled('venue') && (
                         <button role="menuitem" type="button" className={MORE_ITEM} onClick={() => setSharing(v)}>
                           {catalog.shared('venue', v.id) ? 'Publish a new version to the catalog…' : 'Share to the public catalog…'}
+                        </button>
+                      )}
+                      {catalog.shared('venue', v.id)?.canWithdraw && (
+                        <button role="menuitem" type="button" className={MORE_ITEM} onClick={() => void withdraw(catalog.shared('venue', v.id)!.id, v.name)}>
+                          Withdraw from the catalog
                         </button>
                       )}
                       <ReturnMenuItems kind="venues" id={v.id} title={v.name} credit={v.credit} />

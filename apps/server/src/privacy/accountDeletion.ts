@@ -37,7 +37,8 @@ import { placedCopiesOfModulesOf, unlockPlacedCopies } from '../sharedModules/li
 import { publish } from '../events/audience.js';
 import { sendNoticeEmail } from '../email/sendNotice.js';
 import { postPersonalNote } from '../routes/warnings.js';
-import { notify } from '../notifications/notify.js';
+import { closeGoneRequests, notify } from '../notifications/notify.js';
+import { clubSharingAfterErase, clubSharingBeforeErase } from '../clubPartners/partners.js';
 import { backgroundImagePath } from './exportFiles.js';
 import { removeExportsOf } from './exports.js';
 import { privacySettings } from './settings.js';
@@ -365,6 +366,10 @@ export async function eraseUser(userId: string, how: 'self' | 'admin' | 'request
   // Placed copies of their modules in other people's layouts lose the lock (sharedModules/lifecycle.ts).
   const placedCopies = await placedCopiesOfModulesOf(userId);
 
+  // A club that goes with them: its modules in other clubs' layouts, and its partners (as eraseClub does).
+  const clubSharing = [];
+  for (const c of clubs) if (clubsGone.includes(c.id)) clubSharing.push({ name: c.name, before: await clubSharingBeforeErase(c.id) });
+
   const email = user.email;
   const name = user.displayName.trim();
   db.transaction((tx) => {
@@ -428,10 +433,13 @@ export async function eraseUser(userId: string, how: 'self' | 'admin' | 'request
   });
 
   await removeExportsOf({ kind: 'user', id: userId });
+  for (const id of clubsGone) await removeExportsOf({ kind: 'org', id });
   await sweepFiles([...ownedLayouts, ...clubLayouts]);
   notifyCredentialRevoked({ userId });
   await docHub.closeMany([...ownedLayouts, ...clubLayouts]);
   await unlockPlacedCopies(placedCopies, userId);
+  for (const c of clubSharing) await clubSharingAfterErase(c.before, c.name, null);
+  await closeGoneRequests();
   await writeAuditEvent({ resourceKind: 'user', resourceId: userId, userId: actorId, eventType: 'account_erased', payload: { ref, how, counts } });
   void publish({ kind: 'admin', action: 'delete:user' }, { ownerless: true });
   return { ref, counts };

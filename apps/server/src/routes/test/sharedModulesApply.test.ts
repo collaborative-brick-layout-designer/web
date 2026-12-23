@@ -547,6 +547,59 @@ describe('a layout’s shared modules', () => {
     expect((await call(bob, 'GET', `/api/layouts/${plan}`)).statusCode).toBe(200);
   });
 
+  it('erasing the owner’s account takes the lock off a module that was in Recently deleted too', async () => {
+    const { alice, carol, crane, plan } = await world();
+    expect((await call(alice, 'DELETE', `/api/modules/${crane}`)).statusCode).toBe(200);
+    expect((await list(carol, plan)).modules[0]).toMatchObject({ state: 'gone' });
+    await eraseUser(alice.id, 'self', null);
+    const mod = moduleOf(await docOf(plan), 'placed-1')!;
+    expect(mod).not.toHaveProperty('shared');
+    expect(JSON.stringify(mod)).not.toContain('alice');
+    expect((await list(carol, plan)).modules).toEqual([]);
+  });
+
+  it('a club’s module its author takes back: the club’s layouts say at once that it’s no longer shared', async () => {
+    const { alice, bob, lug } = await world();
+    const pier = await module(alice, 'Pier');
+    expect((await call(alice, 'POST', `/api/modules/${pier}/transfer`, { recipientOrgSlug: lug.slug })).statusCode).toBe(200);
+    const plan = await layout({ ownerOrgId: lug.id }, bob.id, (doc) => {
+      place(doc, { placedId: 'p', moduleId: pier, version: 1, bytes: contents(V1), placement: { degrees: 0, x: 0, y: 0 } });
+    });
+    expect((await list(bob, plan)).modules[0]).toMatchObject({ state: 'shared' });
+    expect((await call(alice, 'POST', `/api/modules/${pier}/take-back`)).statusCode).toBe(200);
+    expect((await list(bob, plan)).modules[0]).toMatchObject({ state: 'unshared', title: null });
+  });
+
+  it('“Get the new version” of a catalog copy is a new version for the layouts that place it', async () => {
+    const { alice, bob, eve, crane, plan } = await world();
+    const now = new Date();
+    await db.insert(schema.catalogItems).values({ id: 'item', kind: 'module', sourceId: 'eves', ownerUserId: eve.id, title: 'Crane', description: '', tags: '[]', status: 'public', publicVersion: 2, createdAt: now, updatedAt: now });
+    await db.insert(schema.catalogItemVersions).values({ id: 'item-2', itemId: 'item', version: 2, status: 'public', docSnapshot: Buffer.from(contents(V2)), createdAt: now });
+    await db.insert(schema.catalogCopies).values({ itemId: 'item', copyId: crane, version: 1, userId: alice.id, createdAt: now });
+    expect((await call(bob, 'GET', '/api/notifications?type=shared_modules.update_waiting')).json()).toMatchObject({ notifications: [] });
+    expect((await call(alice, 'POST', `/api/catalog/copies/${crane}/update`, {})).json()).toMatchObject({ version: 2 });
+    expect((await list(bob, plan)).modules[0]).toMatchObject({ version: 1, latest: 2 });
+    await vi.waitFor(async () =>
+      expect((await call(bob, 'GET', '/api/notifications?type=shared_modules.update_waiting')).json()).toMatchObject({ notifications: [{ title: 'An update waits in “Show plan”' }] }),
+    );
+  });
+
+  it('“An update waits” is read for everyone once the update is in, or the layout is gone', async () => {
+    const { alice, bob, carol, crane, plan } = await world();
+    const unread = async (who: Who) =>
+      ((await call(who, 'GET', '/api/notifications?unread=1&type=shared_modules.update_waiting')).json() as { notifications: { title: string }[] }).notifications.map((n) => n.title);
+    await save(alice, crane, V2);
+    await vi.waitFor(async () => expect(await unread(bob)).toEqual(['An update waits in “Show plan”']));
+    expect((await call(carol, 'POST', `/api/layouts/${plan}/shared-modules/placed-1/apply`, {})).json()).toMatchObject({ version: 2 });
+    expect(await unread(bob)).toEqual([]);
+    expect(await unread(carol)).toEqual([]);
+    // Another one, and the layout is deleted before anyone presses Update.
+    await save(alice, crane, V3);
+    await vi.waitFor(async () => expect(await unread(bob)).toHaveLength(1));
+    expect((await call(bob, 'DELETE', `/api/layouts/${plan}`)).statusCode).toBe(200);
+    expect(await unread(bob)).toEqual([]);
+  });
+
   it('an ordinary linked module updates through the server too, for someone who can see its library copy', async () => {
     const alice = await loginAs(app, 'alice@example.com');
     const bob = await loginAs(app, 'bob@example.com');

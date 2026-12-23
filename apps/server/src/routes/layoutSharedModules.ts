@@ -32,6 +32,7 @@ import { writeAuditEvent } from '../audit/writeAuditEvent.js';
 import { docHub } from '../ws/docHub.js';
 import { applyVersion, detachModule, versionBytes } from '../sharedModules/apply.js';
 import { stateFor, syncLayoutSharedModules, type SharedState } from '../sharedModules/placed.js';
+import { updatesSettled } from '../notifications/sharedModules.js';
 import { updatesWhileAway } from '../sharedModules/visits.js';
 import { catchUpAutomatically } from '../sharedModules/auto.js';
 import { followLayoutOwners } from '../sharedModules/lifecycle.js';
@@ -290,6 +291,7 @@ export async function layoutSharedModuleRoutes(app: FastifyInstance): Promise<vo
         eventType: 'edit',
         payload: { sharedModule: moduleId, placedId: mod.id, from: r.from, version: r.version, parts: r.parts },
       });
+      await updatesSettled(layoutId);
     }
     return { status: 200, body: { ok: true, placedId: mod.id, changed: r.changed, version: r.version, from: r.from, parts: r.parts } };
   }
@@ -423,6 +425,7 @@ export async function layoutSharedModuleRoutes(app: FastifyInstance): Promise<vo
       if (!r.ok) return reply.code(409).send({ error: r.error });
       if (r.changed) {
         await writeAuditEvent({ layoutId: req.params.id, userId: user.id, eventType: 'edit', payload: { sharedModuleDetached: req.params.placedId } });
+        await updatesSettled(req.params.id);
       }
       return { ok: true, changed: r.changed };
     },

@@ -13,6 +13,7 @@ import { Buffer } from 'node:buffer';
 import { mkdir, rm, readdir } from 'node:fs/promises';
 import { join, resolve, extname } from 'node:path';
 import { db, schema } from '../db/index.js';
+import { closeGoneRequests } from '../notifications/notify.js';
 import { requireGlobalAdmin } from '../auth/cookie.js';
 import { writeAuditEvent } from '../audit/writeAuditEvent.js';
 import { noteAdminTrashView } from '../audit/adminView.js';
@@ -481,6 +482,8 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       .get();
     if (!target) return reply.code(404).send({ error: 'not_found' });
     await db.delete(schema.layouts).where(eq(schema.layouts.id, target.id));
+    // Its invites and offers went with it: nobody is waited for any more.
+    await closeGoneRequests();
     await docHub.close(target.id);
     await writeAuditEvent({
       layoutId: target.id,

@@ -16,6 +16,7 @@ import type { FastifyInstance } from 'fastify';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { DEMO_USER_ID } from '../demo/demoAccount.js';
 import { db, schema } from '../db/index.js';
+import { closeGoneRequests } from '../notifications/notify.js';
 import { checkGrowth, type Subject } from '../limits/limits.js';
 import { requireUser } from '../auth/cookie.js';
 import { hasAtLeast, resolveResourceRole, type Role } from '../access/resolveResourceRole.js';
@@ -43,7 +44,7 @@ import { sharedModuleIds } from '../access/moduleShares.js';
 import { moduleSharesChanged } from '../sharedModules/lifecycle.js';
 import { refreshStatesForModule } from '../sharedModules/placed.js';
 import { updateAutomatically } from '../sharedModules/auto.js';
-import { notifyUpdateWaiting } from '../notifications/sharedModules.js';
+import { notifyUpdateWaiting, updatesSettled } from '../notifications/sharedModules.js';
 import { docPlaces, parseStoredSetup, setupOf, validSetup, type ModuleSetup } from '@cld/modules';
 
 type ModuleRow = typeof schema.modules.$inferSelect;
@@ -324,8 +325,10 @@ export async function moduleRoutes(app: FastifyInstance): Promise<void> {
     const gone = await db.select({ id: schema.modules.id, title: schema.modules.title }).from(schema.modules).where(eq(schema.modules.id, req.params.id)).get();
     if (gone) await dropModuleFromCollections(gone, 'deleted', null, user.id);
     await db.delete(schema.modules).where(eq(schema.modules.id, req.params.id));
+    // Its invites and offers went with it: nobody is waited for any more.
+    await closeGoneRequests();
     // Its placed copies stay where they are, marked "Deleted by its owner" (sharedModules/placed.ts).
-    await refreshStatesForModule(req.params.id);
+    for (const layoutId of await refreshStatesForModule(req.params.id)) await updatesSettled(layoutId);
     await writeAuditEvent({
       resourceKind: 'module',
       resourceId: req.params.id,

@@ -1836,6 +1836,10 @@ export interface MyCatalogItem {
   reason: string | null;
   version: number;
   pendingVersion: number | null;
+  /** The newest update was declined (the version before it stays public). Older servers leave it out. */
+  declinedUpdate?: { version: number; reason: string | null } | null;
+  /** You may take it out of the catalog. Older servers leave it out. */
+  canWithdraw?: boolean;
   /** The text sent with the version waiting, public once it's approved. Older servers leave it out. */
   pendingText?: CatalogText | null;
   /** Its drawn picture; '' when it has none. Older servers leave it out. */
