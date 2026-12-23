@@ -6,7 +6,7 @@
 // SHOTS_DIR=<dir> saves light and dark pictures of the offer and the settings.
 
 import { test, expect, type Page } from '@playwright/test';
-import { PASS, adminSection, confirmInDialog, ensureUser, fromSettingsMenu, postAuth, signIn } from '../helpers';
+import { PASS, adminSection, confirmInDialog, fromSettingsMenu, postAuth, signIn } from '../helpers';
 import { givePopUps, makeGlobalAdmin, siteSettingsAtDefaults } from '../dbHelpers';
 
 siteSettingsAtDefaults();
@@ -87,14 +87,15 @@ test('the bell offers pop-ups once; Settings has them; the site switch takes the
 test('pop-ups stop in a browser that is signed out, from there or from another one', async ({ browser }) => {
   test.setTimeout(120_000);
   const email = `npush-two-${ts}@example.com`;
-  await ensureUser(email, 'Two Browsers');
-  const open = async (name: string) => {
+  const open = async (name: string, first = false) => {
     const ctx = await browser.newContext();
-    expect((await postAuth(ctx.request, '/api/auth/password/login', { email, password: PASS })).ok()).toBe(true);
+    // (The helper makes the account and keeps one sign-in for it; the others are their own.)
+    if (first) await signIn(ctx, email, 'Two Browsers');
+    else expect((await postAuth(ctx.request, '/api/auth/password/login', { email, password: PASS })).ok()).toBe(true);
     givePopUps((await ctx.cookies()).find((c) => c.name === 'cld_session')!.value, name);
     return ctx;
   };
-  const home = await open('Home computer');
+  const home = await open('Home computer', true);
   const club = await open('Club computer');
   const phone = await open('Old phone');
   const page = await home.newPage();
