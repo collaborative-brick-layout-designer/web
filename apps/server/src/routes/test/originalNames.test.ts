@@ -82,7 +82,7 @@ describe('names of original files', () => {
 
   it('a published layout is stored with names', async () => {
     const r = await call(ann, 'POST', '/api/layouts', { title: 'Yard', sidecar: JSON.stringify(SIDECAR) });
-    expect(r.statusCode, r.body).toBe(200);
+    expect(r.statusCode, r.body).toBe(201);
     const row = await stored((r.json() as { id: string }).id);
     clean(row.docSnapshot as Uint8Array);
     clean(row.sidecarSnapshot as Uint8Array);
@@ -124,7 +124,7 @@ describe('names of original files', () => {
     expect(Buffer.from((await stored(id)).docSnapshot as Uint8Array).equals(before)).toBe(true);
     // A copy, and the data download.
     const copy = await call(bea, 'POST', `/api/layouts/${id}/copy`, {});
-    expect(copy.statusCode, copy.body).toBe(200);
+    expect(copy.statusCode, copy.body).toBe(201);
     const made = (await db.select().from(schema.layouts).all()).find((l) => l.copiedFromId === id)!;
     clean(made.docSnapshot as Uint8Array);
     await call(ann, 'POST', '/api/me/privacy/exports');
