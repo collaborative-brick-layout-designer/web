@@ -37,7 +37,7 @@ test('a layout published by an older desktop shows its original files by name', 
   await b.goto(`/editor/${id}`);
   await expect(b.locator('canvas').first()).toBeVisible({ timeout: 15000 });
   await b.getByRole('button', { name: 'Panels', exact: true }).click();
-  await b.getByLabel('Modules', { exact: true }).check();
+  await b.getByRole('checkbox', { name: 'Modules', exact: true }).check();
   await b.keyboard.press('Escape');
   await expect(b.getByText(/1 part — harbor\.bbm/)).toBeVisible();
 

@@ -68,7 +68,7 @@ test('offline: Make a module closes at once and reaches the server when back onl
 
   // Save to Module library… while offline: says so, and stays open to try again.
   await page.getByRole('button', { name: 'Panels', exact: true }).click();
-  await page.getByLabel('Modules', { exact: true }).check();
+  await page.getByRole('checkbox', { name: 'Modules', exact: true }).check();
   await page.mouse.click(1000, 700);
   await page.getByText(`Siding ${ts}`, { exact: true }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Save to Module library…' }).click();

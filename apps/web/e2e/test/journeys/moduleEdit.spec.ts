@@ -101,7 +101,7 @@ test('a module is one piece, opens with Edit module, and its new color reaches t
   await expect(alex.locator('canvas').first()).toBeVisible({ timeout: 15000 });
   await expect.poll(async () => (await bricks(alex)).length, { timeout: 15000 }).toBe(3);
   await alex.getByRole('button', { name: 'Panels', exact: true }).click();
-  await alex.getByLabel('Modules', { exact: true }).check();
+  await alex.getByRole('checkbox', { name: 'Modules', exact: true }).check();
   await alex.mouse.click(600, 700);
   await alex.getByRole('button', { name: `More for ${NAME}` }).click();
   await alex.getByTestId('module-menu-edit').click();
@@ -145,7 +145,7 @@ test('a module is one piece, opens with Edit module, and its new color reaches t
   // (The "is a module in this layout" note has gone: it sat where the click below closes Panels.)
   await expect(page.getByText(`“${NAME}” is a module in this layout`)).toBeHidden({ timeout: 10000 });
   await page.getByRole('button', { name: 'Panels', exact: true }).click();
-  await page.getByLabel('Modules', { exact: true }).check();
+  await page.getByRole('checkbox', { name: 'Modules', exact: true }).check();
   await page.mouse.click(700, 800);
   await page.getByRole('button', { name: `More for ${NAME}` }).click();
   await page.getByTestId('module-menu-look').click();

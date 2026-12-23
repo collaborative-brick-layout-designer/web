@@ -629,7 +629,7 @@ test.describe('sheets on a tablet', () => {
     await newLayout(page, 'tablet-sheets');
     const panel = page.locator('aside').filter({ hasText: 'Sheets' }).first();
     await expect(panel).toBeVisible();
-    for (const name of ['Add sheet', '▲', '▼', 'Remove sheet', 'Show all', 'Solo']) {
+    for (const name of ['Add sheet', 'Move the active sheet up', 'Move the active sheet down', 'Remove sheet', 'Show all', 'Solo']) {
       const r = (await panel.getByRole('button', { name, exact: true }).boundingBox())!;
       expect(r.height, name).toBeGreaterThanOrEqual(43.5);
     }
