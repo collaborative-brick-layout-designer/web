@@ -94,7 +94,7 @@ import { coarsePointer, useViewportSize } from './useViewportSize';
 import { useElementSize } from './useElementSize';
 import { useTouchView } from './useTouchView';
 import { TouchToolsSheet } from './TouchTools';
-import { besideTarget, readPhoneEdit, safeSessionStorage, writePhoneEdit, type Pt } from './touchGesture';
+import { besideTarget, onMapControl, readPhoneEdit, safeSessionStorage, writePhoneEdit, type Pt } from './touchGesture';
 import { useOnScreen } from './menuPosition';
 import { useMenuRoles } from '../ui/menu/useMenuRoles';
 import { AddPartSheet, ModeSwitch, TouchActionBar, TouchUndoRedo } from './TouchEdit';
@@ -2175,7 +2175,7 @@ function Canvas({
     freshHit();
     const shape = stage.getIntersection({ x: p.x + area.left - box.left, y: p.y + area.top - box.top });
     if (!shape) return null;
-    if (shape.name() === 'text-cell') return { kind: 'texts', id: shape.id(), node: shape };
+    if (shape.hasName('text-cell')) return { kind: 'texts', id: shape.id(), node: shape };
     // A picked ruler's round handles: the finger drags them, never pans.
     if (shape.name() === 'ruler-endpoint' || shape.name() === 'ruler-scale') return { kind: 'handle', id: '', node: shape };
     // A bend handle: the finger bends the run (BendHandles), never pans.
@@ -2190,13 +2190,13 @@ function Canvas({
       : { kind: 'labels', id: g.name().slice('label-'.length), node: g };
   };
   const isPicked = (id: string) => useEditorStore.getState().selection.includes(id);
-  /** Picked, so a finger on it drags it: a part or an anchored label (text cells don't drag). */
+  /** Picked, so a finger on it drags it: a part, an anchored label or a text. */
   const dragsPicked = (hit: ReturnType<typeof itemAt>) => {
     if (!hit) return false;
     if (hit.kind === 'handle') return true;
     if (hit.kind === 'brick') return isPicked(hit.id);
     if (hit.kind === 'car') return useEditorStore.getState().pickedCar === hit.id;
-    return hit.kind === 'labels' && useEditorStore.getState().annoSelection.labels.includes(hit.id);
+    return useEditorStore.getState().annoSelection[hit.kind].includes(hit.id);
   };
   /** A point of the canvas area in studs. */
   const areaStuds = (p: Pt): Pt | null => {
@@ -2388,7 +2388,7 @@ function Canvas({
     };
     const down = (e: TouchEvent) => {
       lastTouchAtRef.current = Date.now();
-      if ((e.target as Element | null)?.closest?.('[data-no-gesture]')) return;
+      if (onMapControl(e)) return;
       const area = touchEl.getBoundingClientRect();
       const under = (t: Touch) => itemAt({ x: t.clientX - area.left, y: t.clientY - area.top });
       if (e.touches.length >= 2) {
@@ -2399,7 +2399,7 @@ function Canvas({
         return;
       }
       const hit = e.touches[0] ? under(e.touches[0]) : null;
-      if (hit && hit.kind !== 'texts' && !dragsPicked(hit)) hold(hit.node);
+      if (hit && !dragsPicked(hit)) hold(hit.node);
     };
     touchEl.addEventListener('touchstart', down, { capture: true });
     touchEl.addEventListener('touchend', release);

@@ -15,6 +15,19 @@ export interface View {
   panY: number;
 }
 
+/**
+ * What lies over the map and takes its own touches: bars that say so
+ * (`data-no-gesture`), and any dialog or button. A gesture that starts on
+ * one would swallow its click: the session banner's Session button and the
+ * OK of Add text did nothing under a finger.
+ */
+export const MAP_CONTROLS = '[data-no-gesture], [role="dialog"], button, a, input, select, textarea';
+
+/** Whether a touch came down on a control over the map, not on the map. */
+export function onMapControl(e: TouchEvent): boolean {
+  return !!(e.target as Element | null)?.closest?.(MAP_CONTROLS);
+}
+
 /** One-finger drag: move the view by how far the finger moved. */
 export function panView(start: View, from: Pt, to: Pt): View {
   return { zoom: start.zoom, panX: start.panX + (to.x - from.x), panY: start.panY + (to.y - from.y) };

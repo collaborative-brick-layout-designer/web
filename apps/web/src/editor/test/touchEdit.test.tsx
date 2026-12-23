@@ -120,6 +120,8 @@ function setup(panFrom?: (p: Pt) => boolean, boxFrom?: (p: Pt) => boolean): Harn
     return (
       <div ref={(n) => { if (n) { h.el = n; setEl(n); } }}>
         <button data-no-gesture>bar</button>
+        <button><b>on the banner</b></button>
+        <div role="dialog"><p>in a dialog</p></div>
       </div>
     );
   }
@@ -132,7 +134,18 @@ describe('useTouchView for touch editing', () => {
     vi.useFakeTimers();
     tapGuard.suppress = false;
   });
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  it.each(['on the banner', 'in a dialog'])('leaves a touch %s to it, so its click comes', (where) => {
+    const h = setup();
+    const e = touchEvent('touchstart', h.el, [{ x: 10, y: 10 }], screen.getByText(where));
+    touchEvent('touchend', h.el, [{ x: 10, y: 10 }], screen.getByText(where));
+    expect(e.defaultPrevented).toBe(false);
+    expect(h.taps).toEqual([]);
+  });
 
   it('reports a tap, and a part keeps its own tap', () => {
     const h = setup();
