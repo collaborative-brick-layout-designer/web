@@ -34,6 +34,7 @@ import { collectionCounts, dropFromCollections, siteHeldCollection } from './col
 import { nameFor, publicName } from '../utils/publicName.js';
 import { creditLookup } from './credits.js';
 import { coverQueue, coverState, itemCoverUrl } from './itemCovers.js';
+import { withNames } from '../files/originalNames.js';
 import { catalogSummaries, publicVenue, publishedDoc, publishLayoutDoc, venuePicture, venueSummary } from './catalogDocs.js';
 import { currentDocBytes } from './layouts.js';
 import { MAX_THUMBNAIL_BYTES, reencode, THUMBNAIL_BODY_LIMIT } from '../images/thumbnails.js';
@@ -215,7 +216,7 @@ async function snapshotSource(kind: Kind, sourceId: string, thumbnail: Buffer | 
   if (kind === 'module') {
     const m = await db.select().from(schema.modules).where(eq(schema.modules.id, sourceId)).get();
     if (!m) return null;
-    const doc = Buffer.from(m.docSnapshot as Uint8Array);
+    const doc = Buffer.from(withNames(m.docSnapshot as Uint8Array));
     const thumb = m.thumbnail ? Buffer.from(m.thumbnail as Uint8Array) : null;
     return {
       ownerUserId: m.ownerUserId,
@@ -418,7 +419,7 @@ export async function copyItemTo(user: User, item: typeof schema.catalogItems.$i
       createdAt: now,
     });
   } else if (item.kind === 'module') {
-    const doc = Buffer.from(v.docSnapshot as Uint8Array);
+    const doc = Buffer.from(withNames(v.docSnapshot as Uint8Array));
     const thumb = v.thumbnail ? Buffer.from(v.thumbnail as Uint8Array) : null;
     const refusal = await checkGrowth({ actor: user, owner, add: { bytes: doc.length + (thumb?.length ?? 0) } });
     if (refusal) return { ok: false, code: refusal.status, body: refusal.body };
@@ -1016,7 +1017,7 @@ export async function catalogRoutes(app: FastifyInstance): Promise<void> {
     if (item.kind === 'module') {
       const m = await db.select().from(schema.modules).where(eq(schema.modules.id, copy.copyId)).get();
       if (!m || !(await manages(user.id, m))) return reply.code(404).send({ error: 'not_found' });
-      const doc = Buffer.from(v.docSnapshot as Uint8Array);
+      const doc = Buffer.from(withNames(v.docSnapshot as Uint8Array));
       const thumb = v.thumbnail ? Buffer.from(v.thumbnail as Uint8Array) : null;
       const mime = thumb ? (v.thumbnailMime as 'image/png' | 'image/webp') : null;
       await db

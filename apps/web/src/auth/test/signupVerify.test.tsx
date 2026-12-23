@@ -47,11 +47,21 @@ afterEach(() => {
 });
 
 describe('sign-up and verification pages', () => {
+  it('a link that was used says so, with a way on for someone signed in', async () => {
+    vi.stubGlobal('fetch', async (input: string) =>
+      input.startsWith('/api/auth/me') ? Response.json({ user: { id: 'u1' } }) : Response.json({ error: 'verification_not_found' }, { status: 404 }),
+    );
+    renderAt('/verify-email/abc');
+    expect(await screen.findByText(/it was used already, or a newer one was sent/)).toBeTruthy();
+    expect((await screen.findByRole('link', { name: /go to your Profile/ })).getAttribute('href')).toBe('/profile');
+  });
+
   it('sign-up shows "check your email" with the address', async () => {
     const calls = stubFetch({
       '/api/auth/me': { user: null },
       '/api/auth/providers': { providers: [], passwordEnabled: true, demoEnabled: false },
       '/api/auth/password/register': { ok: true, verificationRequired: true },
+      '/api/auth/password/resend-verification': { ok: true },
     });
     renderAt('/login');
     fireEvent.click(await screen.findByRole('button', { name: /need an account/i }));
@@ -62,6 +72,13 @@ describe('sign-up and verification pages', () => {
     expect(await screen.findByText(/check your email/i)).toBeTruthy();
     expect(screen.getByText('sam@example.com')).toBeTruthy();
     expect(calls.some((c) => c.url === '/api/auth/password/register')).toBe(true);
+    // It can be sent more than once, and a mistyped address isn't the end.
+    const resent = () => calls.filter((c) => c.url === '/api/auth/password/resend-verification').length;
+    fireEvent.click(screen.getByRole('button', { name: /Resend/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Send it again' }));
+    await waitFor(() => expect(resent()).toBe(2));
+    fireEvent.click(screen.getByRole('button', { name: /Back to sign in/ }));
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
   });
 
   it('a link that keeps the password goes straight on', async () => {

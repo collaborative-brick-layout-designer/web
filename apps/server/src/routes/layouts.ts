@@ -11,7 +11,7 @@ import * as Y from 'yjs';
 import { and, eq, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { readBbm, readSidecar, writeBbm, writeSidecar, type Sidecar } from '@cld/bbm';
 import { hashBbmBytes } from '@cld/bbm/hash';
-import { createDefaultLayoutDoc, decodeDoc, encodeDoc, exportBbmFromDoc, exportSidecarFromDoc, importSidecarIntoDoc, readSidecarCache, seedFromBbm, seedFromSidecar, writeSidecarCache } from '@cld/ydoc';
+import { createDefaultLayoutDoc, decodeDoc, encodeDoc, exportBbmFromDoc, exportSidecarFromDoc, importSidecarIntoDoc, readSidecarCache, seedFromBbm, seedFromSidecar, sidecarWithNames, writeSidecarCache } from '@cld/ydoc';
 import { db, schema } from '../db/index.js';
 import { closeGoneRequests } from '../notifications/notify.js';
 import { updatesSettled } from '../notifications/sharedModules.js';
@@ -32,6 +32,7 @@ import { clubAccessMap, clubThingAccess } from '../access/clubPermissions.js';
 import { creditLookup, withCredits } from './credits.js';
 import { perPerson } from '../utils/rateLimits.js';
 import { backgroundImagePath, layoutFileBytes, smallZip } from '../privacy/exportFiles.js';
+import { withNames } from '../files/originalNames.js';
 import { attachment, safeFileName } from '../utils/contentDisposition.js';
 import { clampTitle, titleTooLong, trimmed } from '../utils/validate.js';
 import { allowedBackgroundUrl, backgroundImageUrl, dropForeignBackgroundUrl } from '../ws/backgroundGuard.js';
@@ -256,7 +257,7 @@ export async function layoutRoutes(app: FastifyInstance) {
     let sidecar: Sidecar | null = null;
     if (sidecarText) {
       try {
-        sidecar = readSidecar(sidecarText);
+        sidecar = sidecarWithNames(readSidecar(sidecarText));
         sidecarSnapshot = encodeDoc(seedFromSidecar(sidecar));
       } catch (e) {
         return reply.code(400).send({ error: 'sidecar_parse_failed', detail: (e as Error).message });
@@ -461,7 +462,7 @@ export async function layoutRoutes(app: FastifyInstance) {
       if (!map) return reply.code(400).send({ error: 'export_unavailable_for_in_app_layout' });
       const sidecar =
         exportSidecarFromDoc(doc) ??
-        (layout.sidecarSnapshot ? exportSidecarFromDoc(decodeDoc(layout.sidecarSnapshot as Uint8Array)) : null);
+        (layout.sidecarSnapshot ? exportSidecarFromDoc(decodeDoc(withNames(layout.sidecarSnapshot as Uint8Array))) : null);
       const changes = compareLayouts(base, mine, { map, sidecar });
       return { changes, conflicts: changes.filter((c) => c.status === 'conflict').length };
     },
@@ -977,7 +978,7 @@ export async function prepareLayoutCopy(
   docBytes?: Uint8Array,
 ): Promise<{ values: typeof schema.layouts.$inferInsert & { id: string }; copyBackground: () => Promise<void> }> {
   const id = randomUUID();
-  const doc = decodeDoc(docBytes ?? (await currentDocBytes(src.id, src.docSnapshot as Uint8Array)));
+  const doc = decodeDoc(docBytes ? withNames(docBytes) : await currentDocBytes(src.id, src.docSnapshot as Uint8Array));
   pauseSessions(doc);
   // The background is served per layout: point the copy at its own.
   const oldBg = `/api/layouts/${src.id}/background-image`;
@@ -1002,7 +1003,7 @@ export async function prepareLayoutCopy(
       updatedAt: now,
       docSnapshot: Buffer.from(encodeDoc(doc)),
       docVersion: 0,
-      sidecarSnapshot: src.sidecarSnapshot,
+      sidecarSnapshot: src.sidecarSnapshot && Buffer.from(withNames(src.sidecarSnapshot as Uint8Array)),
       copiedFromId: src.id,
     },
     copyBackground: async () => {
@@ -1025,10 +1026,11 @@ export async function prepareLayoutCopy(
  * layout_updates rows not yet compacted into the snapshot must be
  * replayed (same as DocSession.hydrate). Reading only docSnapshot made
  * exports / GET snapshot / the public viewer miss recent edits.
+ * Files it was made from are given by name only (files/originalNames.ts).
  */
 export async function currentDocBytes(layoutId: string, snapshot: Uint8Array): Promise<Uint8Array> {
   const live = docHub.peek(layoutId);
-  if (live) return Y.encodeStateAsUpdate(live.doc);
+  if (live) return withNames(Y.encodeStateAsUpdate(live.doc));
   const updates = await db
     .select({ updateBytes: schema.layoutUpdates.updateBytes })
     .from(schema.layoutUpdates)
@@ -1039,13 +1041,13 @@ export async function currentDocBytes(layoutId: string, snapshot: Uint8Array): P
       ),
     )
     .orderBy(schema.layoutUpdates.id);
-  if (updates.length === 0) return snapshot;
+  if (updates.length === 0) return withNames(snapshot);
   const doc = new Y.Doc();
   try {
     if (snapshot.length > 0) Y.applyUpdate(doc, snapshot);
     // Corrupt or too costly to apply — skipped, as in DocSession.hydrate.
     for (const u of updates) applyStoredUpdate(doc, u.updateBytes as Uint8Array, `layout ${layoutId}`);
-    return Y.encodeStateAsUpdate(doc);
+    return withNames(Y.encodeStateAsUpdate(doc));
   } finally {
     doc.destroy();
   }
@@ -1166,7 +1168,7 @@ void and;
  */
 function sidecarJson(doc: Y.Doc, sidecarSnapshot: Uint8Array | null, bbmXml: string | null): string | null {
   const sidecar =
-    exportSidecarFromDoc(doc) ?? (sidecarSnapshot ? exportSidecarFromDoc(decodeDoc(sidecarSnapshot)) : null);
+    exportSidecarFromDoc(doc) ?? (sidecarSnapshot ? exportSidecarFromDoc(decodeDoc(withNames(sidecarSnapshot))) : null);
   if (!sidecar) return null;
   return writeSidecar(sidecar, bbmXml !== null ? { bbmHashSha256: hashBbmBytes(bbmXml) } : {});
 }

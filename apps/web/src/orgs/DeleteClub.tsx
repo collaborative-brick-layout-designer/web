@@ -6,8 +6,8 @@
 // and deleted for good after the waiting time; its admins or a site admin
 // can restore it until then (Clubs › Being deleted).
 
-import { useState, type ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, apiGet, apiSend, type OrgDetail } from '../api';
 import { showToast, typedMatches, toastFailed } from '../ui/ConfirmDialog';
@@ -62,7 +62,12 @@ const button = 'tap-target rounded-lg border border-border px-3 py-1.5 text-sm h
 
 /** Club settings › Delete the club. */
 export function DeleteClubSection({ org, myUserId }: { org: OrgDetail; myUserId: string }) {
-  const [step, setStep] = useState<'closed' | 'before' | 'confirm'>('closed');
+  // "Your download is ready" links to #club-data: the step that has it is open.
+  const { hash } = useLocation();
+  const [step, setStep] = useState<'closed' | 'before' | 'confirm'>(hash === '#club-data' ? 'before' : 'closed');
+  useEffect(() => {
+    if (hash === '#club-data') setStep('before');
+  }, [hash]);
   return (
     <section className="space-y-3 rounded-section border border-red-900 bg-panel p-4" aria-label="Delete the club" id="delete-club">
       <h2 className="text-lg font-semibold text-danger">Delete the club</h2>
@@ -135,6 +140,11 @@ function DeletePlan({
     },
     onError: toastFailed('delete the club'),
   });
+  const { hash } = useLocation();
+  const loaded = !!summary.data;
+  useEffect(() => {
+    if (loaded && hash === '#club-data') document.getElementById('club-data')?.scrollIntoView?.({ block: 'start' });
+  }, [loaded, hash]);
   if (summary.isLoading) return <p className="text-sm text-muted">Working out what would happen…</p>;
   if (!summary.data) return <p className="text-sm text-danger">{(summary.error as Error | null)?.message ?? 'Could not load this.'}</p>;
   const s = summary.data;
@@ -145,7 +155,7 @@ function DeletePlan({
   if (step === 'before') {
     return (
       <div className="space-y-4 text-sm" data-testid="delete-club-before">
-        <div className="space-y-2">
+        <div className="scroll-mt-6 space-y-2" id="club-data">
           <h3 className="font-semibold">1. Save a copy (optional)</h3>
           <p className="text-muted">One zip with everything the club holds: its layouts and modules as files, parts, venues, members and history.</p>
           <button

@@ -89,7 +89,9 @@ describe('a push through the real sender', () => {
   const PAYLOAD = { id: 'n1', title: 'Harbor crane', body: 'A new version… 🚂', link: '/notifications' };
   const signUp = async (keys: { p256dh: string; auth: string }): Promise<void> => {
     const now = new Date();
-    await db.insert(schema.pushSubscriptions).values({ id: randomUUID(), userId, endpoint: 'https://fcm.googleapis.com/fcm/send/abc?x=1', ...keys, name: 'Test', createdAt: now, lastUsedAt: now });
+    const sessionId = randomUUID();
+    await db.insert(schema.sessions).values({ id: sessionId, userId, expiresAt: new Date(now.getTime() + 3600_000) });
+    await db.insert(schema.pushSubscriptions).values({ id: randomUUID(), userId, endpoint: 'https://fcm.googleapis.com/fcm/send/abc?x=1', ...keys, name: 'Test', sessionId, createdAt: now, lastUsedAt: now });
   };
   const left = async (): Promise<number> => (await db.select().from(schema.pushSubscriptions).all()).length;
 

@@ -536,6 +536,8 @@ export async function passwordRoutes(app: FastifyInstance) {
       }
       const next = safeNextPath(req.body?.next);
       const sent = await issueVerification(req.log, user, next, `${CONFIRM_ID_PREFIX}${randomUUID()}`, 'confirm');
+      // Nothing went out: they may try again at once.
+      if (!sent) lastConfirmEmail.delete(user.id);
       return reply.send({ ok: true, alreadyConfirmed: false, sent });
     },
   );

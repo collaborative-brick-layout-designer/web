@@ -8,19 +8,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import { PushDevices, PushPrompt } from '../PushDevices';
+import { PushBridge, PushDevices, PushPrompt } from '../PushDevices';
+import { signOut } from '../push';
 
 // Made-up browser keys (not real ones), built so no scanner mistakes them for secrets.
 const FAKE_KEYS = { p256dh: 'p'.repeat(43), auth: 'a'.repeat(22) };
 
 let calls: { method: string; path: string; body?: string | undefined }[];
-let devices: { id: string; name: string; createdAt: number; lastUsedAt: number | null; service: string }[];
-let subscription: { endpoint: string; toJSON: () => object; unsubscribe: () => Promise<boolean> } | null;
+let devices: { id: string; name: string; createdAt: number; lastUsedAt: number | null; service: string; here?: boolean }[];
+let signIn: string;
+let account: string;
+let subscription: { endpoint: string; toJSON: () => object; unsubscribe: () => Promise<boolean>; options?: { applicationServerKey: ArrayBuffer } } | null;
 let permissionState: NotificationPermission;
 const register = vi.fn();
 const subscribe = vi.fn();
 
-function installBrowserPush() {
+function installBrowserPush(registered = false) {
   const reg = {
     pushManager: {
       getSubscription: async () => subscription,
@@ -38,7 +41,6 @@ function installBrowserPush() {
       },
     },
   };
-  let registered = false;
   Object.defineProperty(navigator, 'serviceWorker', {
     configurable: true,
     value: {
@@ -68,6 +70,8 @@ function installBrowserPush() {
 beforeEach(() => {
   calls = [];
   devices = [];
+  signIn = 'monday';
+  account = 'ann';
   subscription = null;
   permissionState = 'default';
   register.mockReset();
@@ -82,10 +86,11 @@ beforeEach(() => {
     let body: unknown = { ok: true };
     if (input === '/api/push/key') body = { enabled: true, publicKey: `B${'k'.repeat(86)}` };
     if (input === '/api/push/subscriptions' && init?.method === 'POST') {
-      devices = [{ id: 'd1', name: 'Chrome on Linux', createdAt: Date.now(), lastUsedAt: null, service: 'fcm.googleapis.com' }];
-      body = { id: 'd1' };
+      devices = [{ id: 'd1', name: 'Chrome on Linux', createdAt: Date.now(), lastUsedAt: null, service: 'fcm.googleapis.com', here: true }];
+      body = { id: 'd1', signIn, account };
     }
-    if (input === '/api/push/subscriptions' && !init?.method) body = { subscriptions: devices };
+    if (input === '/api/push/subscriptions' && !init?.method) body = { subscriptions: devices, signIn, account };
+    if (input === '/api/auth/me') body = { user: { id: account, isDemoAccount: false } };
     if (input.startsWith('/api/push/subscriptions/') && init?.method === 'DELETE') devices = [];
     if (input === '/api/me/notification-settings') body = { pushAvailable: true, types: [], categories: [] };
     return new Response(init?.method === 'DELETE' ? null : JSON.stringify(body), { status: init?.method === 'DELETE' ? 204 : 200, headers: { 'content-type': 'application/json' } });
@@ -143,6 +148,84 @@ describe('PushDevices', () => {
     expect((await screen.findByTestId('push-device')).textContent).toContain('last pop-up 2 min ago');
     fireEvent.click(screen.getByRole('button', { name: 'Remove Firefox on Windows' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path === '/api/push/subscriptions/d9')).toBe(true));
+  });
+});
+
+describe('pop-ups and signing in again', () => {
+  const posts = () => calls.filter((c) => c.method === 'POST' && c.path === '/api/push/subscriptions');
+  const listed = () => calls.filter((c) => c.method === 'GET' && c.path === '/api/push/subscriptions').length;
+  /** A page opened with pop-ups turned on here before. */
+  const turnOnThenLeave = async () => {
+    installBrowserPush();
+    show(<PushDevices />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn on here' }));
+    await screen.findByText('(this browser)');
+    cleanup();
+    calls = [];
+    installBrowserPush(true);
+  };
+
+  it('the same person signed in again gets them back, with nothing asked', async () => {
+    await turnOnThenLeave();
+    devices = [];
+    signIn = 'tuesday';
+    show(<PushBridge />);
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(Notification.requestPermission).not.toHaveBeenCalled();
+    // The next page in that sign-in has nothing to do.
+    cleanup();
+    calls = [];
+    show(<PushBridge />);
+    await waitFor(() => expect(listed()).toBe(1));
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('someone else signed in here has none, and Settings offers them', async () => {
+    await turnOnThenLeave();
+    devices = [];
+    signIn = 'tuesday';
+    account = 'bob';
+    show(<PushBridge />);
+    await waitFor(() => expect(listed()).toBe(1));
+    expect(posts()).toHaveLength(0);
+    show(<PushDevices />);
+    expect(await screen.findByRole('button', { name: 'Turn on here' })).toBeTruthy();
+  });
+
+  it('removed in Settings from another browser: they stay off', async () => {
+    await turnOnThenLeave();
+    devices = [];
+    show(<PushBridge />);
+    await waitFor(() => expect(subscription).toBeNull());
+    expect(posts()).toHaveLength(0);
+    signIn = 'tuesday';
+    cleanup();
+    show(<PushBridge />);
+    await new Promise((ok) => setTimeout(ok, 20));
+    expect(posts()).toHaveLength(0);
+  });
+
+  it('one from an older version of the page is tied to this sign-in', async () => {
+    await turnOnThenLeave();
+    localStorage.removeItem('cbld-push-for');
+    show(<PushBridge />);
+    await waitFor(() => expect(posts()).toHaveLength(1));
+  });
+
+  it('signs up again when the site has a new key', async () => {
+    await turnOnThenLeave();
+    subscribe.mockReset();
+    subscription!.options = { applicationServerKey: new Uint8Array([1, 2, 3]).buffer };
+    devices = [];
+    show(<PushDevices />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn on here' }));
+    await waitFor(() => expect(subscribe).toHaveBeenCalledTimes(1));
+  });
+
+  it('signing out says which browser it is', async () => {
+    await turnOnThenLeave();
+    await signOut();
+    expect(calls).toEqual([{ method: 'POST', path: '/api/auth/logout', body: JSON.stringify({ pushEndpoint: 'https://fcm.googleapis.com/fcm/send/xyz' }) }]);
   });
 });
 

@@ -236,6 +236,22 @@ export function setRequireEmailVerification(on: boolean): () => void {
 }
 
 /**
+ * Give a signed-in browser (its `cld_session` cookie) pop-ups, as "Turn on
+ * here" does; a test browser has no push service. The address leads nowhere.
+ */
+export function givePopUps(sessionCookie: string, name: string): void {
+  const db = new Database(dbPath());
+  try {
+    const session = createHash('sha256').update(sessionCookie).digest('hex');
+    const row = db.prepare(`SELECT user_id AS u FROM sessions WHERE id = ?`).get(session) as { u: string };
+    const id = randomBytes(8).toString('hex');
+    db.prepare(`INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, name, created_at, session_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(id, row.u, `https://fcm.googleapis.com/e2e/${id}`, 'p'.repeat(87), 'a'.repeat(22), name, Date.now(), session);
+  } finally {
+    db.close();
+  }
+}
+
+/**
  * Point the site's email at `to` (a local mail sink, e2e/mailSink.ts),
  * as Admin › Settings › Email would, and return a function that puts the
  * previous setting back. The server reads this row on every send.

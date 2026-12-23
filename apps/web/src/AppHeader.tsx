@@ -18,6 +18,7 @@ import { api, type Me } from './api';
 import { forgetNamePromptSkip } from './auth/NamePrompt';
 import { SettingsMenu } from './SettingsMenu';
 import { NotificationBell } from './notifications/NotificationBell';
+import { signOut } from './notifications/push';
 import { toastFailed } from './ui/ConfirmDialog';
 
 interface Props {
@@ -30,7 +31,7 @@ export function AppHeader({ user }: Props) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const logout = useMutation({
-    mutationFn: api.logout,
+    mutationFn: signOut,
     onSuccess: () => {
       qc.clear();
       // The next sign-in asks "What should we call you?" again, if it's still needed.

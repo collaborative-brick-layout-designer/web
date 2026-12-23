@@ -117,6 +117,18 @@ describe('model', () => {
 });
 
 describe('NotificationBell', () => {
+  it('an invite that ran out says that, not that someone else answered', async () => {
+    items = [item({ type: 'sharing.layout_invite', subject: { kind: 'layout_invite', id: 'i1' }, title: 'Ann invited you', groupKey: null })];
+    actReply = { ok: true, already: true, outcome: 'gone', notification: null };
+    const qc = show(<NotificationBell />);
+    fireEvent.click(await screen.findByTestId('notification-bell'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Accept' }));
+    await waitFor(() => expect(posted('/api/notifications/n1/act')).toHaveLength(1));
+    items = [{ ...items[0]!, doneAt: Date.now(), outcome: 'gone', actions: [] }];
+    await qc.invalidateQueries();
+    expect((await screen.findByTestId('notification-outcome')).textContent?.trim()).toBe('No longer waiting');
+  });
+
   it('shows the unread count, 99+ past 99, and none at zero', async () => {
     unread = 120;
     show(<NotificationBell />);

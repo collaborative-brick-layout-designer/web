@@ -147,6 +147,9 @@ describe('Admin › Privacy requests', () => {
     expect((await app.inject({ method: 'GET', url, headers: h(ann) })).statusCode).toBe(404);
     expect((await app.inject({ method: 'GET', url, headers: h(bob) })).statusCode).toBe(404);
     expect(detail.history.map((e: { kind: string }) => e.kind)).toContain('export');
+    // It's for the site's admins: someone who is no longer one doesn't have it.
+    await db.update(schema.users).set({ isGlobalAdmin: false }).where(eq(schema.users.id, admin.id));
+    expect((await app.inject({ method: 'GET', url, headers: h(admin) })).statusCode).toBe(404);
   });
 
   it('restrict freezes the account and what it owns; lifting it unfreezes', async () => {

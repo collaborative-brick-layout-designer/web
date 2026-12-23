@@ -13,6 +13,7 @@ import { BBM_FORMAT_VERSION, type BbmMap } from '@cld/model';
 import { readPlace, readRecordsField, readRoutesField, readSwitchStatesField, readTrainScaleField, type Place, type Sidecar, type SidecarRecord, type SidecarRoute } from '@cld/bbm';
 import { bbmToDoc, docToBbm } from './projection.js';
 import { keepDrawnSettingsInRange } from './drawnLimits.js';
+import { sidecarWithNames } from './originalNames.js';
 
 import { DOC_BASE_SCHEMA } from './shape.js';
 import { MEMBER_PREFIX, memberKey, memberKeysByModule, memberWrites, moduleMembers, parseMemberKey, stampMemberKeysAfter } from './moduleMembers.js';
@@ -32,6 +33,7 @@ export {
   validMemberValue,
   type MemberWrites,
 } from './moduleMembers.js';
+export { cutToName, nameOf, sidecarWithNames } from './originalNames.js';
 export { RECORD_MAPS, ensureRecordMaps } from './recordMaps.js';
 export { DOC_MIN_READABLE, DOC_SCHEMA_VERSION, canReadDoc, makeId, upgradeDoc } from './ids.js';
 export { DOC_SHAPE_SHARED, hasSharedMark, holdsSharedModule, stampShared, stampSharedAfter } from './sharedShape.js';
@@ -1062,7 +1064,8 @@ export function repairSidecarCache(doc: Y.Doc, origin: unknown): boolean {
   const items = doc.getMap(SIDECAR_ITEMS);
   if (items.size === 0 || !idsUnique(blob as Record<string, unknown>)) return false;
   // (Without parts that aren't on the map: a module may list one deleted as it was added.)
-  const merged = withoutGoneParts(doc, mergedSidecar(blob as Record<string, unknown>, items));
+  // (Original files by name: the server keeps no more, and this browser may still hold a place it wrote itself.)
+  const merged = sidecarWithNames(withoutGoneParts(doc, mergedSidecar(blob as Record<string, unknown>, items)));
   const hash = blobHash(merged);
   if (items.get('__blob') === hash && JSON.stringify(merged) === JSON.stringify(blob)) return false;
   // Only when the items still go with a blob some writer of the map made

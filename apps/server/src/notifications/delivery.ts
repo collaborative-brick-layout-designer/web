@@ -22,6 +22,7 @@ import { sendNotificationEmail } from '../email/sendNotification.js';
 import { channelsFor, periodKey, quietEnds, settingsFor, summaryDue, type Resolved } from './settings.js';
 import { NOTIFICATION_TYPES, isNotificationType } from './types.js';
 import { unsubscribePaths } from './unsubscribe.js';
+import { membersOnly } from './visible.js';
 import { onNotified } from './notify.js';
 import { pushAvailable, sendDuePush } from './push.js';
 
@@ -99,10 +100,10 @@ export async function sendDue(now = new Date()): Promise<number> {
     // Claim it: two runs at once can't both send it.
     const claimed = db.update(d).set({ state: 'sending' }).where(and(eq(d.id, job.id), eq(d.state, 'waiting'))).run();
     if (claimed.changes === 0) continue;
-    const n = await db.select().from(schema.notifications).where(eq(schema.notifications.id, job.notificationId)).get();
+    const n = await db.select().from(schema.notifications).where(and(eq(schema.notifications.id, job.notificationId), await membersOnly(job.userId))).get();
     const user = await db.select({ email: schema.users.email }).from(schema.users).where(eq(schema.users.id, job.userId)).get();
-    // Gone, already read or answered in the app meanwhile, or no email here: nothing to send.
-    if (!n || !user || !canSend || (n.readAt && !WARNING_TYPES.has(n.type)) || (n.doneAt && !WARNING_TYPES.has(n.type))) {
+    // Gone (or its club left), already read or answered in the app, turned off meanwhile, or no email here: nothing to send.
+    if (!n || !user || !canSend || channelsFor((await settingsFor([job.userId])).get(job.userId)!, n.type, n.clubOrgId).email !== 'now' || (n.readAt && !WARNING_TYPES.has(n.type)) || (n.doneAt && !WARNING_TYPES.has(n.type))) {
       db.update(d).set({ state: 'skipped' }).where(eq(d.id, job.id)).run();
       continue;
     }
@@ -146,11 +147,6 @@ async function summaryCandidates(): Promise<string[]> {
   return [...out];
 }
 
-/** The clubs `userId` is in (club rows only reach members, as in the lists). */
-async function clubsOf(userId: string): Promise<string[]> {
-  return (await db.select({ o: schema.orgMembers.orgId }).from(schema.orgMembers).where(eq(schema.orgMembers.userId, userId)).all()).map((r) => r.o);
-}
-
 async function lastSummaryAt(userId: string, kind: 'daily' | 'weekly'): Promise<Date | null> {
   const g = schema.notificationDigests;
   const row = await db.select({ at: g.createdAt }).from(g).where(and(eq(g.userId, userId), eq(g.kind, kind), inArray(g.state, ['sent', 'empty']))).orderBy(desc(g.createdAt)).get();
@@ -171,7 +167,6 @@ export async function summaryFor(userId: string, kind: 'daily' | 'weekly', s: Re
   const made = db.insert(schema.notificationDigests).values({ id, userId, kind, period, items: 0, state: 'sending', createdAt: now }).onConflictDoNothing().run();
   if (made.changes === 0) return false;
   const since = (await lastSummaryAt(userId, kind)) ?? new Date(now.getTime() - (kind === 'daily' ? 1 : 7) * 86_400_000);
-  const clubs = await clubsOf(userId);
   const rows = await db
     .select()
     .from(n)
@@ -180,13 +175,18 @@ export async function summaryFor(userId: string, kind: 'daily' | 'weekly', s: Re
         eq(n.userId, userId),
         isNull(n.readAt),
         or(gt(n.createdAt, since), inArray(n.id, deferred.length ? deferred.map((x) => x.nid) : ['-'])),
-        clubs.length ? or(eq(n.needsMembership, false), inArray(n.clubOrgId, clubs)) : eq(n.needsMembership, false),
+        await membersOnly(userId),
       ),
     )
     .orderBy(desc(n.createdAt))
     .all();
   const deferredIds = new Set(deferred.map((x) => x.nid));
-  const items = rows.filter((r) => deferredIds.has(r.id) || channelsFor(s, r.type, r.clubOrgId).email === kind);
+  const items = rows.filter((r) => {
+    // A request answered, taken back or gone meanwhile isn't news any more.
+    if (r.doneAt && !WARNING_TYPES.has(r.type)) return false;
+    const email = channelsFor(s, r.type, r.clubOrgId).email;
+    return deferredIds.has(r.id) ? email !== 'off' : email === kind;
+  });
   if (deferred.length) db.update(d).set({ state: 'sent', sentAt: now }).where(inArray(d.id, deferred.map((x) => x.id))).run();
   const user = await db.select({ email: schema.users.email }).from(schema.users).where(eq(schema.users.id, userId)).get();
   if (items.length === 0 || !user || !canSend) {

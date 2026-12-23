@@ -14,6 +14,7 @@ import { db, loginAs, resetDb, schema } from '../../test/helpers.js';
 import { attachUser } from '../../auth/cookie.js';
 import { registerApiRoutes } from '../all.js';
 import { registerChangeHints } from '../../events/routeHints.js';
+import { createSession, hashToken, sessionIdForToken, SESSION_COOKIE } from '../../auth/session.js';
 import { env } from '../../env.js';
 import { notify } from '../../notifications/notify.js';
 import {
@@ -24,6 +25,7 @@ import {
   forgetVapidKeys,
   vapidKeys,
   isPrivateAddress,
+  saveSubscription,
   sendDuePush,
   setPushSenderForTests,
   setResolverForTests,
@@ -172,7 +174,7 @@ describe('push routes and sending', () => {
   });
 
   it('keeps a few browsers per person, the newest', async () => {
-    for (let i = 0; i <= MAX_SUBSCRIPTIONS; i++) expect((await subscribe(bob, `${FCM}${i}`)).statusCode).toBe(201);
+    for (let i = 0; i <= MAX_SUBSCRIPTIONS; i++) expect(await saveSubscription(bob.id, { endpoint: `${FCM}${i}`, keys: KEYS }, 'A browser')).toHaveProperty('id');
     const rows = await db.select().from(schema.pushSubscriptions).where(eq(schema.pushSubscriptions.userId, bob.id)).all();
     expect(rows).toHaveLength(MAX_SUBSCRIPTIONS);
     expect(rows.some((r) => r.endpoint === `${FCM}0`)).toBe(false);
@@ -216,6 +218,117 @@ describe('push routes and sending', () => {
     expect(sent).toEqual([]);
     const waiting = await db.select().from(schema.notificationDeliveries).where(eq(schema.notificationDeliveries.channel, 'push')).all();
     expect(waiting.some((d) => d.state === 'waiting' && d.dueAt.getTime() > Date.now())).toBe(true);
+  });
+
+  describe('a browser’s pop-ups go with its sign-in', () => {
+    const OTHER = `${FCM}-other`;
+    let other: Who;
+    let otherSession: string;
+    const endpoints = async () => (await db.select({ e: schema.pushSubscriptions.endpoint }).from(schema.pushSubscriptions).all()).map((r) => r.e).sort();
+    const old = (endpoint: string) => db.update(schema.pushSubscriptions).set({ sessionId: null }).where(eq(schema.pushSubscriptions.endpoint, endpoint));
+    const popUp = async () => {
+      sent.length = 0;
+      await notify({ type: 'account.export_ready', to: [bob.id], title: 'Ready' });
+      await sendDuePush();
+      return sent.map((s) => s.endpoint).sort();
+    };
+    beforeEach(async () => {
+      const { token } = await createSession(bob.id);
+      otherSession = sessionIdForToken(token);
+      other = { id: bob.id, cookie: `${SESSION_COOKIE}=${token}` };
+      await subscribe(bob);
+      await subscribe(other, OTHER);
+      expect(await popUp()).toEqual([FCM, OTHER]);
+    });
+
+    it('the list says which one is this browser, and in which sign-in', async () => {
+      type View = { subscriptions: { here: boolean }[]; signIn: string; account: string };
+      const mine = (await call(bob, 'GET', '/api/push/subscriptions')).json() as View;
+      const theirs = (await call(other, 'GET', '/api/push/subscriptions')).json() as View;
+      expect(mine.subscriptions.filter((s) => s.here)).toHaveLength(1);
+      expect(mine.account).toBe(bob.id);
+      expect(mine.signIn).not.toBe(theirs.signIn);
+      expect(JSON.stringify([mine, theirs])).not.toContain(otherSession);
+    });
+
+    it('signing out stops this browser’s only', async () => {
+      await call(other, 'POST', '/api/auth/logout');
+      expect(await endpoints()).toEqual([FCM]);
+      expect(await popUp()).toEqual([FCM]);
+    });
+
+    it('signing out names the browser’s address, for a sign-up from before', async () => {
+      await old(OTHER);
+      // Someone else’s address is left alone.
+      await call(ann, 'POST', '/api/auth/logout', { pushEndpoint: OTHER });
+      expect(await endpoints()).toEqual([FCM, OTHER]);
+      await call(other, 'POST', '/api/auth/logout', { pushEndpoint: OTHER });
+      expect(await endpoints()).toEqual([FCM]);
+    });
+
+    it('signing one browser out from the list stops that one', async () => {
+      const { sessions } = (await call(bob, 'GET', '/api/auth/sessions')).json() as { sessions: { id: string; current: boolean }[] };
+      expect((await call(bob, 'DELETE', `/api/auth/sessions/${sessions.find((s) => !s.current)!.id}`)).statusCode).toBe(200);
+      expect(await popUp()).toEqual([FCM]);
+    });
+
+    it('signing the others out keeps this one, and drops the ones from before', async () => {
+      await db.insert(schema.pushSubscriptions).values({ id: 'before', userId: bob.id, endpoint: `${FCM}-before`, ...KEYS, name: 'Old', createdAt: new Date() });
+      await call(bob, 'POST', '/api/auth/sessions/sign-out-others');
+      expect(await endpoints()).toEqual([FCM]);
+      expect(await popUp()).toEqual([FCM]);
+    });
+
+    it('a changed password keeps this one', async () => {
+      const r = await call(bob, 'POST', '/api/auth/password/change', { currentPassword: 'correct horse battery', newPassword: 'another horse battery' });
+      expect(r.statusCode, r.body).toBe(200);
+      expect(await popUp()).toEqual([FCM]);
+    });
+
+    it('a password chosen from an emailed link, or an admin signing the account out, stops them all', async () => {
+      const token = 'a'.repeat(64);
+      await db.insert(schema.passwordResets).values({ id: 'r1', userId: bob.id, tokenHash: hashToken(token), expiresAt: new Date(Date.now() + 60_000), createdAt: new Date() });
+      await old(OTHER);
+      expect((await app.inject({ method: 'POST', url: '/api/auth/password/reset', payload: { token, password: 'another horse battery' } })).statusCode).toBe(200);
+      expect(await endpoints()).toEqual([]);
+
+      const { token: again } = await createSession(bob.id);
+      await subscribe({ id: bob.id, cookie: `${SESSION_COOKIE}=${again}` });
+      await db.update(schema.users).set({ isGlobalAdmin: true }).where(eq(schema.users.id, ann.id));
+      expect((await call(ann, 'POST', `/api/admin/users/${bob.id}/sessions/revoke-all`)).statusCode).toBe(200);
+      expect(await popUp()).toEqual([]);
+    });
+
+    it('a sign-in that ran out gets none, before the clean-up too', async () => {
+      await db.update(schema.sessions).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(schema.sessions.id, otherSession));
+      expect(await popUp()).toEqual([FCM]);
+      expect(await endpoints()).toEqual([FCM]);
+      // One from before goes on while the person is signed in somewhere.
+      await old(FCM);
+      expect(await popUp()).toEqual([FCM]);
+      await db.update(schema.sessions).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(schema.sessions.userId, bob.id));
+      expect(await popUp()).toEqual([]);
+    });
+
+    it('a browser with a new address leaves its old one', async () => {
+      await subscribe(other, `${OTHER}-2`);
+      expect(await endpoints()).toEqual([FCM, `${OTHER}-2`]);
+    });
+  });
+
+  it('held through quiet hours: a club’s goes to people still in it', async () => {
+    const orgId = ((await call(ann, 'POST', '/api/orgs', { name: 'ArkLUG', slug: 'arklug' })).json() as { id: string }).id;
+    await db.insert(schema.orgMembers).values({ orgId, userId: bob.id, role: 'admin', joinedAt: new Date() });
+    await subscribe(bob);
+    await call(bob, 'PUT', '/api/me/notification-settings', { settings: { quiet: { on: true, start: '00:00', end: '23:59' }, timeZone: 'UTC' } });
+    const tomorrow = () => new Date(Date.now() + 25 * 3600_000);
+    const ask = (title: string) => notify({ type: 'club.join_request', to: [bob.id], club: orgId, needsMembership: true, title });
+    await ask('Cat asked to join');
+    expect(await sendDuePush(tomorrow())).toBe(1);
+    await ask('Dan asked to join');
+    expect((await call(ann, 'DELETE', `/api/orgs/arklug/members/${bob.id}`)).statusCode).toBe(200);
+    await sendDuePush(tomorrow());
+    expect(sent.map((s) => s.payload.title)).toEqual(['Cat asked to join']);
   });
 
   it('the site switch, and PUSH_ENABLED forcing it, turn push off for everyone', async () => {

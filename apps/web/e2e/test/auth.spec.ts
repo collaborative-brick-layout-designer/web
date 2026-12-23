@@ -118,13 +118,15 @@ test.describe('auth — email verification', () => {
     await expireVerificationToken(email);
 
     await page.goto(`/verify-email/${token}`);
-    await expect(page.getByText(/expired/i)).toBeVisible({ timeout: 5000 });
+    await expect(page.getByText(/has run out/i)).toBeVisible({ timeout: 5000 });
     await expect(page).not.toHaveURL('/');
+    await page.getByRole('link', { name: 'Back to sign in' }).click();
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
   });
 
   test('a bogus verification token shows an error', async ({ page }) => {
     await page.goto('/verify-email/not-a-real-token-at-all');
-    await expect(page.getByText(/invalid/i)).toBeVisible({ timeout: 5000 });
+    await expect(page.getByText(/doesn’t work any more/i)).toBeVisible({ timeout: 5000 });
   });
 
   test('resend button on the login page issues a new working token', async ({ page }) => {

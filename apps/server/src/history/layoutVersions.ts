@@ -29,6 +29,7 @@ import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { and, desc, eq, inArray, lt } from 'drizzle-orm';
 import * as Y from 'yjs';
 import { db, schema } from '../db/index.js';
+import { withNames } from '../files/originalNames.js';
 import { summarize } from '../ops/unmergeLayouts.js';
 import { DEFAULT_HISTORY_LIMITS, historySettings, type HistoryLimits } from './settings.js';
 
@@ -164,7 +165,7 @@ export async function versionState(layoutId: string, versionId: string): Promise
     .where(and(eq(schema.layoutVersions.id, versionId), eq(schema.layoutVersions.layoutId, layoutId)))
     .get();
   if (!row) return null;
-  return new Uint8Array(inflateRawSync(row.doc as Uint8Array));
+  return withNames(new Uint8Array(inflateRawSync(row.doc as Uint8Array)));
 }
 
 export interface VersionListItem {

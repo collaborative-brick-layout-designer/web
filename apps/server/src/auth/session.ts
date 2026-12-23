@@ -1,5 +1,5 @@
 import { randomBytes, createHash } from 'node:crypto';
-import { and, eq, ne, sql } from 'drizzle-orm';
+import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
 import type { User } from '../db/schema.js';
 import { notifyCredentialRevoked } from './revocation.js';
@@ -184,12 +184,19 @@ export async function invalidateSession(token: string): Promise<void> {
   notifyCredentialRevoked({ sessionId });
 }
 
-/** Note when the account's browsers were signed out: their device cookies (deviceCookie.ts) stop working. Always later than before. */
+/**
+ * Note when the account's browsers were signed out: their device cookies
+ * (deviceCookie.ts) stop working. Always later than before. Pop-up
+ * sign-ups go with their session's row (push_subscriptions.session_id);
+ * those from before that column go here, and a browser that is still
+ * signed in makes its own again (web notifications/push.ts keepPush).
+ */
 async function noteSignedOut(userId: string): Promise<void> {
   await db
     .update(schema.users)
     .set({ signedOutAt: sql`max(${Date.now()}, coalesce(${schema.users.signedOutAt}, 0) + 1)` })
     .where(eq(schema.users.id, userId));
+  await db.delete(schema.pushSubscriptions).where(and(eq(schema.pushSubscriptions.userId, userId), isNull(schema.pushSubscriptions.sessionId)));
 }
 
 /** Sign `userId` out of every browser. `reason`, when given, is what their open layouts are told (the WebSocket close reason). */
