@@ -104,6 +104,11 @@ describe('updates to public items', () => {
     const decline = await call('POST', `/api/moderation/versions/${(await waitingVersion(itemId))!}/decline`, w.mod.cookie, { reason: 'Not this' });
     expect(decline.statusCode).toBe(200);
     expect(await listed(itemId)).toMatchObject({ title: 'Station', description: 'A small station', version: 1 });
+    // Its owner is told, and why, until they send another; they may take it out.
+    const mine = async () => ((await call('GET', '/api/catalog/mine', w.stranger.cookie)).json() as { items: Record<string, unknown>[] }).items.find((i) => i.id === itemId);
+    expect(await mine()).toMatchObject({ status: 'public', declinedUpdate: { version: 2, reason: 'Not this' }, canWithdraw: true });
+    await share(w.stranger.cookie, mod, { title: 'Station' });
+    expect(await mine()).toMatchObject({ declinedUpdate: null, pendingVersion: 3 });
   });
 
   it('a club member’s update to a trusted club’s public item waits for the club with the approved text showing', async () => {

@@ -39,7 +39,7 @@ import { ModuleVersionsDialog } from '../modules/ModuleVersionsDialog';
 import { askConfirm, confirmDelete, toastDeleted, toastFailed } from '../ui/ConfirmDialog';
 import { LAYOUT_DELETE_WORDING, MODULE_DELETE_WORDING } from '../ui/deleteWording';
 import { RecentlyDeleted, restoreDeleted } from '../trash/RecentlyDeleted';
-import { CatalogBadge, ShareToCatalogDialog, UpdateAvailable, useCatalogStatus } from '../catalog/ShareToCatalog';
+import { CatalogBadge, ShareToCatalogDialog, UpdateAvailable, useCatalogStatus, useWithdrawFromCatalog } from '../catalog/ShareToCatalog';
 import { useEscape } from '../editor/useEscape';
 import { failedToLoad, LoadFailed } from '../ui/LoadFailed';
 const ShareDialog = lazyRetry(() => import('./ShareDialog').then((m) => ({ default: m.ShareDialog })));
@@ -604,6 +604,8 @@ function LayoutRow({
   // Older servers don't send the role: their list held only your own layouts.
   const isOwner = layout.role === undefined || layout.role === 'owner';
   const catalog = useCatalogStatus();
+  const inCatalog = catalog.shared('layout', layout.id);
+  const withdraw = useWithdrawFromCatalog();
   // New layouts can start as a copy of this one (desktop's File > New template).
   const [isTemplate, setIsTemplate] = useState(() => getNewLayoutTemplate()?.id === layout.id);
   useEffect(() => {
@@ -664,6 +666,11 @@ function LayoutRow({
             <Link role="menuitem" to={`/editor/${layout.id}?catalog=share`} className={MORE_ITEM}>
               {catalog.shared('layout', layout.id) ? 'Publish a new version to the catalog…' : 'Share to the public catalog…'}
             </Link>
+          )}
+          {inCatalog?.canWithdraw && (
+            <button role="menuitem" type="button" onClick={() => void withdraw(inCatalog.id, layout.title)} className={MORE_ITEM}>
+              Withdraw from the catalog
+            </button>
           )}
           <label role="menuitemcheckbox" aria-checked={isTemplate} data-keep-open className={MORE_ITEM} title="New layouts start as a copy of this one">
             <input

@@ -8,7 +8,7 @@ import { api, type CatalogKind, type MyCatalogItem } from '../api';
 import { ItemCoverDialog } from './ItemCover';
 import { useEscape } from '../editor/useEscape';
 import { HelpButton } from '../help/HelpButton';
-import { toastFailed } from '../ui/ConfirmDialog';
+import { askConfirm, showToast, toastFailed } from '../ui/ConfirmDialog';
 
 /** What the catalogs know about your things: shared items by source, and copies by id. */
 /**
@@ -50,8 +50,10 @@ const LABEL: Record<MyCatalogItem['status'], string> = {
 export function CatalogBadge({ item }: { item: MyCatalogItem }) {
   const tone =
     item.status === 'public' ? 'bg-ok-soft text-ok' : item.status === 'in_review' ? 'bg-amber-950 text-amber-300' : 'bg-soft text-muted';
-  const text =
-    item.status === 'public' && item.pendingVersion ? 'Public · update in review' : LABEL[item.status] + (item.reason ? `: ${item.reason}` : '');
+  const declined = item.status === 'public' ? item.declinedUpdate : null;
+  const text = declined
+    ? `Public · update declined${declined.reason ? `: ${declined.reason}` : ''}`
+    : item.status === 'public' && item.pendingVersion ? 'Public · update in review' : LABEL[item.status] + (item.reason ? `: ${item.reason}` : '');
   // An update's new name shows in the catalog once it's approved.
   const newName = item.pendingVersion && item.pendingText && item.pendingText.title !== item.title ? item.pendingText.title : null;
   return (
@@ -64,6 +66,43 @@ export function CatalogBadge({ item }: { item: MyCatalogItem }) {
       {newName && <span className="font-normal">{` (new name: “${newName}”)`}</span>}
     </span>
   );
+}
+
+/** "Withdraw from the catalog", for anything you shared: asks, takes it out, and says so (or why not). True once it's out. */
+export function useWithdrawFromCatalog(): (itemId: string, title: string, keeps?: string) => Promise<boolean> {
+  const qc = useQueryClient();
+  return async (itemId, title, keeps = 'Yours stays here, and copies people already added keep working.') => {
+    const ok = await askConfirm({
+      title: `Withdraw “${title}” from the catalog?`,
+      removes: 'It leaves the public catalog, so nobody new can add it.',
+      keeps,
+      undo: 'You can share it to the catalog again later.',
+      confirmLabel: 'Withdraw',
+    });
+    if (!ok) return false;
+    try {
+      await api.catalog.withdraw(itemId);
+    } catch (e) {
+      toastFailed(`withdraw “${title}”`)(e as Error);
+      return false;
+    }
+    void qc.invalidateQueries({ queryKey: ['catalog-mine'] });
+    showToast(`“${title}” is out of the public catalog.`);
+    return true;
+  };
+}
+
+/** The server's limits on tags (apps/server/src/routes/catalog.ts cleanTags). */
+const MAX_TAGS = 8;
+const MAX_TAG = 24;
+
+/** Tags typed with commas between them, as the server keeps them; or what's wrong with them. */
+export function readTags(typed: string): { tags: string[] } | { problem: string } {
+  const tags = [...new Set(typed.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean))];
+  const long = tags.find((t) => t.length > MAX_TAG);
+  if (long) return { problem: `“${long}” is too long for a tag. Keep each tag to ${MAX_TAG} characters.` };
+  if (tags.length > MAX_TAGS) return { problem: `That’s ${tags.length} tags. Use ${MAX_TAGS} at most.` };
+  return { tags };
 }
 
 /** "Update available" on your copy of a catalog item, with "Get the new version". */
@@ -146,7 +185,7 @@ export function ShareToCatalogDialog({
         title: title.trim(),
         // An update keeps its description and tags unless new ones are given.
         ...(description.trim() || !existing ? { description: description.trim() } : {}),
-        ...(tags.trim() || !existing ? { tags: tags.split(',').map((t) => t.trim()).filter(Boolean) } : {}),
+        ...(tags.trim() || !existing ? readTags(tags) : {}),
         ...(note.trim() ? { note: note.trim() } : {}),
       });
     },
@@ -167,6 +206,8 @@ export function ShareToCatalogDialog({
           e.preventDefault();
           setError(null);
           if (!title.trim()) return setError('Give it a name.');
+          const read = readTags(tags);
+          if ('problem' in read) return setError(read.problem);
           if (!consent) return setError('Tick the box to agree that anyone can copy it.');
           share.mutate();
         }}

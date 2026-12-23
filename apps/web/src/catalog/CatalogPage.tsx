@@ -94,12 +94,16 @@ export function CatalogPage() {
   // What I (or my clubs) shared: those cards offer "Cover picture…".
   const mine = useQuery({ queryKey: ['catalog-mine'], queryFn: api.catalog.mine, enabled: !!user && kinds.length > 0 });
   const mineIds = new Set((mine.data?.items ?? []).map((i) => i.id));
+  const withdrawable = new Set((mine.data?.items ?? []).filter((i) => i.canWithdraw).map((i) => i.id));
+  const withdraw = useWithdrawFromCatalog();
   const [coverFor, setCoverFor] = useState<string | null>(null);
   const [toCollection, setToCollection] = useState<CollectionTarget | null>(null);
   const cardProps: CardActions = {
     signedIn: !!user,
     demo,
     mineIds,
+    withdrawable,
+    onWithdraw: (it) => void withdraw(it.id, it.title, 'Copies people already added keep working.'),
     onAdd: setAdding,
     onCollect: (it) => setToCollection({ kind: 'catalog', item: it }),
     onCover: setCoverFor,
@@ -211,6 +215,9 @@ type CardActions = {
   signedIn: boolean;
   demo: boolean;
   mineIds: Set<string>;
+  /** Mine, and I may take them out (also when the thing they were shared from is gone). */
+  withdrawable: Set<string>;
+  onWithdraw: (it: CatalogItem) => void;
   onAdd: (it: CatalogItem) => void;
   onCollect: (it: CatalogItem) => void;
   onCover: (id: string) => void;
@@ -371,7 +378,7 @@ function ItemGrid({ kind, q, tag, sort, signedIn, card }: { kind: CatalogKind | 
 }
 
 /** One catalog item: its picture, who shared it, and Add (with the quieter extras under it). */
-function ItemCard({ it, signedIn, demo, mineIds, onAdd, onCollect, onCover, onTag }: { it: CatalogItem } & CardActions) {
+function ItemCard({ it, signedIn, demo, mineIds, withdrawable, onWithdraw, onAdd, onCollect, onCover, onTag }: { it: CatalogItem } & CardActions) {
   return (
     <li data-testid="catalog-item" className="flex flex-col gap-2 rounded-section border border-line bg-panel p-3">
       {hasPage(it.kind) ? (
@@ -427,6 +434,11 @@ function ItemCard({ it, signedIn, demo, mineIds, onAdd, onCollect, onCover, onTa
             {mineIds.has(it.id) && (
               <button type="button" onClick={() => onCover(it.id)} aria-label={`${it.title}: cover picture`} className="tap-target text-sm text-accent-text hover:underline">
                 Cover picture…
+              </button>
+            )}
+            {withdrawable.has(it.id) && (
+              <button type="button" onClick={() => onWithdraw(it)} aria-label={`${it.title}: withdraw from the catalog`} className="tap-target text-sm text-accent-text hover:underline">
+                Withdraw…
               </button>
             )}
           </div>

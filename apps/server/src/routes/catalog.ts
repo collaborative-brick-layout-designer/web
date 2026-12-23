@@ -42,6 +42,9 @@ import type { Venue } from '@cld/bbm';
 import { perPerson } from '../utils/rateLimits.js';
 import { stripImportSource } from '../utils/partXml.js';
 import { syncStoredLayout } from '../sharedModules/placed.js';
+import { moduleSharesChanged } from '../sharedModules/lifecycle.js';
+import { updateAutomatically } from '../sharedModules/auto.js';
+import { notifyUpdateWaiting } from '../notifications/sharedModules.js';
 import { parseStoredSetup } from '@cld/modules';
 
 /** A catalog module version's table and power (kept in its summary as { setup }), for the module copied from it. */
@@ -881,6 +884,21 @@ export async function catalogRoutes(app: FastifyInstance): Promise<void> {
       : [];
     const waiting = new Map(pending.map((p) => [p.itemId, p.version]));
     const waitingText = new Map(pending.map((p) => [p.itemId, p]));
+    // An update a reviewer declined, while it is still the newest: the item stays public as it was, so only this says why.
+    const decided = ids.length
+      ? await db
+          .select({ itemId: schema.catalogItemVersions.itemId, version: schema.catalogItemVersions.version, status: schema.catalogItemVersions.status, reason: schema.catalogItemVersions.reason, decidedBy: schema.catalogItemVersions.decidedBy })
+          .from(schema.catalogItemVersions)
+          .where(inArray(schema.catalogItemVersions.itemId, ids))
+      : [];
+    const newest = new Map<string, (typeof decided)[number]>();
+    for (const d of decided) if (d.version > (newest.get(d.itemId)?.version ?? 0)) newest.set(d.itemId, d);
+    const declinedUpdate = (r: (typeof rows)[number]) => {
+      const d = newest.get(r.id);
+      return r.status === 'public' && d?.status === 'declined' && d.decidedBy ? { version: d.version, reason: d.reason } : null;
+    };
+    const mayWithdraw = new Map<string, boolean>();
+    for (const r of rows) mayWithdraw.set(r.id, await manages(user.id, r));
     const inCollections = await collectionCounts(ids);
     // The drawn picture: the public version's, else the one waiting.
     const drawnVersion = (r: (typeof rows)[number]) => r.publicVersion || (waiting.get(r.id) ?? 0);
@@ -895,6 +913,10 @@ export async function catalogRoutes(app: FastifyInstance): Promise<void> {
         reason: r.reason,
         version: r.publicVersion,
         pendingVersion: waiting.get(r.id) ?? null,
+        /** The newest update was declined: which, and why. The version before it stays public. */
+        declinedUpdate: declinedUpdate(r),
+        /** The caller may take it out of the catalog (a club's: "send to the catalog"). */
+        canWithdraw: mayWithdraw.get(r.id) === true && (r.status === 'public' || r.status === 'in_review'),
         /** The text sent with the version waiting, shown to the public once it's approved. */
         pendingText: (() => {
           const p = waitingText.get(r.id);
@@ -1002,6 +1024,10 @@ export async function catalogRoutes(app: FastifyInstance): Promise<void> {
         .set({ docSnapshot: doc, docVersion: m.docVersion + 1, thumbnail: thumb, thumbnailMime: mime, thumbnailAt: thumb ? now : null, updatedAt: now })
         .where(eq(schema.modules.id, m.id));
       await recordVersion(m.id, doc, user.id, `From the catalog (version ${v.version})`, thumb, mime);
+      // A new version like any save's (routes/modules.ts): the parts it brings, and the layouts that place it.
+      await moduleSharesChanged(m.id);
+      updateAutomatically(app, m.id);
+      void notifyUpdateWaiting(m.id, user.id);
     } else {
       const p = await db.select().from(schema.customParts).where(eq(schema.customParts.id, copy.copyId)).get();
       if (!p || !(await manages(user.id, p))) return reply.code(404).send({ error: 'not_found' });
