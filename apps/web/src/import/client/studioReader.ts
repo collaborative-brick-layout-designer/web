@@ -90,9 +90,9 @@ export async function readStudioIo(bytes: Uint8Array): Promise<LDrawReadResult> 
     let data: Uint8Array;
     try {
       // A damaged file can list thousands of empty models.
-      const room = Math.min(MAX_MODEL_BYTES, MAX_MODELS_TOTAL - looked);
-      looked += Math.min(entry.size, room);
-      data = await zip.read(entry, room);
+      const allowed = Math.min(MAX_MODEL_BYTES, MAX_MODELS_TOTAL - looked);
+      looked += Math.min(entry.size, allowed);
+      data = await zip.read(entry, allowed);
     } catch (e) {
       const why = e instanceof ZipReadFailed ? e.why : 'damaged';
       firstError ??= why;
