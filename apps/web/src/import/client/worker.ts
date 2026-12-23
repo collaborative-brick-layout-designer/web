@@ -62,7 +62,8 @@ async function analyse(msg: Extract<ToWorker, { type: 'analyse' }>) {
     onFetch: (p) => send({ type: 'progress', phase: 'fetching', done: p.done, total: p.total }),
     onDraw: () => send({ type: 'progress', phase: 'drawing' }),
   });
-  if (prepared.error && !layout) {
+  // An .ldr with no part to place either (a damaged one, say) is no layout.
+  if (prepared.error && !layout?.summary.bricks) {
     send({ type: 'failed', message: prepared.error, fallback: false });
     return;
   }

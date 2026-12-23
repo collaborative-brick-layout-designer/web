@@ -104,11 +104,11 @@ describe('LDD files', () => {
   it('reads the LXFML inside an .lxf, and says what’s wrong with a broken one', async () => {
     const lxf = makeIo([{ name: 'IMAGE100.PNG', bytes: new Uint8Array([1]) }, { name: 'LXFML', text: LXFML }], { password: null });
     expect((await readLDD('a.lxf', lxf)).parts).toHaveLength(4);
-    expect((await readLDD('a.lxf', new Uint8Array([1, 2]))).error).toBe('Not a readable LDD .lxf archive: a.lxf');
-    expect((await readLDD('a.lxf', makeIo([{ name: 'x.txt', text: 'x' }], { password: null }))).error).toBe('No LXFML entry found inside a.lxf');
+    expect((await readLDD('a.lxf', new Uint8Array([1, 2]))).error).toBe("This isn't an LDD model, or the file is damaged.");
+    expect((await readLDD('a.lxf', makeIo([{ name: 'x.txt', text: 'x' }], { password: null }))).error).toBe('This LDD file has no model in it.');
     const bad = await readLDD('a.lxfml', new TextEncoder().encode('<LXFML><Bricks></LXFML>'));
     expect(bad.ok).toBe(false);
-    expect(bad.error).toMatch(/^LXFML parse error/);
+    expect(bad.error).toBe("This isn't an LDD model, or the file is damaged.");
   });
 
   it('reads a .g brick shape and keeps the outlines of its top', () => {

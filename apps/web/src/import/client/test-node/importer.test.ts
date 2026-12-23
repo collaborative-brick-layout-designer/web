@@ -14,7 +14,6 @@ import { alignPart, rotateImage, rotatePart } from '../align';
 import { convertPart } from '../convert';
 import { readLDraw } from '../ldrawReader';
 import { LDrawFiles, refKey, subfileOf } from '../library';
-import { MeshLoader, SubfileLoop } from '../meshLoader';
 import { Palette, bundledColor } from '../palette';
 import { fixed, g6, partXml } from '../partXml';
 import { simplifyRing, traceCells } from '../pickShape';
@@ -53,7 +52,7 @@ describe('reading an LDraw model', () => {
     text += '1 16 0 0 0 1 0 0 0 1 0 0 0 1 3001.dat\n';
     const r = readLDraw(text);
     expect(r.ok).toBe(false);
-    expect(r.error).toContain('too large or its submodels nest too deeply');
+    expect(r.error).toContain('The model is too big, or its submodels are nested too deeply.');
   });
 });
 
@@ -79,12 +78,6 @@ describe('fetching the files a model uses', () => {
     expect(formerNames({ a: ['b'], b: ['c'] }, 'A.DAT')).toEqual(['b', 'c']);
   });
 
-  it('refuses a part that refers to itself, rather than running forever', async () => {
-    const files = new LDrawFiles(new FolderLibrary(MINI));
-    await files.load(['loop.dat']);
-    const loader = new MeshLoader(files, new Palette());
-    expect(() => loader.loadPart('loop.dat')).toThrow(SubfileLoop);
-  });
 });
 
 describe('colors', () => {

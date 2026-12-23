@@ -606,6 +606,11 @@ export function ImportDialog({ file, into, isAdmin = false, onClose, onDone, onS
                       {analysis.layout.bricks} parts on {analysis.layout.sheets} sheet{analysis.layout.sheets === 1 ? '' : 's'}, placed as the desktop
                       app’s File › Open places them.
                     </p>
+                    {!part && analysis.partError && (
+                      <p className="mt-1 text-muted" data-testid="import-part-error">
+                        It can’t be made into one custom part: {analysis.partError}
+                      </p>
+                    )}
                     <Warnings list={analysis.layout.warnings} />
                   </div>
                 ) : (
