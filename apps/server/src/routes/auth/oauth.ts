@@ -3,7 +3,7 @@ import * as client from 'openid-client';
 import { callbackUrl, google, github, oidcConfig, type NormalisedProfile, type OAuthProvider, type ProviderId } from '../../auth/providers.js';
 import { and, eq } from 'drizzle-orm';
 import { IssuerChangedError, linkProvider, markEmailProven, resolveOauthUser } from '../../auth/users.js';
-import { createSession } from '../../auth/session.js';
+import { createSession, SESSION_COOKIE, sessionIdForToken } from '../../auth/session.js';
 import { requireUser, setSessionCookie } from '../../auth/cookie.js';
 import { isDemoUser } from '../../demo/demoAccount.js';
 import {
@@ -12,11 +12,13 @@ import {
   peekPendingLink,
   PENDING_LINK_COOKIE,
   PENDING_LINK_TTL_MS,
+  startLinking,
+  takeLinking,
 } from '../../auth/pendingLinks.js';
 import { db, schema } from '../../db/index.js';
 import { env } from '../../env.js';
 import { DISPLAY_NAME_MAX, looksLikeEmail } from '../../utils/publicName.js';
-import { safeNextPath } from '../../utils/validate.js';
+import { safeNextPath, sameEmail } from '../../utils/validate.js';
 
 const STATE_COOKIE = 'cld_oauth_state';
 const VERIFIER_COOKIE = 'cld_oauth_verifier';
@@ -25,16 +27,44 @@ const NEXT_COOKIE = 'cld_oauth_next';
 /** Single sign-on only: the nonce the ID token must carry back. */
 const NONCE_COOKIE = 'cld_oauth_nonce';
 
+type OAuthError =
+  | 'invalid_state'
+  | 'oauth_error'
+  | 'email_not_verified'
+  | 'email_unavailable'
+  | 'sso_unavailable'
+  | 'sso_issuer_changed'
+  | 'canceled'
+  | 'provider_account_already_linked';
+
 /**
  * A sign-in that didn't work goes back to the sign-in page, which says
- * why in plain words, never to a page of JSON.
+ * why in plain words, never to a page of JSON. One started by "Link" on
+ * Profile goes back to Profile, which says it there.
  */
-export function oauthFailure(
-  reply: import('fastify').FastifyReply,
-  error: 'invalid_state' | 'oauth_error' | 'email_not_verified' | 'email_unavailable' | 'sso_unavailable' | 'sso_issuer_changed' | 'canceled',
-) {
+export function oauthFailure(reply: import('fastify').FastifyReply, error: OAuthError, linking = false) {
   reply.clearCookie(NEXT_COOKIE, { path: '/' });
-  return reply.redirect(`/login?error=${error}`);
+  return reply.redirect(linking ? `/profile?error=${error}#sign-in` : `/login?error=${error}`);
+}
+
+type Req = import('fastify').FastifyRequest;
+
+/** The browser session a request comes with, while it's signed in as a person of its own (not the demo). */
+function ownSession(req: Req): string | null {
+  const token = req.cookies[SESSION_COOKIE];
+  return token && req.user && !isDemoUser(req.user) ? sessionIdForToken(token) : null;
+}
+
+/**
+ * Whether this start is "Link" on Profile (`?link=1`), and from which
+ * session. Null: a plain sign-in. `refuse`: not signed in, or not a click on
+ * this site's own page.
+ */
+function linkStart(req: Req, link: unknown): { sessionId: string } | 'refuse' | null {
+  if (link !== '1') return null;
+  const from = req.headers['sec-fetch-site'];
+  const sessionId = ownSession(req);
+  return sessionId && (from === undefined || from === 'same-origin') ? { sessionId } : 'refuse';
 }
 
 /**
@@ -77,8 +107,15 @@ export async function oauthRoutes(app: FastifyInstance) {
   // codeql[js/missing-rate-limiting] - rate limited via Fastify config.rateLimit
   app.get('/api/auth/link', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req, reply) => {
     const link = peekPendingLink(req.cookies[PENDING_LINK_COOKIE]);
-    if (!link) return reply.code(404).send({ error: 'no_pending_link' });
-    return { provider: link.provider, signedInAsTarget: req.user?.id === link.userId };
+    // One started on Profile is there for that session only.
+    if (!link || (link.sessionId && link.sessionId !== ownSession(req))) return reply.code(404).send({ error: 'no_pending_link' });
+    const signedInAsTarget = req.user?.id === link.userId;
+    return {
+      provider: link.provider,
+      signedInAsTarget,
+      // Which provider account it is, for the person about to say yes.
+      ...(signedInAsTarget && link.email ? { email: link.email, sameEmail: sameEmail(link.email, req.user!.email) } : {}),
+    };
   });
 
   // codeql[js/missing-rate-limiting] - rate limited via Fastify config.rateLimit
@@ -89,7 +126,7 @@ export async function oauthRoutes(app: FastifyInstance) {
     const link = peekPendingLink(token);
     if (!token || !link) return reply.code(404).send({ error: 'no_pending_link' });
     // Proof of control of the existing account: you must be signed in to it.
-    if (link.userId !== user.id) return reply.code(403).send({ error: 'wrong_account' });
+    if (link.userId !== user.id || (link.sessionId && link.sessionId !== ownSession(req))) return reply.code(403).send({ error: 'wrong_account' });
     const existing = await db
       .select({ userId: schema.oauthAccounts.userId })
       .from(schema.oauthAccounts)
@@ -106,9 +143,9 @@ export async function oauthRoutes(app: FastifyInstance) {
       return reply.code(409).send({ error: 'provider_account_already_linked' });
     }
     await linkProvider(user.id, link.provider, link.providerUserId, link.issuer);
-    // The link was offered because the provider vouched for this account's
-    // own address (completeLogin): that proves the mailbox too.
-    await markEmailProven(user.id);
+    // The provider vouched for the address it has: that proves this
+    // account's mailbox too, when it's the same one.
+    if (link.email && sameEmail(link.email, user.email)) await markEmailProven(user.id);
     consumePendingLink(token);
     reply.clearCookie(PENDING_LINK_COOKIE, { path: '/' });
     return { ok: true, provider: link.provider };
@@ -132,8 +169,11 @@ export async function oauthRoutes(app: FastifyInstance) {
 function providerRoutes(app: FastifyInstance, provider: OAuthProvider) {
   const id = provider.id;
   // codeql[js/missing-rate-limiting] - rate limited via Fastify config.rateLimit
-  app.get<{ Querystring: { next?: string } }>(`/api/auth/${id}`, { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req, reply) => {
+  app.get<{ Querystring: { next?: string; link?: string } }>(`/api/auth/${id}`, { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const linking = linkStart(req, req.query.link);
+    if (linking === 'refuse') return reply.redirect('/profile#sign-in');
     const state = client.randomState();
+    if (linking) startLinking(state, linking.sessionId);
     const verifier = provider.pkce ? client.randomPKCECodeVerifier() : '';
     const params: Record<string, string> = { redirect_uri: callbackUrl(id), scope: provider.scope, state };
     if (provider.pkce) {
@@ -148,10 +188,11 @@ function providerRoutes(app: FastifyInstance, provider: OAuthProvider) {
   app.get(`/api/auth/${id}/callback`, { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req, reply) => {
     const params = req.query as { code?: string; state?: string; error?: string };
     const stored = takeStateCookies(req, reply);
+    const linking = takeLinking(stored.state);
     const sentBack = sentBackWithoutCode(params, stored.state);
-    if (sentBack) return oauthFailure(reply, sentBack);
+    if (sentBack) return oauthFailure(reply, sentBack, !!linking);
     if (!params.code || !params.state || !stored.state || params.state !== stored.state) {
-      return oauthFailure(reply, 'invalid_state');
+      return oauthFailure(reply, 'invalid_state', !!linking);
     }
     let accessToken: string;
     try {
@@ -160,17 +201,18 @@ function providerRoutes(app: FastifyInstance, provider: OAuthProvider) {
       // The provider refused the code, or answered with something that isn't
       // a token: the sign-in page says it didn't work.
       req.log.warn({ err, provider: id }, 'sign-in code exchange failed');
-      return oauthFailure(reply, 'oauth_error');
+      return oauthFailure(reply, 'oauth_error', !!linking);
     }
     let profile: NormalisedProfile;
     try {
       profile = id === 'google' ? await fetchGoogleProfile(accessToken, provider.profileUrls.user) : await fetchGithubProfile(accessToken, provider.profileUrls);
     } catch (e) {
-      if (e instanceof UnverifiedEmailError) return oauthFailure(reply, 'email_not_verified');
-      if (e instanceof GithubEmailUnavailableError) return oauthFailure(reply, 'email_unavailable');
+      if (e instanceof UnverifiedEmailError) return oauthFailure(reply, 'email_not_verified', !!linking);
+      if (e instanceof GithubEmailUnavailableError) return oauthFailure(reply, 'email_unavailable', !!linking);
       req.log.warn({ err: e, provider: id }, 'sign-in profile read failed');
-      return oauthFailure(reply, 'oauth_error');
+      return oauthFailure(reply, 'oauth_error', !!linking);
     }
+    if (linking) return await offerLink(req, reply, id, profile, linking.sessionId);
     return await completeLogin(reply, id, profile, stored.next);
   });
 }
@@ -183,7 +225,9 @@ function providerRoutes(app: FastifyInstance, provider: OAuthProvider) {
  */
 function oidcRoutes(app: FastifyInstance) {
   // codeql[js/missing-rate-limiting] - rate limited via Fastify config.rateLimit
-  app.get<{ Querystring: { next?: string } }>('/api/auth/oidc', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req, reply) => {
+  app.get<{ Querystring: { next?: string; link?: string } }>('/api/auth/oidc', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req, reply) => {
+    const linking = linkStart(req, req.query.link);
+    if (linking === 'refuse') return reply.redirect('/profile#sign-in');
     let config: client.Configuration;
     try {
       config = await oidcConfig();
@@ -191,9 +235,10 @@ function oidcRoutes(app: FastifyInstance) {
       // The provider's discovery document can't be read: the sign-in page
       // says so, and the next try reads it again.
       req.log.warn({ err }, 'single sign-on discovery failed');
-      return oauthFailure(reply, 'sso_unavailable');
+      return oauthFailure(reply, 'sso_unavailable', !!linking);
     }
     const state = client.randomState();
+    if (linking) startLinking(state, linking.sessionId);
     const verifier = client.randomPKCECodeVerifier();
     const nonce = client.randomNonce();
     const params: Record<string, string> = {
@@ -212,10 +257,11 @@ function oidcRoutes(app: FastifyInstance) {
   app.get('/api/auth/oidc/callback', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req, reply) => {
     const params = req.query as { code?: string; state?: string; error?: string };
     const stored = takeStateCookies(req, reply);
+    const linking = takeLinking(stored.state);
     const sentBack = sentBackWithoutCode(params, stored.state);
-    if (sentBack) return oauthFailure(reply, sentBack);
+    if (sentBack) return oauthFailure(reply, sentBack, !!linking);
     if (!params.code || !params.state || !stored.state || params.state !== stored.state) {
-      return oauthFailure(reply, 'invalid_state');
+      return oauthFailure(reply, 'invalid_state', !!linking);
     }
     let profile: NormalisedProfile;
     try {
@@ -230,10 +276,11 @@ function oidcRoutes(app: FastifyInstance) {
       });
       profile = await fetchOidcProfile(config, tokens);
     } catch (e) {
-      if (e instanceof UnverifiedEmailError) return oauthFailure(reply, 'email_not_verified');
+      if (e instanceof UnverifiedEmailError) return oauthFailure(reply, 'email_not_verified', !!linking);
       req.log.warn({ err: e }, 'single sign-on failed');
-      return oauthFailure(reply, 'oauth_error');
+      return oauthFailure(reply, 'oauth_error', !!linking);
     }
+    if (linking) return await offerLink(req, reply, 'oidc', profile, linking.sessionId);
     return await completeLogin(reply, 'oidc', profile, stored.next);
   });
 }
@@ -299,19 +346,53 @@ export async function completeLogin(
     // server-side (see auth/pendingLinks.ts); the cookie only carries an
     // opaque token. POST /api/auth/link commits it once the user is
     // signed in to the existing account.
-    const token = createPendingLink({ provider, providerUserId: profile.providerUserId, ...(profile.issuer ? { issuer: profile.issuer } : {}), userId: user.id });
-    reply.setCookie(PENDING_LINK_COOKIE, token, {
-      httpOnly: true,
-      secure: env.cookieSecure,
-      sameSite: 'lax',
-      path: '/',
-      maxAge: PENDING_LINK_TTL_MS / 1000,
-    });
-    return reply.redirect('/link');
+    return askToLink(reply, provider, profile, user.id);
   }
   const { token, expiresAt } = await createSession(user.id);
   setSessionCookie(reply, token, expiresAt);
   return reply.redirect(safeNextPath(next) ?? '/');
+}
+
+/** Keep the link until the person says yes on /link. */
+function askToLink(reply: import('fastify').FastifyReply, provider: ProviderId, profile: NormalisedProfile, userId: string, sessionId?: string) {
+  const token = createPendingLink({
+    provider,
+    providerUserId: profile.providerUserId,
+    ...(profile.issuer ? { issuer: profile.issuer } : {}),
+    userId,
+    email: profile.email,
+    ...(sessionId ? { sessionId } : {}),
+  });
+  reply.setCookie(PENDING_LINK_COOKIE, token, {
+    httpOnly: true,
+    secure: env.cookieSecure,
+    sameSite: 'lax',
+    path: '/',
+    maxAge: PENDING_LINK_TTL_MS / 1000,
+  });
+  return reply.redirect('/link');
+}
+
+/**
+ * Back from the provider after "Link" on Profile: nobody is signed in or
+ * made. In the session that started it, /link asks to link this provider
+ * account to the account signed in there, whatever address it has.
+ */
+async function offerLink(req: Req, reply: import('fastify').FastifyReply, provider: ProviderId, profile: NormalisedProfile, startedIn: string) {
+  reply.clearCookie(NEXT_COOKIE, { path: '/' });
+  // Signed out meanwhile, or signed in again as someone else.
+  if (ownSession(req) !== startedIn) return oauthFailure(reply, 'invalid_state', !!req.user);
+  const user = requireUser(req);
+  const a = schema.oauthAccounts;
+  const had = await db
+    .select({ userId: a.userId, issuer: a.issuer })
+    .from(a)
+    .where(and(eq(a.provider, provider), eq(a.providerUserId, profile.providerUserId)))
+    .get();
+  if (had && had.issuer && profile.issuer && had.issuer !== profile.issuer) return oauthFailure(reply, 'sso_issuer_changed', true);
+  if (had && had.userId !== user.id) return oauthFailure(reply, 'provider_account_already_linked', true);
+  if (had) return reply.redirect('/profile#sign-in');
+  return askToLink(reply, provider, profile, user.id, startedIn);
 }
 
 function setStateCookies(

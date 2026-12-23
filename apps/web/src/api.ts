@@ -92,6 +92,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   invalid_credentials: 'Incorrect email or password.',
   invalid_input: 'Please fill in all required fields.',
   invalid_password: 'Use a password of 8 to 128 characters.',
+  provider_account_already_linked: 'That sign-in is already linked to another account here, so it can’t be linked to this one.',
   password_already_set: 'This account already has a password.',
   wrong_current_password: 'That isn’t your current password. Check it and try again.',
   no_password_yet: 'This account has no password yet. Choose one below.',
@@ -670,7 +671,7 @@ export interface ApiTokenSummary {
 export const api = {
   me: () => get<{ user: Me | null }>('/api/auth/me'),
   /** A GitHub/Google sign-in whose email matched an account, waiting to be linked to it. */
-  pendingLink: () => get<{ provider: ProviderId; signedInAsTarget: boolean }>('/api/auth/link'),
+  pendingLink: () => get<{ provider: ProviderId; signedInAsTarget: boolean; email?: string; sameEmail?: boolean }>('/api/auth/link'),
   confirmLink: () => post<{ ok: true; provider: ProviderId }>('/api/auth/link'),
   cancelLink: () => del('/api/auth/link'),
   updateDisplayName: (displayName: string) =>
