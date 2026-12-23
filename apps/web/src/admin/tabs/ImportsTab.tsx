@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiGet, apiSend, friendlyErrorMessage } from '../../api';
 import { HelpButton } from '../../help/HelpButton';
+import { confirmDelete } from '../../ui/ConfirmDialog';
 import { Loading } from './shared';
 import { failedToLoad, LoadFailed } from '../../ui/LoadFailed';
 
@@ -39,6 +40,14 @@ const size = (n: number | null) => (n === null ? '' : n > 1024 * 1024 ? `${(n / 
 const btn = 'tap-target rounded-lg border border-border px-3 py-1.5 text-sm hover:bg-soft disabled:opacity-50';
 const primary = 'tap-target rounded-lg bg-accent px-3 py-1.5 text-sm font-semibold text-accent-ink hover:bg-accent-hover disabled:opacity-50';
 
+/** What removing each library takes away, and how it comes back. */
+const REMOVES = {
+  ldraw: { name: 'the LDraw parts library', removes: 'It is deleted from this server. LDraw and Studio models can’t be drawn without it.', keeps: 'You can download it again here (about 150 MB). Models already imported stay.' },
+  ldd: { name: 'the LDD brick database', removes: 'Assets.lif (about 500 MB) is deleted from this server. To have it back, you upload your own copy again.', keeps: 'Models already imported stay.' },
+  mapping: { name: 'the LDD → LDraw mapping', removes: 'It is deleted from this server. If you uploaded your own, you upload it again to have it back.', keeps: 'You can get the community one again here. Models already imported stay.' },
+  studio: { name: 'BrickLink Studio’s parts library', removes: 'It is deleted from this server. To have it back, you upload the zip again. Without it, Studio-only parts are left out of the picture.', keeps: 'Models already imported stay.' },
+} as const;
+
 async function sendFile(path: string, file: File): Promise<AdminImports> {
   const form = new FormData();
   form.append('file', file, file.name);
@@ -66,6 +75,10 @@ export function ImportsTab() {
     } finally {
       setBusy(null);
     }
+  };
+  const remove = async (what: keyof typeof REMOVES, path: string) => {
+    const { name, removes, keeps } = REMOVES[what];
+    if (await confirmDelete(name, { verb: 'Remove', title: `Remove ${name}?`, removes, keeps })) await run(`${what}-rm`, () => apiSend('DELETE', path, {}));
   };
   const patch = useMutation({
     mutationFn: (body: Record<string, unknown>) => apiSend<AdminImports>('PATCH', '/api/admin/imports', body),
@@ -139,7 +152,7 @@ export function ImportsTab() {
                 {busy === 'ldraw' ? 'Downloading…' : d.libraries.ldraw.present ? 'Get the latest' : 'Download it'}
               </button>
               {d.libraries.ldraw.present && !d.libraries.ldraw.forcedBy && (
-                <button type="button" className={btn} disabled={!!busy} onClick={() => void run('ldraw-rm', () => apiSend('DELETE', '/api/admin/imports/ldraw', {}))}>
+                <button type="button" className={btn} disabled={!!busy} onClick={() => void remove('ldraw', '/api/admin/imports/ldraw')}>
                   Remove
                 </button>
               )}
@@ -156,7 +169,7 @@ export function ImportsTab() {
             <>
               <Upload label="Upload Assets.lif" accept=".lif" disabled={!!busy || !!d.libraries.ldd.forcedBy} onFile={(f) => void run('ldd', () => sendFile('/api/admin/imports/ldd/assets', f))} />
               {d.libraries.ldd.present && !d.libraries.ldd.forcedBy && (
-                <button type="button" className={btn} disabled={!!busy} onClick={() => void run('ldd-rm', () => apiSend('DELETE', '/api/admin/imports/ldd/assets', {}))}>
+                <button type="button" className={btn} disabled={!!busy} onClick={() => void remove('ldd', '/api/admin/imports/ldd/assets')}>
                   Remove
                 </button>
               )}
@@ -176,7 +189,7 @@ export function ImportsTab() {
               </button>
               <Upload label="Upload ldraw.xml" accept=".xml,.p" disabled={!!busy || !!d.libraries.lddMapping.forcedBy} onFile={(f) => void run('mapping-up', () => sendFile('/api/admin/imports/ldd/mapping', f))} />
               {d.libraries.lddMapping.present && !d.libraries.lddMapping.forcedBy && (
-                <button type="button" className={btn} disabled={!!busy} onClick={() => void run('mapping-rm', () => apiSend('DELETE', '/api/admin/imports/ldd/mapping', {}))}>
+                <button type="button" className={btn} disabled={!!busy} onClick={() => void remove('mapping', '/api/admin/imports/ldd/mapping')}>
                   Remove
                 </button>
               )}
@@ -193,7 +206,7 @@ export function ImportsTab() {
             <>
               <Upload label="Upload a zip" accept=".zip" disabled={!!busy || !!d.libraries.studio.forcedBy} onFile={(f) => void run('studio', () => sendFile('/api/admin/imports/studio', f))} />
               {d.libraries.studio.present && !d.libraries.studio.forcedBy && (
-                <button type="button" className={btn} disabled={!!busy} onClick={() => void run('studio-rm', () => apiSend('DELETE', '/api/admin/imports/studio', {}))}>
+                <button type="button" className={btn} disabled={!!busy} onClick={() => void remove('studio', '/api/admin/imports/studio')}>
                   Remove
                 </button>
               )}

@@ -3,7 +3,7 @@
 // can be uploaded.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import type { ReactNode } from 'react';
@@ -11,6 +11,7 @@ import { GlobalPartsTab } from '../PartsTab';
 import { ImportsTab } from '../ImportsTab';
 import { PartLibrariesTab } from '../LibrariesTab';
 import { UsersTab } from '../UsersTab';
+import { autoConfirm, confirmDialog } from '../../../test/confirmHost';
 
 let sent: { path: string; body: Record<string, unknown> }[];
 let total: number;
@@ -72,6 +73,33 @@ describe('admin lists', () => {
     cleanup();
     show(<ImportsTab />);
     expect((await screen.findByTestId('load-failed')).textContent).toContain('The import settings couldn’t be loaded');
+  });
+
+  it('removing an import library asks first, saying what it takes to have it back', async () => {
+    const lib = { present: true, forcedBy: null, bytes: 500 * 1024 * 1024, installedAt: null };
+    const imports = {
+      available: true, reason: null, message: null, enabled: true, enabledSetting: true, enabledForcedBy: null, serverBackup: true, serverBackupSetting: true, serverBackupForcedBy: null,
+      converter: { path: '', forcedBy: null, version: '2', minimum: '1', problem: null, sandbox: null }, limits: [], libraries: { ldraw: lib, ldd: lib, lddMapping: lib, studio: lib }, queue: { queued: 0, running: 0, open: 0 },
+    };
+    const removed: string[] = [];
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      if (init?.method === 'DELETE') removed.push(input);
+      return new Response(JSON.stringify(imports), { status: 200 });
+    });
+    show(<ImportsTab />);
+    for (const [row, says, path] of [['lib-ldd', 'upload your own copy again', '/ldd/assets'], ['lib-ldraw', 'download it again', '/ldraw'], ['lib-mapping', 'community one again', '/ldd/mapping'], ['lib-studio', 'upload the zip again', '/studio']] as const) {
+      const asked = autoConfirm(false, true);
+      const button = () => within(screen.getByTestId(row)).getByRole<HTMLButtonElement>('button', { name: 'Remove' });
+      const had = removed.length;
+      fireEvent.click(await waitFor(button));
+      await waitFor(() => expect(asked.texts).toHaveLength(1));
+      expect(asked.texts[0]).toContain(says);
+      await waitFor(() => expect(confirmDialog()).toBeNull());
+      expect(removed).toHaveLength(had);
+      fireEvent.click(button());
+      await waitFor(() => expect(removed.slice(had)).toEqual([`/api/admin/imports${path}`]));
+      await waitFor(() => expect(button().disabled).toBe(false));
+    }
   });
 
   it('a large part picture is uploaded (the button did nothing for one over about 120 KB)', async () => {
