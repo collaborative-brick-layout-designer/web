@@ -147,6 +147,11 @@ when there is one. Without the database, the LDraw model `ldraw.xml` makes of
 it is drawn from the LDraw library; without either, only the server can
 compose it from BlueBrick's sprites, so it goes to the server.
 
+Only LXFML version 5 is read. A model in version 4 (saved by LDD 2 to 4.1:
+its parts are in `<Scene>` groups, with no `<Brick>` or `<Bone>`) gets a
+message saying to open it in a newer LDD and save it again, here and from the
+server's converter.
+
 **LDD's database on the server** (`apps/server/src/imports/lddFiles.ts`): the
 table of contents of the uploaded `Assets.lif` (and the `db.lif` nested in
 it) is read once per install (11,394 entries in 9 ms for LDD 4.3) into an

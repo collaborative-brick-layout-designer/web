@@ -5,6 +5,11 @@
 // up), 25 LDU to an LDD unit, its first bone's transform (stored column-
 // major, made row-major here). An assembly (a minifigure's parts) places
 // each part on its own.
+//
+// Only LXFML version 5 is read. Version 4 (LDD 2 to 4.1; not LDD's own
+// version number) has no Bricks or Bones: <Scene>/<Model>/<Group> holds
+// <Part designID materialID angle ax ay az tx ty tz/>. Such a file gets a
+// message saying to save it again.
 
 import { completeBaseName } from './prepare';
 import { emptyRead, type LDrawPartRef, type LDrawReadResult } from './ldrawReader';
@@ -13,6 +18,9 @@ import { SafeZip } from './zip';
 
 const LDD_TO_LDU = 25;
 const DAMAGED = "This isn't an LDD model, or the file is damaged.";
+const OLD_FORMAT =
+  "This model was saved in an old LEGO Digital Designer format that can't be read here. " +
+  'Open it in a newer LEGO Digital Designer (such as 4.3), save it again, and import that file.';
 const MAX_MODEL_BYTES = 64 * 1024 * 1024;
 
 interface LddTransform {
@@ -60,14 +68,19 @@ export async function readLDD(name: string, bytes: Uint8Array): Promise<LDrawRea
   }
   const scan = scanXml(xml);
   const tags = scan.tags;
+  let oldFormat = false;
+  let oldParts = false;
   for (let i = 0; i < tags.length; i++) {
     const tag = tags[i]!;
     if (tag.kind === 'end') continue;
     if (tag.name === 'LXFML') {
       out.title = tag.attrs.get('name') ?? '';
       if (!out.title) out.title = completeBaseName(name);
+      const version = xmlInt(tag.attrs.get('versionMajor'));
+      oldFormat = version !== null && version < 5;
       continue;
     }
+    if (tag.name === 'Part') oldParts = true; // outside any Brick
     if (tag.name !== 'Brick') continue;
     const designID = tag.attrs.get('designID') ?? '';
     const parts: { designID: string; matId: number; xform: LddTransform | null }[] = [];
@@ -107,5 +120,9 @@ export async function readLDD(name: string, bytes: Uint8Array): Promise<LDrawRea
   }
   out.ok = !scan.error;
   if (scan.error) out.error = DAMAGED;
+  else if (oldFormat && oldParts && out.parts.length === 0) {
+    out.ok = false;
+    out.error = OLD_FORMAT;
+  }
   return out;
 }

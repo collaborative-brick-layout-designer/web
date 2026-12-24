@@ -111,6 +111,29 @@ describe('LDD files', () => {
     expect(bad.error).toBe("This isn't an LDD model, or the file is damaged.");
   });
 
+  it('says to save a model from an old LDD again, and calls only such a model old', async () => {
+    // LXFML version 4, written by hand: the parts are in the Scene's groups.
+    const old = (parts: string) =>
+      `<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
+<LXFML versionMajor="4" versionMinor="0" name="Old hut">
+  <Meta><Application name="LEGO Digital Designer" versionMajor="3" versionMinor="0"/></Meta>
+  <Scene cameraRefID="0"><Model><Group refID="0" angle="0" ax="0" ay="1" az="0" tx="0" ty="0" tz="0">${parts}</Group></Model></Scene>
+</LXFML>`;
+    const PART = '<Part refID="0" designID="3001" materialID="21" angle="0" ax="0" ay="1" az="0" tx="0" ty="0" tz="0"/>';
+    const bytes = (xml: string) => new TextEncoder().encode(xml);
+    const message =
+      "This model was saved in an old LEGO Digital Designer format that can't be read here. " +
+      'Open it in a newer LEGO Digital Designer (such as 4.3), save it again, and import that file.';
+    const opts = { source: null, ldd: source({}), parts };
+    const lxf = makeIo([{ name: 'LXFML', text: old(PART) }], { password: null });
+    expect((await prepareModel('old.lxfml', bytes(old(PART)), opts)).error).toBe(`Could not read old.lxfml: ${message}`);
+    expect((await prepareModel('old.lxf', lxf, opts)).error).toBe(`Could not read old.lxf: ${message}`);
+    // Nothing in it: empty, whatever its version. Cut off: damaged. Today's bricks: read.
+    expect((await prepareModel('empty.lxfml', bytes(old('')), opts)).error).toBe('The model is empty.');
+    expect((await readLDD('cut.lxfml', bytes(old(PART).slice(0, -20)))).error).toBe("This isn't an LDD model, or the file is damaged.");
+    expect((await readLDD('bricks.lxfml', bytes(LXFML.replace('versionMajor="5"', 'versionMajor="4"')))).parts).toHaveLength(4);
+  });
+
   it('reads a .g brick shape and keeps the outlines of its top', () => {
     const g = readLDDGeom(box(1.6, 0.32, 1.6));
     expect(g.ok).toBe(true);
