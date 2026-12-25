@@ -809,6 +809,8 @@ export const ROUTE_HINTS: Record<string, HintSpec> = {
   'POST /api/admin/part-libraries/:id/update': everyone('parts-library'),
   'DELETE /api/admin/part-libraries/:id': everyone('parts-library'),
   'POST /api/admin/reload-parts': everyone('parts-library'),
+  'POST /api/admin/hd-packs/:id/install': everyone('parts-library'),
+  'DELETE /api/admin/hd-packs/:id': everyone('parts-library'),
   'PATCH /api/admin/settings': everyone('settings'),
   // Admin › Backups: the list changes (a backup started, a file uploaded).
   // "Back up now" sends another when it's done (routes/adminBackups.ts).

@@ -15,6 +15,9 @@ import { join, resolve, extname } from 'node:path';
 import { db, schema } from '../db/index.js';
 import { closeGoneRequests } from '../notifications/notify.js';
 import { requireGlobalAdmin } from '../auth/cookie.js';
+import { hdPacks, removeHdPacksWithoutParts } from '../hdPacks/packs.js';
+import { HdPackRefused, looksLikeHdPack, readHdPackZip } from '../hdPacks/zip.js';
+import { installAndLog } from './hdPacks.js';
 import { writeAuditEvent } from '../audit/writeAuditEvent.js';
 import { noteAdminTrashView } from '../audit/adminView.js';
 import { trashContent } from '../trash/trash.js';
@@ -843,6 +846,19 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     const slug = /^([a-z0-9-]+)$/.exec(slugRaw)?.[1];
     if (!slug) return reply.code(400).send({ error: 'invalid_slug' });
 
+    // An HD pack (pictures for parts there already are) goes to its own
+    // place, under its own name.
+    const installHd = async (zip: Buffer) => {
+      try {
+        return await reply.code(201).send({ hdPack: await installAndLog(app, readHdPackZip(zip), me.id) });
+      } catch (e) {
+        if (e instanceof HdPackRefused) return reply.code(422).send({ error: 'hd_pack_refused', message: e.message });
+        throw e;
+      }
+    };
+    const uploaded = body.zipBase64 ? Buffer.from(body.zipBase64, 'base64') : null;
+    if (uploaded && looksLikeHdPack(uploaded)) return installHd(uploaded);
+
     // Slug must be unique.
     const existing = await db
       .select({ id: schema.partLibraries.id })
@@ -859,11 +875,9 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     let partCount = 0;
     let fetchErr: string | null = null;
 
-    if (body.zipBase64) {
-      // Decode + extract zip from upload.
+    if (uploaded) {
       try {
-        const zipBuf = Buffer.from(body.zipBase64, 'base64');
-        await extractZip(zipBuf, libDir);
+        await extractZip(uploaded, libDir);
         partCount = await countXmls(libDir);
       } catch (e) {
         fetchErr = e instanceof Error ? e.message : 'zip extraction failed';
@@ -879,6 +893,10 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const buf = Buffer.from(await res.arrayBuffer());
         if (buf.length > 100 * 1024 * 1024) throw new Error('Archive exceeds 100 MB limit');
+        if (looksLikeHdPack(buf)) {
+          await rm(libDir, { recursive: true, force: true });
+          return await installHd(buf);
+        }
         await extractZip(buf, libDir);
         partCount = await countXmls(libDir);
       } catch (e) {
@@ -1216,6 +1234,7 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
     const delSlug = /^([a-z0-9-]+)$/.exec(lib.slug)?.[1];
     if (!delSlug) return reply.code(500).send({ error: 'corrupt_slug' });
 
+    const hdBefore = await hdPacks(app);
     // Remove the library directory from disk.
     const { env } = await import('../env.js');
     const libDir = resolve(join(env.partsDir, 'libraries', delSlug));
@@ -1230,7 +1249,8 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
       payload: { name: lib.name, slug: lib.slug },
     });
     invalidatePartsCache();
-    return { ok: true };
+    // HD pictures of parts that are gone go with them (the page said so).
+    return { ok: true, removedHdPacks: await removeHdPacksWithoutParts(hdBefore, app) };
   });
 
   // -----------------------------------------------------------------

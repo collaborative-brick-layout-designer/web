@@ -15,11 +15,13 @@ import { eq, inArray } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
 import { requireUser } from '../auth/cookie.js';
 import { isLegoColorId } from '@cld/model';
+import { isPackId } from '../hdPacks/format.js';
 import { loadStored, parseSettings, saveStored } from '../notifications/settings.js';
 
 export const THEMES = ['light', 'dark', 'system'] as const;
 export const ACCENTS = ['brick', 'ocean', 'forest', 'plum', 'sunny', 'teal', 'orange', 'rose', 'indigo', 'slate'] as const;
 export const MAX_TOURS = 200;
+export const MAX_HD_PACKS = 100;
 /** Picture size in the editor's parts and module lists, in CSS px. */
 export const PARTS_ICON_MIN = 32;
 export const PARTS_ICON_MAX = 160;
@@ -71,6 +73,12 @@ export interface Preferences {
    */
   lengthUnit: (typeof LENGTH_UNITS)[number];
   /**
+   * The HD packs (sharper part pictures) this person has on, by id. Always
+   * returned; one that isn't installed does nothing, and counts again if it
+   * comes back.
+   */
+  hdPacks: string[];
+  /**
    * Whether the people who run your clubs see roughly when you were last
    * active (today, this week, this month) in the club's members list.
    */
@@ -96,6 +104,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   toursSeen: [],
   connectionSnap: 'gentle',
   lengthUnit: 'ftin',
+  hdPacks: [],
   shareLastActive: true,
   emailJoinRequests: true,
 };
@@ -142,6 +151,12 @@ export function validatePreferences(input: unknown): { ok: Partial<Preferences> 
         out.toursSeen = [...new Set(value as string[])];
         break;
       }
+      case 'hdPacks':
+        if (!Array.isArray(value) || value.length > MAX_HD_PACKS || !value.every(isPackId)) {
+          return { error: `hdPacks must be a list of at most ${MAX_HD_PACKS} HD pack ids` };
+        }
+        out.hdPacks = [...new Set(value)];
+        break;
       case 'partsIconSize':
         if (typeof value !== 'number' || !Number.isInteger(value) || value < PARTS_ICON_MIN || value > PARTS_ICON_MAX) {
           return { error: `partsIconSize must be a whole number from ${PARTS_ICON_MIN} to ${PARTS_ICON_MAX}` };
