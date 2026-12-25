@@ -10,11 +10,14 @@ import type Konva from 'konva';
 import type { PartWire } from '../../api';
 import { hdPacksOnlyFrom } from '../../admin/tabs/HdPacksAdmin';
 import { measuredPicture } from '@cld/parts-catalog/browser';
+import { ExportImageDialog, type ExportHandle } from '../../editor/ExportImageDialog';
+import { makeRegionThumbnail } from '../../editor/moduleThumbnail';
+import { forgetSprite, loadSprite } from '../../editor/render/spriteCache';
 import { HdPacksSettings } from '../../settings/HdPacksSettings';
 import { SettingsContent } from '../../settings/SettingsPage';
 import { PrefsContext, type PrefsContextValue } from '../../theme/PrefsProvider';
 import { DEFAULT_PREFERENCES, sanitizePreferences, type Preferences } from '../../theme/theme';
-import { _resetHdPicturesForTests, hdLevelsOf, hdPicturesFor, hdSceneFunc, hdUrlOf, levelFor, setHdPictures, type HdPack } from '../hdPictures';
+import { _resetHdPicturesForTests, hdLevelsOf, hdPicturesFor, hdPicturesReady, hdRetryDelay, hdSceneFunc, hdUrlOf, levelFor, setHdPictures, withOwnPictures, type HdPack } from '../hdPictures';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -23,7 +26,10 @@ const TOWN: HdPack = { id: 'hd-town', name: 'Town HD', parent: 'Town', version: 
 const part = (over: Partial<PartWire> = {}): PartWire =>
   ({ key: '2865.8', partNumber: '2865', source: 'bundled', customPartId: null, spritePath: 'Track/2865.8.gif', pxPerStud: 8, spriteSize: { w: 136, h: 64 }, hullPts: [], ...over }) as PartWire;
 
-let images: { onload: (() => void) | null; src: string }[] = [];
+let images: { onload: (() => void) | null; onerror: (() => void) | null; src: string }[] = [];
+const settle = async () => {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+};
 const drawn: unknown[][] = [];
 beforeEach(() => {
   images = [];
@@ -76,8 +82,7 @@ describe('drawing', () => {
     expect(hdLevelsOf(p)).toBeNull();
     expect(images).toHaveLength(1);
     images[0]!.onload!();
-    await Promise.resolve();
-    await Promise.resolve();
+    await settle();
     const hd = hdLevelsOf(p)!;
     expect([hd.at8, hd.at16].map((c) => [(c as HTMLCanvasElement).width, (c as HTMLCanvasElement).height])).toEqual([[136, 64], [272, 128]]);
     expect(levelFor(hd, 0.1)).toBe(hd.at8);
@@ -94,6 +99,148 @@ describe('drawing', () => {
     // Nothing the layout is made with has changed.
     expect(p).toEqual(part());
     expect(measuredPicture(p)).toEqual(size);
+  });
+});
+
+describe('loading', () => {
+  const on = (packs: HdPack[] = [TRACK]) => setHdPictures(hdPicturesFor(packs, packs.map((p) => p.id)));
+  afterEach(() => vi.useRealTimers());
+
+  it('waits before asking again for a picture that didn’t come, longer each time', async () => {
+    vi.useFakeTimers();
+    on();
+    const redraw = () => {
+      for (let i = 0; i < 100; i++) expect(hdLevelsOf(part())).toBeNull();
+    };
+    redraw();
+    images[0]!.onerror!();
+    await settle();
+    redraw(); // panning a big layout comes by here again and again
+    expect(images).toHaveLength(1);
+    vi.advanceTimersByTime(hdRetryDelay(1) - 1);
+    redraw();
+    expect(images).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    redraw();
+    expect(images).toHaveLength(2);
+    images[1]!.onerror!();
+    await settle();
+    vi.advanceTimersByTime(hdRetryDelay(1));
+    redraw();
+    expect(images).toHaveLength(2);
+    vi.advanceTimersByTime(hdRetryDelay(2));
+    redraw();
+    expect(images).toHaveLength(3);
+    images[2]!.onload!();
+    await settle();
+    expect(hdLevelsOf(part())).not.toBeNull();
+    expect(hdRetryDelay(20)).toBe(300_000);
+  });
+
+  it('lets go of the pictures of a pack switched off or updated, one still loading too', async () => {
+    on();
+    hdLevelsOf(part());
+    images[0]!.onload!();
+    await settle();
+    const url = images[0]!.src;
+    expect(hdLevelsOf(part())!.full).toBe(images[0]);
+    on([]);
+    // The cache would answer with the same image; a new one is asked for.
+    expect(await Promise.race([loadSprite(url), Promise.resolve('gone')])).toBe('gone');
+    forgetSprite(url);
+    on([{ ...TRACK, hash: 'new' }]);
+    expect(hdLevelsOf(part())).toBeNull();
+    const late = images.at(-1)!;
+    expect(late.src).toContain('/new/');
+    on([]);
+    late.onload!();
+    await settle();
+    const before = images.length;
+    on([{ ...TRACK, hash: 'new' }]);
+    expect(hdLevelsOf(part())).toBeNull();
+    expect(images).toHaveLength(before + 1);
+  });
+
+  it('an export waits for the pictures, those off screen too, but not for ever', async () => {
+    vi.useFakeTimers();
+    const wait = (parts: PartWire[]) => {
+      const w = { done: false };
+      void hdPicturesReady(() => parts, 5000).then(() => (w.done = true));
+      return w;
+    };
+    // The list of packs hasn't come: right after opening.
+    setHdPictures(new Map(), { listPending: true });
+    const a = wait([part()]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(a.done).toBe(false);
+    on();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(images).toHaveLength(1); // nobody had drawn the part yet
+    expect(a.done).toBe(false);
+    images[0]!.onload!();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(a.done).toBe(true);
+    expect(hdLevelsOf(part())).not.toBeNull();
+    // One that fails is left to the part's own picture; one that never comes is too, at the limit.
+    on([TRACK, TOWN]);
+    const b = wait([part(), part({ key: '10184-1.car' }), part({ key: '10184-1.car' })]);
+    await vi.advanceTimersByTimeAsync(1);
+    images.at(-1)!.onerror!();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(b.done).toBe(true);
+    const c = wait([part({ key: 'a b.1' })]);
+    await vi.advanceTimersByTimeAsync(4990);
+    expect(c.done).toBe(false);
+    await vi.advanceTimersByTimeAsync(20);
+    expect(c.done).toBe(true);
+  });
+
+  it('a picture kept for everyone is drawn with the parts’ own', async () => {
+    on();
+    hdLevelsOf(part());
+    images[0]!.onload!();
+    await settle();
+    const hd = hdLevelsOf(part())!;
+    const calls: unknown[] = [];
+    const ctx = { _context: { getTransform: () => ({ a: 4, b: 0 }), drawImage: (i: unknown) => calls.push(i) } } as unknown as Konva.Context;
+    const shape = { width: () => 136, height: () => 64, image: () => 'own' } as unknown as Konva.Shape;
+    withOwnPictures(() => hdSceneFunc(hd)(ctx, shape));
+    hdSceneFunc(hd)(ctx, shape);
+    expect(calls).toEqual(['own', hd.full]);
+  });
+});
+
+describe('Export and print', () => {
+  it('draw only when the pictures are ready', async () => {
+    const box = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(box);
+    const order: string[] = [];
+    let ready = () => {};
+    const handle = {
+      render: () => (order.push('drawn'), null),
+      sceneSize: () => ({ width: 800, height: 400 }),
+      region: () => ({ x: 0, y: 0, width: 100, height: 50 }),
+      picturesReady: () => new Promise<void>((r) => (ready = () => (order.push('ready'), r()))),
+    } as unknown as ExportHandle;
+    await act(async () => root.render(h(ExportImageDialog, { layoutTitle: 'L', exportImageRef: { current: handle }, onClose: () => {} })));
+    const press = (name: string) => act(async () => [...box.querySelectorAll('button')].find((b) => b.textContent === name)!.click());
+    for (const [mode, go] of [['Export Image', /^(Export|Save|Download)/], ['PDF (A3)', /PDF$|^(Export|Save|Download)/]] as const) {
+      await press(mode);
+      order.length = 0;
+      const button = [...box.querySelectorAll('button')].filter((b) => go.test(b.textContent ?? '') && b.textContent !== 'Export Image').at(-1)!;
+      await act(async () => button.click());
+      expect(order, mode).toEqual([]);
+      await act(async () => ready());
+      expect(order, mode).toEqual(['ready', 'drawn']);
+    }
+    await act(async () => root.unmount());
+    box.remove();
+  });
+
+  it('a module’s or a card’s picture asks for the parts’ own', async () => {
+    const renderPicture = vi.fn(async () => null);
+    await makeRegionThumbnail({ renderPicture } as unknown as ExportHandle, { x: 0, y: 0, width: 10, height: 10 });
+    expect(renderPicture).toHaveBeenCalledWith(expect.anything(), expect.anything(), { ownPictures: true });
   });
 });
 

@@ -68,7 +68,11 @@ export interface ExportHandle {
   renderPicture?: (
     spec: import('./savedViews').PictureSpec,
     size: { width: number; height: number },
+    /** `ownPictures`: without HD pictures, for a picture that's kept for everyone. */
+    opts?: { ownPictures?: boolean },
   ) => Promise<HTMLCanvasElement | null>;
+  /** Waits (not for ever) until the parts' HD pictures are here: before `render`, which draws what there is. */
+  picturesReady?: () => Promise<void>;
 }
 
 /** Print-page resolution for the PDF image (the page is A3). */
@@ -155,6 +159,7 @@ export function ExportImageDialog({ layoutTitle, exportImageRef, onClose }: Prop
         flushSync(() => useEditorStore.setState({ showElectricCircuits: electric }));
         await new Promise((r) => requestAnimationFrame(() => r(null)));
       }
+      await handle.picturesReady?.();
       const jpeg = format === 'jpeg';
       const result = handle.render({
         pixelRatio: 1,
@@ -225,6 +230,7 @@ export function ExportImageDialog({ layoutTitle, exportImageRef, onClose }: Prop
       // URL), not a long data: string.
       const pr = printPixelRatio(dpi);
       setProgress({ done: 0, total });
+      await handle.picturesReady?.();
       for (const t of tiling.tiles) {
         if (cancelPrint.current || win.closed) {
           freeUrls();
@@ -262,12 +268,13 @@ export function ExportImageDialog({ layoutTitle, exportImageRef, onClose }: Prop
     }
   }
 
-  function doExportPdf() {
+  async function doExportPdf() {
     const handle = exportImageRef.current;
     if (!handle || !region) { setError('The map is empty.'); return; }
     setExporting(true);
     setError('');
     try {
+      await handle.picturesReady?.();
       const layout = pdfPageLayout(region);
       const size = {
         width: Math.max(1, Math.round((layout.imageMm.w / 25.4) * PDF_DPI)),
@@ -541,7 +548,7 @@ export function ExportImageDialog({ layoutTitle, exportImageRef, onClose }: Prop
             Cancel
           </button>
           <button
-            onClick={mode === 'image' ? () => void doExportImage() : mode === 'print' ? () => void doTiledPrint() : doExportPdf}
+            onClick={mode === 'image' ? () => void doExportImage() : mode === 'print' ? () => void doTiledPrint() : () => void doExportPdf()}
             disabled={exporting || (mode === 'image' && !sizeValid)}
             className="rounded-lg bg-accent px-3 py-1.5 text-xs text-accent-ink hover:bg-accent-hover disabled:opacity-50"
           >

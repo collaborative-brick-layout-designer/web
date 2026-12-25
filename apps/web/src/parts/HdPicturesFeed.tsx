@@ -15,7 +15,9 @@ export function useHdPacks(enabled = true) {
 export function HdPicturesFeed() {
   const on = usePreferences().prefs.hdPacks;
   // Nobody who has none on asks for the list here.
-  const packs = useHdPacks(!!on?.length).data?.packs;
-  useEffect(() => setHdPictures(hdPicturesFor(packs, on)), [packs, on]);
+  const list = useHdPacks(!!on?.length);
+  const packs = list.data?.packs;
+  const listPending = list.isLoading;
+  useEffect(() => setHdPictures(hdPicturesFor(packs, on), { listPending }), [packs, on, listPending]);
   return null;
 }

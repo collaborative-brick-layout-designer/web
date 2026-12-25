@@ -11,7 +11,7 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import type Konva from 'konva';
 import type { PartWire } from '../api';
-import { loadSprite } from '../editor/render/spriteCache';
+import { forgetSprite, loadSprite } from '../editor/render/spriteCache';
 
 /** One pack as the server lists it (GET /api/parts/hd-packs). */
 export interface HdPack {
@@ -36,8 +36,17 @@ const HD_SCALE = 4;
 
 /** Part key -> its HD picture's address, for the packs that are on. */
 let shown: ReadonlyMap<string, string> = new Map();
+/** Their addresses. */
+let shownUrls: ReadonlySet<string> = new Set();
+/** Packs are on, but the server's list of them hasn't come yet. */
+let listPending = false;
 const levels = new Map<string, HdLevels>();
-const wanted = new Set<string>();
+/** Being loaded; each settles when it has come or failed, and never rejects. */
+const loading = new Map<string, Promise<void>>();
+/** Pictures that didn't come: how often, and when to ask again. */
+const failed = new Map<string, { times: number; retryAt: number }>();
+/** While above 0 every part draws its own picture (withOwnPictures). */
+let paused = 0;
 const listeners = new Map<string, Set<() => void>>();
 
 export function hdPictureUrl(pack: Pick<HdPack, 'id' | 'hash'>, file: string): string {
@@ -55,10 +64,21 @@ export function hdPicturesFor(packs: readonly HdPack[] | undefined, on: readonly
 }
 
 /** Switches to these pictures; the parts that change are drawn again. */
-export function setHdPictures(next: ReadonlyMap<string, string>): void {
+export function setHdPictures(next: ReadonlyMap<string, string>, opts: { listPending?: boolean } = {}): void {
   const before = shown;
   shown = next;
+  shownUrls = new Set(next.values());
+  listPending = opts.listPending === true;
+  // Those of a pack switched off, removed or updated are let go: a full
+  // picture takes up to a hundred MB while it's drawn close.
+  for (const url of [...levels.keys(), ...failed.keys()]) if (!shownUrls.has(url)) drop(url);
   for (const [key, set] of [...listeners]) if (before.get(key) !== next.get(key)) for (const l of [...set]) l();
+}
+
+function drop(url: string): void {
+  levels.delete(url);
+  failed.delete(url);
+  forgetSprite(url);
 }
 
 /** The part's key when it can have an HD picture: a library's own part, never one somebody uploaded. */
@@ -95,20 +115,71 @@ export function hdLevelsOf(part: PartWire | undefined | null): HdLevels | null {
   if (!url) return null;
   const have = levels.get(url);
   if (have) return have;
-  if (!wanted.has(url)) {
-    wanted.add(url);
-    loadSprite(url).then(
-      (img) => {
-        const made = levelsOf(img);
-        if (!made) return;
-        levels.set(url, made);
-        if (shown.get(key) === url) for (const l of [...(listeners.get(key) ?? [])]) l();
-      },
-      // It keeps its own picture; the next look asks again.
-      () => wanted.delete(url),
-    );
-  }
+  if (!loading.has(url) && (failed.get(url)?.retryAt ?? 0) <= Date.now()) load(key, url);
   return null;
+}
+
+/** The wait before a picture that didn't come is asked for again: 10 s, then twice as long each time, up to 5 minutes. */
+export const hdRetryDelay = (times: number): number => Math.min(300_000, 10_000 * 2 ** (times - 1));
+
+function load(key: string, url: string): void {
+  const done = loadSprite(url)
+    .then((img) => {
+      if (!shownUrls.has(url)) return drop(url); // switched off meanwhile
+      const made = levelsOf(img);
+      if (!made) throw new Error('no canvas');
+      failed.delete(url);
+      levels.set(url, made);
+      if (shown.get(key) === url) for (const l of [...(listeners.get(key) ?? [])]) l();
+    })
+    .catch(() => {
+      // The part keeps its own picture. Every redraw comes by here: without a
+      // pause a big layout would ask again and again.
+      forgetSprite(url);
+      if (!shownUrls.has(url)) return;
+      const times = (failed.get(url)?.times ?? 0) + 1;
+      failed.set(url, { times, retryAt: Date.now() + hdRetryDelay(times) });
+    })
+    .finally(() => loading.delete(url));
+  loading.set(url, done);
+}
+
+/**
+ * Waits until these parts' HD pictures can be drawn, so an exported, printed
+ * or shared picture isn't a mix of them and the parts' own. One that fails,
+ * or takes longer than `timeoutMs` in all, is left to the part's own picture.
+ */
+export async function hdPicturesReady(parts: () => Iterable<PartWire | undefined>, timeoutMs = 15_000): Promise<void> {
+  const end = Date.now() + timeoutMs;
+  while (listPending && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+  if (shown.size === 0) return;
+  const waiting = new Set<Promise<void>>();
+  for (const part of parts()) {
+    if (hdLevelsOf(part)) continue;
+    const url = hdUrlOf(part);
+    const one = url ? loading.get(url) : undefined;
+    if (one) waiting.add(one);
+  }
+  if (waiting.size > 0) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([Promise.all(waiting), new Promise((r) => (timer = setTimeout(r, Math.max(0, end - Date.now()))))]);
+    clearTimeout(timer);
+  }
+  // The parts on the map take them over (useHdLevels) before the next draw.
+  await new Promise((r) => setTimeout(r, 0));
+}
+
+/**
+ * Draws with the parts' own pictures, whatever is on: for a picture that is
+ * kept on the server for everyone (a module's, a layout's card).
+ */
+export function withOwnPictures<T>(draw: () => T): T {
+  paused++;
+  try {
+    return draw();
+  } finally {
+    paused--;
+  }
 }
 
 /** `hdLevelsOf`, kept up to date: for a part on the map. */
@@ -151,6 +222,11 @@ export function levelFor(hd: HdLevels, scale: number): CanvasImageSource {
 export function hdSceneFunc(hd: HdLevels): (ctx: Konva.Context, shape: Konva.Shape) => void {
   return (ctx, shape) => {
     const c = ctx._context;
+    if (paused > 0) {
+      const own = (shape as Konva.Image).image();
+      if (own) c.drawImage(own, 0, 0, shape.width(), shape.height());
+      return;
+    }
     const m = c.getTransform();
     c.drawImage(levelFor(hd, Math.hypot(m.a, m.b)), 0, 0, shape.width(), shape.height());
   };
@@ -160,5 +236,6 @@ export function hdSceneFunc(hd: HdLevels): (ctx: Konva.Context, shape: Konva.Sha
 export function _resetHdPicturesForTests(): void {
   setHdPictures(new Map());
   levels.clear();
-  wanted.clear();
+  loading.clear();
+  failed.clear();
 }

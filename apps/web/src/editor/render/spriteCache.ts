@@ -27,6 +27,12 @@ export function loadSprite(url: string): Promise<HTMLImageElement> {
   return promise;
 }
 
+/** Lets go of a loaded picture nothing draws any more (an HD pack switched off, or updated). */
+export function forgetSprite(url: string): void {
+  cache.delete(url);
+  ready.delete(url);
+}
+
 /** Synchronous lookup for already-loaded sprites; returns null on miss. */
 const ready = new Map<string, HTMLImageElement>();
 export function getSpriteSync(url: string): HTMLImageElement | null {
