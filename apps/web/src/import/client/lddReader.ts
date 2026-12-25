@@ -146,6 +146,30 @@ const VERSION4_SHIFTS = new Map<string, [number, number]>([
   ['3788', [39, 0]],
 ]);
 /**
+ * Version 5 with a brick set up to and including `lastSet`: these parts' own
+ * zero moved since, along Y (up) and Z, and two of them lean about X now.
+ */
+const VERSION5_SHIFTS = new Map([
+  ['32059', { lastSet: 68, angle: 0, y: 0, z: -0.4 }],
+  ['30249', { lastSet: 68, angle: 0, y: 0, z: -0.4 }],
+  ['3896', { lastSet: 279, angle: 0, y: 0.96, z: 0 }],
+  ['6088', { lastSet: 279, angle: 0, y: 0.105, z: 0 }],
+  ['6131', { lastSet: 279, angle: 15, y: 0.367, z: 0.097 }],
+  ['30105', { lastSet: 279, angle: 0, y: -0.11, z: 0 }],
+  ['30114', { lastSet: 279, angle: 0, y: 0.174, z: 0 }],
+  ['30124', { lastSet: 279, angle: 0, y: 0.1285, z: 0 }],
+  ['30138', { lastSet: 279, angle: 0, y: 0.204, z: 0 }],
+  ['30167', { lastSet: 279, angle: 0, y: 0.239, z: 0 }],
+  ['30172', { lastSet: 279, angle: 9, y: 0.193, z: 0.05 }],
+  ['30273', { lastSet: 279, angle: 0, y: 0.96, z: 0 }],
+  ['30325', { lastSet: 279, angle: 0, y: 0.263, z: 0 }],
+  ['30408', { lastSet: 279, angle: 0, y: 0.27, z: 0 }],
+  ['40238', { lastSet: 279, angle: 0, y: 0.17, z: 0 }],
+  ['71966', { lastSet: 279, angle: 0, y: 0.128, z: 0 }],
+  ['85945', { lastSet: 279, angle: 0, y: 0.14, z: 0.002 }],
+  ['87556', { lastSet: 279, angle: 0, y: -0.054, z: 0 }],
+]);
+/**
  * Parts that got a new number, whatever version the file is in: LDD's bricks
  * have no shape under the old one.
  */
@@ -329,6 +353,11 @@ export async function readLDD(name: string, bytes: Uint8Array): Promise<LDrawRea
           if (!last.xform?.ok) last.xform = readBone(t.attrs);
         }
       }
+    }
+    for (const p of parts) {
+      const number = p.designID || designID;
+      const s = VERSION5_SHIFTS.get(RENUMBERED.get(number) ?? number);
+      if (p.xform && s && brickSet[0] > 0 && (brickSet[0] < s.lastSet || (brickSet[0] === s.lastSet && brickSet[1] === 0))) p.xform = within(p.xform, turned(1, 0, 0, s.angle, 0, s.y, s.z));
     }
     let placed = parts;
     const assembly = parts.length > 1 && parts.every((p) => p.designID !== '');
