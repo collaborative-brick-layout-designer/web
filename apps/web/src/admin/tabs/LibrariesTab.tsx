@@ -2,10 +2,16 @@
 
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { MAX_PART_ZIP_BYTES } from '@cld/parts-catalog/browser';
 import { api, toBase64, type PartLibrary, type RemotePackage } from '../../api';
 import { confirmDelete, toastDeleted, toastFailed } from '../../ui/ConfirmDialog';
 import { HdPacksAdmin, hdPacksOnlyFrom, useAdminHdPacks } from './HdPacksAdmin';
 import { Loading, Td, Th } from './shared';
+
+/** Said before sending a zip that's too big, and when the server (or what's in front of it) refuses one. */
+export const PART_ZIP_TOO_BIG =
+  `The zip can be at most ${MAX_PART_ZIP_BYTES / 1e6} MB from this computer. A bigger one can come from a web address instead. ` +
+  'Or, for HD pictures, unzip it on the server into a folder with the pack’s id (like hd-train) in PARTS_DIR/hd-packs, then press Reload parts.';
 
 const KNOWN_SOURCES = [
   {
@@ -264,6 +270,8 @@ export function PartLibrariesTab() {
       } else {
         const zipFile = zipRef.current?.files?.[0];
         if (!zipFile) { setManualErr('Pick a zip file.'); return; }
+        // Before it's read and sent: a bigger one would be refused after the whole upload.
+        if (zipFile.size > MAX_PART_ZIP_BYTES) { setManualErr(PART_ZIP_TOO_BIG); return; }
         const zipBase64 = toBase64(new Uint8Array(await zipFile.arrayBuffer()));
         installed = await api.admin.installPartLibrary({ name, slug, zipBase64, defaultEnabled: manualForm.defaultEnabled });
       }
@@ -273,7 +281,9 @@ export function PartLibrariesTab() {
       if ('hdPack' in installed) setManualDone(`${installed.hdPack.name} is ${installed.hdPack.updated ? 'updated' : 'installed'}. Everyone can turn it on in Settings › HD pictures.`);
       invalidateLibraries();
     } catch (err: unknown) {
-      setManualErr(err instanceof Error ? err.message : 'Install failed');
+      // Also when something in front of the server takes less.
+      if ((err as { status?: number } | null)?.status === 413) setManualErr(PART_ZIP_TOO_BIG);
+      else setManualErr(err instanceof Error ? err.message : 'Install failed');
     } finally {
       setManualInstalling(false);
     }
@@ -549,9 +559,10 @@ export function PartLibrariesTab() {
                 ) : (
                   <label className="flex flex-col gap-1 text-xs text-muted sm:col-span-2">
                     Zip file
-                    <input ref={zipRef} type="file" accept=".zip,application/zip" required className="text-neutral-300" />
+                    <input ref={zipRef} type="file" accept=".zip,application/zip" required aria-describedby="part-zip-size" className="text-neutral-300" />
                   </label>
                 )}
+                {manualMode === 'upload' && <p id="part-zip-size" className="text-xs text-muted sm:col-span-2">Up to {MAX_PART_ZIP_BYTES / 1e6} MB.</p>}
                 <label className="flex items-center gap-2 text-xs text-muted sm:col-span-2">
                   <input
                     type="checkbox"

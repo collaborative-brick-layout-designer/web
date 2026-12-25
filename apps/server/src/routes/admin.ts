@@ -14,6 +14,7 @@ import { mkdir, rm, readdir } from 'node:fs/promises';
 import { join, resolve, extname } from 'node:path';
 import { db, schema } from '../db/index.js';
 import { closeGoneRequests } from '../notifications/notify.js';
+import { PART_ZIP_BODY_LIMIT } from '@cld/parts-catalog';
 import { attachUser, requireGlobalAdmin } from '../auth/cookie.js';
 import { hdPacks, removeHdPacksWithoutParts } from '../hdPacks/packs.js';
 import { HdPackRefused, looksLikeHdPack, readHdPackZip } from '../hdPacks/zip.js';
@@ -86,9 +87,6 @@ function clampOffset(raw: string | undefined): number {
   // Past what SQLite holds (a 64-bit integer) it refused the query with a 500.
   return Number.isFinite(n) && n >= 0 ? Math.min(n, Number.MAX_SAFE_INTEGER) : 0;
 }
-
-/** `POST /api/admin/part-libraries`: README's table of request body sizes says the same. */
-export const PART_ZIP_BODY_LIMIT = 48 * 1024 * 1024;
 
 export async function adminRoutes(app: FastifyInstance): Promise<void> {
   // -----------------------------------------------------------------

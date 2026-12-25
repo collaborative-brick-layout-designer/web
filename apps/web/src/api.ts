@@ -382,7 +382,7 @@ async function post<T>(path: string, body?: unknown): Promise<T> {
     init.body = JSON.stringify(body);
   }
   const res = await reach(fetch(path, init));
-  if (!res.ok) throw new Error(await friendlyErrorMessage(res, 'POST', path));
+  if (!res.ok) throw Object.assign(new Error(await friendlyErrorMessage(res, 'POST', path)), { status: res.status });
   noteWrite('POST', path);
   return res.json() as Promise<T>;
 }

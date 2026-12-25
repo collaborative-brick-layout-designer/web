@@ -13,6 +13,8 @@ const download = vi.fn(async () => {
   return { id: 'x', slug: 'bluebrickparts-default', partCount: 1200 };
 });
 
+const install = vi.fn(async (): Promise<unknown> => ({ id: 'x', slug: 'p', partCount: 1 }));
+
 function lib(slug: string, partCount: number): PartLibrary {
   return { id: slug, name: slug, slug, sourceUrl: null, partCount, defaultEnabled: true, locked: slug === 'bluebrickparts', installedAt: 1, updatedAt: 1, diskPath: '/p' } as PartLibrary;
 }
@@ -23,11 +25,15 @@ vi.mock('../../../api', () => ({
       partLibraries: async () => ({ ...state }),
       downloadPartLibrary: (...a: unknown[]) => download(...(a as [])),
       installBaseLibrary: async () => ({}),
+      hdPacks: async () => ({ installed: [], offers: [], listFailed: false }),
+      installPartLibrary: (...a: unknown[]) => install(...(a as [])),
     },
   },
+  toBase64: () => 'AAAA',
 }));
 
-import { PartLibrariesTab, PartsSetupCard, slugFromName } from '../LibrariesTab';
+import { MAX_PART_ZIP_BYTES, PART_ZIP_BODY_LIMIT } from '@cld/parts-catalog/browser';
+import { PART_ZIP_TOO_BIG, PartLibrariesTab, PartsSetupCard, slugFromName } from '../LibrariesTab';
 
 const wrap = (ui: React.ReactNode) => render(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>);
 
@@ -58,6 +64,38 @@ describe('parts setup', () => {
     const { container } = wrap(<PartsSetupCard />);
     await new Promise((r) => setTimeout(r, 20));
     expect(container.textContent).toBe('');
+  });
+
+  it('says a zip is too big before sending it, and the same when the server refuses one', async () => {
+    expect(PART_ZIP_TOO_BIG).toContain('at most 36 MB');
+    expect(PART_ZIP_TOO_BIG).toContain('Reload parts');
+    // What the browser lets through fits the request the server reads.
+    expect(Math.ceil(MAX_PART_ZIP_BYTES / 3) * 4 + 64 * 1024).toBeLessThan(PART_ZIP_BODY_LIMIT);
+    install.mockClear();
+    wrap(<PartLibrariesTab />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Upload a zip' }));
+    fireEvent.change(screen.getByLabelText('Pack name'), { target: { value: 'Town HD' } });
+    const pick = (size: number) => {
+      const file = new File(['x'], 'town.zip', { type: 'application/zip' });
+      Object.defineProperty(file, 'size', { value: size });
+      Object.defineProperty(file, 'arrayBuffer', { value: async () => new ArrayBuffer(1) });
+      const input = screen.getByLabelText('Zip file');
+      fireEvent.change(input, { target: { files: [file] } });
+      fireEvent.submit(input.closest('form')!);
+    };
+    pick(MAX_PART_ZIP_BYTES + 1);
+    expect(await screen.findByText(PART_ZIP_TOO_BIG)).toBeTruthy();
+    expect(install).not.toHaveBeenCalled();
+    install.mockRejectedValueOnce(Object.assign(new Error('That file is too large.'), { status: 413 }));
+    pick(MAX_PART_ZIP_BYTES);
+    await waitFor(() => expect(install).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(PART_ZIP_TOO_BIG)).toBeTruthy();
+    // Any other refusal keeps its own words.
+    install.mockRejectedValueOnce(Object.assign(new Error('Track HD has pictures for the Track parts.'), { status: 422 }));
+    pick(1000);
+    expect(await screen.findByText(/Track HD has pictures/)).toBeTruthy();
+    expect(screen.queryByText(PART_ZIP_TOO_BIG)).toBeNull();
+    cleanup();
   });
 
   it('offers Register on-disk library only when the parts folder has parts', async () => {
