@@ -170,7 +170,7 @@ import { brickDrag } from './brickDrag';
 import { cloneGroups, expandSet, expandToGroups, findLooseSets, findSetModules, setsAgainNotice, groupChain, selectedSet, setAnchorOrder, subpartOf, ungroupState } from './sets';
 import { applySetUpdate, copyPlacedSets, findSetUpdates, linksByAnchor, placedSetLink, trackedSet, updateForSelection, writePlacedSets, type SetUpdate } from './setUpdates';
 import { SetUpdatesBar } from './SetUpdatesBar';
-import type { Group as BrickGroup } from '@cld/model';
+import type { Group as BrickGroup, Layer as MapSheet } from '@cld/model';
 import { TextDialog, type TextDialogResult } from './TextDialog';
 import { UsedPartsPanel } from './UsedPartsPanel';
 import { hasClipboardBricks, pasteOffset, pasteTarget, readClipboardStatus, writeBricksToClipboard, type ClipboardEntry, type SystemClipboard } from './clipboard';
@@ -5083,7 +5083,7 @@ function Canvas({
   }
 
   /** The parts these sheets draw, off screen too, and the trains' cars. */
-  function* partsShown(layers: NonNullable<typeof map>['layers']): Generator<PartWire | undefined> {
+  function* partsShown(layers: readonly MapSheet[]): Generator<PartWire | undefined> {
     for (const l of layers) {
       if (l.type === 'brick' && l.visible) for (const b of l.bricks) yield partsByKey.get(b.partNumber.toLowerCase());
     }
