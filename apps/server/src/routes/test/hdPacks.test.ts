@@ -10,7 +10,7 @@ import { crc32, deflateSync } from 'node:zlib';
 import Fastify, { type FastifyInstance } from 'fastify';
 import cookie from '@fastify/cookie';
 import { eq } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { attachUser } from '../../auth/cookie.js';
 import { env } from '../../env.js';
 import { downloadHdPack, listedHdPacks, setHdPacksAddress } from '../../hdPacks/list.js';
@@ -322,6 +322,35 @@ describe('HD packs', () => {
     list = [{ ...entry, size: 10 }];
     await expect(downloadHdPack('hd-track', fake)).rejects.toThrow(/bigger/);
     await expect(downloadHdPack('hd-gone', fake)).rejects.toThrow(/isn’t on the list/);
+  });
+
+  it('waits only so long for the list, and reads no more of it than it may be', async () => {
+    setHdPacksAddress('https://packs.example/hd');
+    const asked: { max: number; signal: AbortSignal }[] = [];
+    const timeouts: number[] = [];
+    const real = AbortSignal.timeout.bind(AbortSignal);
+    const spy = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => (timeouts.push(ms), real(ms)));
+    try {
+      await listedHdPacks(async (_url, init) => {
+        asked.push({ max: init.maxBytes, signal: init.signal });
+        return new Response(JSON.stringify({ format: 1, packs: [] }));
+      });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.max).toBe(4 * 1024 * 1024);
+    expect(timeouts).toEqual([10_000]);
+  });
+
+  it('shows what is installed when the list doesn’t come', async () => {
+    expect((await upload(TRACK())).statusCode).toBe(201);
+    setHdPacksAddress('https://127.0.0.1/hd'); // safeFetch refuses it at once
+    const res = await call('GET', '/api/admin/hd-packs');
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ listFailed: true, offers: [], installed: [{ id: 'hd-track' }] });
+    expect((await call('POST', '/api/admin/hd-packs/hd-track/install')).statusCode).toBe(502);
+    expect((await call('GET', '/api/parts/hd-packs')).json().packs).toHaveLength(1);
   });
 
   it('takes a big pack from an admin, and doesn’t read one from anybody else', async () => {

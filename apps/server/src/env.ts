@@ -66,6 +66,9 @@ export const env = {
   publicUrl: process.env.PUBLIC_URL ?? 'http://localhost:3000',
   cookieSecure: bool(process.env.COOKIE_SECURE, process.env.NODE_ENV === 'production'),
   partsDir: process.env.PARTS_DIR ?? './data/parts',
+  // Where Admin › Parts library looks for HD packs (hdPacks/list.ts); empty:
+  // it doesn't look, for a server without internet and for tests.
+  hdPacksUrl: (process.env.HD_PACKS_URL ?? 'https://github.com/collaborative-brick-layout-designer/hd-packs/releases/latest/download/').trim(),
   trustProxy: parseTrustProxy(process.env.TRUST_PROXY),
   // Usage limits are switched on and off in Admin › Settings. LIMITS_ENFORCE
   // (on/off) forces it either way from the server's own settings and wins

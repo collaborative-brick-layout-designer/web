@@ -119,6 +119,7 @@ jobs:
       PUBLIC_URL: http://localhost:5173
       # Test accounts are minutes old; without these the "one club in an
       # account's first week" rule stops specs that make several clubs.
+      HD_PACKS_URL: '' # no test depends on GitHub
       LIMIT_NEW_ACCOUNT_CLUBS: '1000'
       LIMIT_CLUBS_PER_USER: '1000'
       PLAYWRIGHT_HTML_OPEN: never
