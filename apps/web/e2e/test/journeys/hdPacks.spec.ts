@@ -94,17 +94,21 @@ async function trackPack(page: Page): Promise<Buffer> {
   ]);
 }
 
-/** How many of the map's pixels are the pack's color. */
+/**
+ * How many of the map's pixels are the pack's color. It is mixed with what's
+ * under the track, whose sheet is a little see-through; without the pack the
+ * layout has no such green at all.
+ */
 const green = (page: Page) =>
-  page.evaluate(([r, g, b]) => {
+  page.evaluate(() => {
     let n = 0;
     for (const c of document.querySelectorAll<HTMLCanvasElement>('.konvajs-content canvas')) {
       if (!c.width || !c.height) continue;
       const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
-      for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i]! - r!) < 6 && Math.abs(d[i + 1]! - g!) < 6 && Math.abs(d[i + 2]! - b!) < 6 && d[i + 3]! > 200) n++;
+      for (let i = 0; i < d.length; i += 4) if (d[i]! < 90 && d[i + 1]! > 150 && d[i + 2]! < 110 && d[i + 3]! > 200) n++;
     }
     return n;
-  }, [...GREEN]);
+  });
 const showsHd = (page: Page) => expect.poll(() => green(page), { timeout: 20000 }).toBeGreaterThan(500);
 const showsOwn = (page: Page) => expect.poll(() => green(page), { timeout: 20000 }).toBeLessThan(50);
 
@@ -199,7 +203,7 @@ test('an HD pack: installed, turned on by one person, the open map shows it, the
           x.drawImage(img, 0, 0);
           const d = x.getImageData(0, 0, c.width, c.height).data;
           let n = 0;
-          for (let i = 0; i < d.length; i += 4) if (d[i]! < 20 && d[i + 1]! > 180 && d[i + 2]! < 20) n++;
+          for (let i = 0; i < d.length; i += 4) if (d[i]! < 90 && d[i + 1]! > 150 && d[i + 2]! < 110) n++;
           return n;
         }), { timeout: 20000 })
       .toBeGreaterThan(200);
@@ -248,7 +252,12 @@ test('memory and drawing on a big layout', async ({ page }) => {
   makeGlobalAdmin(ADMIN);
   const list = JSON.parse(readFileSync(join(dir!, 'hd-packs.json'), 'utf-8')) as { packs: { id: string; file: string }[] };
   for (const p of list.packs) {
-    const res = await page.request.post('/api/admin/part-libraries', { data: { name: p.id, slug: p.id, zipBase64: readFileSync(join(dir!, p.file)).toString('base64') } });
+    const install = () => page.request.post('/api/admin/part-libraries', { data: { name: p.id, slug: p.id, zipBase64: readFileSync(join(dir!, p.file)).toString('base64') } });
+    let res = await install();
+    if (res.status() === 429) {
+      await page.waitForTimeout(61_000); // ten a minute
+      res = await install();
+    }
     expect(res.status(), `${p.id}: ${await res.text()}`).toBe(201);
   }
   // Four copies of the layout, below each other: 3,760 parts.
