@@ -127,7 +127,8 @@ export async function hdPackRoutes(app: FastifyInstance): Promise<void> {
 
   app.post<{ Params: { id: string } }>( // codeql[js/missing-rate-limiting]
     '/api/admin/hd-packs/:id/install',
-    { config: { rateLimit: perPerson(10, '1 minute') } },
+    // As the parts' own Download Center: all the packs at once is more than ten.
+    { config: { rateLimit: perPerson(60, '1 minute') } },
     async (req, reply) => {
       const me = requireGlobalAdmin(req);
       if (!hdPacksAddress()) return reply.code(404).send({ error: 'not_found' });

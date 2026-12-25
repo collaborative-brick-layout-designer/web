@@ -2,9 +2,16 @@
 
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { MAX_PART_ZIP_BYTES } from '@cld/parts-catalog/browser';
 import { api, toBase64, type PartLibrary, type RemotePackage } from '../../api';
 import { confirmDelete, toastDeleted, toastFailed } from '../../ui/ConfirmDialog';
+import { HdPacksAdmin, hdPacksOnlyFrom, useAdminHdPacks } from './HdPacksAdmin';
 import { Loading, Td, Th } from './shared';
+
+/** Said before sending a zip that's too big, and when the server (or what's in front of it) refuses one. */
+export const PART_ZIP_TOO_BIG =
+  `The zip can be at most ${MAX_PART_ZIP_BYTES / 1e6} MB from this computer. A bigger one can come from a web address instead. ` +
+  'Or, for HD pictures, unzip it on the server into a folder with the pack’s id (like hd-train) in PARTS_DIR/hd-packs, then press Reload parts.';
 
 const KNOWN_SOURCES = [
   {
@@ -24,6 +31,8 @@ function invalidatePartQueries(qc: ReturnType<typeof useQueryClient>) {
   qc.invalidateQueries({ queryKey: ['parts-catalog'] });
   qc.invalidateQueries({ queryKey: ['custom-parts'] });
   qc.invalidateQueries({ queryKey: ['org-part-libraries'] });
+  qc.invalidateQueries({ queryKey: ['hd-packs'] });
+  qc.invalidateQueries({ queryKey: ['admin-hd-packs'] });
 }
 
 /** "Get the parts library": downloads BlueBrickParts from GitHub onto the server. */
@@ -240,32 +249,41 @@ export function PartLibrariesTab() {
   const [manualMode, setManualMode] = useState<'url' | 'upload'>('url');
   const [manualInstalling, setManualInstalling] = useState(false);
   const [manualErr, setManualErr] = useState('');
+  const [manualDone, setManualDone] = useState('');
+  const hdPacks = useAdminHdPacks().data;
   // The folder name follows the pack name until someone edits it.
   const [slugTouched, setSlugTouched] = useState(false);
 
   async function handleManualInstall(e: React.FormEvent) {
     e.preventDefault();
     setManualErr('');
+    setManualDone('');
     const name = manualForm.name.trim();
     const slug = manualForm.slug.trim();
     if (!name || !slug) { setManualErr('Give the pack a name.'); return; }
     setManualInstalling(true);
     try {
+      let installed;
       if (manualMode === 'url') {
         if (!manualForm.sourceUrl.trim()) { setManualErr('Paste the zip’s web address.'); return; }
-        await api.admin.installPartLibrary({ name, slug, sourceUrl: manualForm.sourceUrl.trim(), defaultEnabled: manualForm.defaultEnabled });
+        installed = await api.admin.installPartLibrary({ name, slug, sourceUrl: manualForm.sourceUrl.trim(), defaultEnabled: manualForm.defaultEnabled });
       } else {
         const zipFile = zipRef.current?.files?.[0];
         if (!zipFile) { setManualErr('Pick a zip file.'); return; }
+        // Before it's read and sent: a bigger one would be refused after the whole upload.
+        if (zipFile.size > MAX_PART_ZIP_BYTES) { setManualErr(PART_ZIP_TOO_BIG); return; }
         const zipBase64 = toBase64(new Uint8Array(await zipFile.arrayBuffer()));
-        await api.admin.installPartLibrary({ name, slug, zipBase64, defaultEnabled: manualForm.defaultEnabled });
+        installed = await api.admin.installPartLibrary({ name, slug, zipBase64, defaultEnabled: manualForm.defaultEnabled });
       }
       setManualForm({ name: '', slug: '', sourceUrl: '', defaultEnabled: false });
       setSlugTouched(false);
       if (zipRef.current) zipRef.current.value = '';
+      if ('hdPack' in installed) setManualDone(`${installed.hdPack.name} is ${installed.hdPack.updated ? 'updated' : 'installed'}. Everyone can turn it on in Settings › HD pictures.`);
       invalidateLibraries();
     } catch (err: unknown) {
-      setManualErr(err instanceof Error ? err.message : 'Install failed');
+      // Also when something in front of the server takes less.
+      if ((err as { status?: number } | null)?.status === 413) setManualErr(PART_ZIP_TOO_BIG);
+      else setManualErr(err instanceof Error ? err.message : 'Install failed');
     } finally {
       setManualInstalling(false);
     }
@@ -541,9 +559,10 @@ export function PartLibrariesTab() {
                 ) : (
                   <label className="flex flex-col gap-1 text-xs text-muted sm:col-span-2">
                     Zip file
-                    <input ref={zipRef} type="file" accept=".zip,application/zip" required className="text-neutral-300" />
+                    <input ref={zipRef} type="file" accept=".zip,application/zip" required aria-describedby="part-zip-size" className="text-neutral-300" />
                   </label>
                 )}
+                {manualMode === 'upload' && <p id="part-zip-size" className="text-xs text-muted sm:col-span-2">Up to {MAX_PART_ZIP_BYTES / 1e6} MB.</p>}
                 <label className="flex items-center gap-2 text-xs text-muted sm:col-span-2">
                   <input
                     type="checkbox"
@@ -555,6 +574,7 @@ export function PartLibrariesTab() {
                 </label>
               </div>
               {manualErr && <p className="text-xs text-danger">{manualErr}</p>}
+              {manualDone && <p role="status" className="text-xs text-emerald-400">{manualDone}</p>}
               <button
                 type="submit"
                 disabled={manualInstalling}
@@ -566,6 +586,8 @@ export function PartLibrariesTab() {
           </div>
         </div>
       </details>
+
+      <HdPacksAdmin />
 
       {/* ── Installed list ── */}
       <section>
@@ -651,8 +673,9 @@ export function PartLibrariesTab() {
                         {!lib.locked && (
                           <button
                             onClick={async () => {
+                              const hd = hdPacksOnlyFrom(lib.slug, hdPacks);
                               const ok = await confirmDelete(lib.name, {
-                                removes: 'The library and its parts folder are removed from the server’s disk.',
+                                removes: `The library and its parts folder are removed from the server’s disk.${hd.length ? ` Its HD pictures (${hd.join(', ')}) go with it.` : ''}`,
                                 keeps: 'Layouts that use its parts show placeholders in their place.',
                                 typeName: true,
                               });

@@ -43,6 +43,8 @@ export interface Preferences {
   connectionSnap?: SnapStrength;
   /** The unit lengths are shown in (feet and inches, metric or studs); absent until set, which means feet and inches. */
   lengthUnit?: LengthUnit;
+  /** The HD packs (sharper part pictures) switched on, by id; one the server doesn't have does nothing. */
+  hdPacks?: string[];
   /** Whether the people who run your clubs see roughly when you were last active; absent means yes. */
   shareLastActive?: boolean;
   /** Whether to email you when someone asks to join a club where your roles answer requests; absent means yes. */
@@ -186,6 +188,7 @@ export function sanitizePreferences(input: unknown): Preferences {
   }
   if (isSnapStrength(o.connectionSnap)) out.connectionSnap = o.connectionSnap;
   if ((LENGTH_UNITS as readonly unknown[]).includes(o.lengthUnit)) out.lengthUnit = o.lengthUnit as LengthUnit;
+  if (Array.isArray(o.hdPacks)) out.hdPacks = o.hdPacks.filter((id): id is string => typeof id === 'string').slice(0, 100);
   if (typeof o.shareLastActive === 'boolean') out.shareLastActive = o.shareLastActive;
   if (typeof o.emailJoinRequests === 'boolean') out.emailJoinRequests = o.emailJoinRequests;
   if (o.legoColor === null || isLegoColorId(o.legoColor)) out.legoColor = o.legoColor;

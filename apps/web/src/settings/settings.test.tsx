@@ -2,9 +2,18 @@
 // (Expert mode is skipped in this first round of the redesign).
 
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render as renderBare, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { SettingsContent } from './SettingsPage';
+
+/** As in the app: Settings asks the server which HD packs it has (none here). */
+function render(ui: ReactElement) {
+  const qc = new QueryClient();
+  qc.setQueryData(['hd-packs'], { packs: [] });
+  return renderBare(ui, { wrapper: ({ children }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider> });
+}
 
 describe('Settings', () => {
   it('offers the look, color, text size and help, without Expert mode', () => {

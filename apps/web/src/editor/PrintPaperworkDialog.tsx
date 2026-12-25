@@ -87,6 +87,7 @@ export function PrintPaperworkDialog({ view, session, layoutTitle, exportImageRe
         // Each job's map first (a file each), then the pages.
         const thumbs = new Map<string, string | null>();
         const handle = exportImageRef.current;
+        if (handle?.picturesReady) await handle.picturesReady();
         for (const list of switchLists(input)) {
           if (win.closed) return;
           const lines = view.spotLines.filter((l) => list.places.includes(l.place));

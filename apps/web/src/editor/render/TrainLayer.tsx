@@ -5,10 +5,11 @@
 // The head car's front gets a pointed nose, and each car its road number
 // when zoomed in. The desktop draws the same (src/rendering/SceneBuilderTrains.cpp).
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Circle, Group, Image as KonvaImage, Line, Rect, Text } from 'react-konva';
 import { loadOf, type PlacedTrain, type RollingStock, type Train } from '@cld/parts-catalog/browser';
 import { spriteUrlFor, type PartWire } from '../../api';
+import { hdSceneFunc, useHdLevels } from '../../parts/hdPictures';
 import { ensureSprite, getSpriteSync } from './spriteCache';
 
 const PX = 8;
@@ -39,6 +40,8 @@ function darker(hex: string): string {
 function PartSprite({ part, x, y, angle }: { part: PartWire; x: number; y: number; angle: number }) {
   const [, force] = useState(0);
   const url = spriteUrlFor(part);
+  const hd = useHdLevels(part);
+  const hdScene = useMemo(() => (hd ? hdSceneFunc(hd) : undefined), [hd]);
   useEffect(() => {
     let cancelled = false;
     ensureSprite(url)
@@ -52,7 +55,7 @@ function PartSprite({ part, x, y, angle }: { part: PartWire; x: number; y: numbe
   if (!img) return null;
   const w = (img.naturalWidth / part.pxPerStud) * PX;
   const h = (img.naturalHeight / part.pxPerStud) * PX;
-  return <KonvaImage image={img} x={x} y={y} width={w} height={h} offsetX={w / 2} offsetY={h / 2} rotation={angle} listening={false} />;
+  return <KonvaImage image={img} x={x} y={y} width={w} height={h} offsetX={w / 2} offsetY={h / 2} rotation={angle} listening={false} {...(hdScene ? { sceneFunc: hdScene } : {})} />;
 }
 
 export function TrainLayer({ trains, placed, stock, partsByKey, zoom, picked, name = 'trains' }: Props) {

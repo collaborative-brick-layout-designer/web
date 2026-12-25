@@ -90,7 +90,7 @@ export async function makeModuleThumbnail(
   const spec = viewPicture(newView('module-thumbnail', 'Module'), map, sidecar);
   if (!spec) return null;
   const scale = thumbnailScale(spec.region.width * 8, spec.region.height * 8);
-  const canvas = await handle.renderPicture(spec, pictureSize(spec.region, scale));
+  const canvas = await handle.renderPicture(spec, pictureSize(spec.region, scale), { ownPictures: true });
   if (!canvas) return null;
   return encode(canvas);
 }
@@ -102,7 +102,7 @@ export async function makeRegionThumbnail(
 ): Promise<{ mime: 'image/webp' | 'image/png'; data: string } | null> {
   if (!handle?.renderPicture || !(region.width > 0 && region.height > 0)) return null;
   const scale = thumbnailScale(region.width * 8, region.height * 8);
-  const canvas = await handle.renderPicture({ region, sheets: null, grid: false, labels: false }, pictureSize(region, scale));
+  const canvas = await handle.renderPicture({ region, sheets: null, grid: false, labels: false }, pictureSize(region, scale), { ownPictures: true });
   if (!canvas) return null;
   return encode(canvas);
 }

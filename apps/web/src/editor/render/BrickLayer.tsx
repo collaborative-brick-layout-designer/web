@@ -35,6 +35,7 @@ import { liveSnapReach } from '../liveSnapReach';
 import { annoNodeNames, collectNodes, restoreNodes, shiftNodes, type NodeSnap } from './groupDragNodes';
 import { EXPORT_HIDE } from '../exportRender';
 import { indexParts } from '../partIndex';
+import { hdSceneFunc, useHdLevels } from '../../parts/hdPictures';
 import { pivotOf } from '../brickGeometry';
 import { startFlexSession } from '../flexSession';
 import { SELECTION } from './selectionStyle';
@@ -514,6 +515,10 @@ const BrickGlyph = memo(function BrickGlyph({
   onTurn?: (ids: readonly string[], back: boolean) => void;
 }) {
   const spriteUrl = meta ? spriteUrlFor(meta) : '';
+  // Its HD picture, when a pack that has one is on: drawn over the same place
+  // as its own, which still says how big the part is.
+  const hd = useHdLevels(meta);
+  const hdScene = useMemo(() => (hd ? hdSceneFunc(hd) : undefined), [hd]);
   const groupRef = useRef<Konva.Group | null>(null);
 
   // Ensure the sprite gets loaded into the sync cache. When it arrives (or
@@ -1492,6 +1497,7 @@ const BrickGlyph = memo(function BrickGlyph({
           height={spriteHpx}
           opacity={1}
           perfectDrawEnabled={false}
+          {...(hdScene ? { sceneFunc: hdScene } : {})}
           // An imported part hits only inside its <PickShape>: clicks in its
           // empty corners and holes reach what is underneath.
           {...(meta?.pickShape ? {

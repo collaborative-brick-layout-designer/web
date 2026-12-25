@@ -11,6 +11,7 @@ import { Stage, Layer as KonvaLayer, Circle, Group, Image as KonvaImage, Line, R
 import Konva from 'konva';
 import type { KonvaEventObject } from 'konva/lib/Node';
 import { api, spriteUrlFor, type LayoutSummary, type PartWire } from '../api';
+import { hdPicturesReady, withOwnPictures } from '../parts/hdPictures';
 import { DEMO_WAS_RESET, MERGE_REFUSED, OPS_REFUSED_NOTE, OPS_REFUSED_TEXT, SESSION_REFUSED, SIGN_IN_TO_OPEN, UPDATE_REFUSED, useLayoutDoc, type LayoutDocState } from './useLayoutDoc';
 import { roleName, useLiveSessionState } from './sessions';
 import { CrewView, inCrew } from './CrewView';
@@ -169,7 +170,7 @@ import { brickDrag } from './brickDrag';
 import { cloneGroups, expandSet, expandToGroups, findLooseSets, findSetModules, setsAgainNotice, groupChain, selectedSet, setAnchorOrder, subpartOf, ungroupState } from './sets';
 import { applySetUpdate, copyPlacedSets, findSetUpdates, linksByAnchor, placedSetLink, trackedSet, updateForSelection, writePlacedSets, type SetUpdate } from './setUpdates';
 import { SetUpdatesBar } from './SetUpdatesBar';
-import type { Group as BrickGroup } from '@cld/model';
+import type { Group as BrickGroup, Layer as MapSheet } from '@cld/model';
 import { TextDialog, type TextDialogResult } from './TextDialog';
 import { UsedPartsPanel } from './UsedPartsPanel';
 import { hasClipboardBricks, pasteOffset, pasteTarget, readClipboardStatus, writeBricksToClipboard, type ClipboardEntry, type SystemClipboard } from './clipboard';
@@ -5081,13 +5082,21 @@ function Canvas({
     return { x, y, width: pxToStud(w / zoom), height: pxToStud(h / zoom) };
   }
 
+  /** The parts these sheets draw, off screen too, and the trains' cars. */
+  function* partsShown(layers: readonly MapSheet[]): Generator<PartWire | undefined> {
+    for (const l of layers) {
+      if (l.type === 'brick' && l.visible) for (const b of l.bricks) yield partsByKey.get(b.partNumber.toLowerCase());
+    }
+    for (const s of stock) if (s.look.mode !== 'simple' && s.look.partKey) yield partsByKey.get(s.look.partKey.toLowerCase());
+  }
+
   /**
    * One picture (savedViews.ts PictureSpec) at exactly `size` pixels.
    * The canvas shows the picture's sheets, grid and labels for the moment
    * it takes to draw it (with all text drawn, as on a computer), then goes
    * back to what it showed.
    */
-  async function renderPicture(spec: PictureSpec, size: { width: number; height: number }): Promise<HTMLCanvasElement | null> {
+  async function renderPicture(spec: PictureSpec, size: { width: number; height: number }, opts: { ownPictures?: boolean } = {}): Promise<HTMLCanvasElement | null> {
     const stage = stageRef.current;
     const live = mapRef.current;
     if (!stage || !live) return null;
@@ -5102,20 +5111,23 @@ function Canvas({
       }
     }
     await Promise.allSettled([...urls].map((u) => ensureSprite(u)));
+    if (!opts.ownPictures) await hdPicturesReady(() => partsShown(shownLayers));
     await mapFontsReady();
     const before = useEditorStore.getState();
     const saved = { viewFilter: before.viewFilter, minTextPx: before.minTextPx };
     flushSync(() => useEditorStore.setState({ viewFilter: { sheets: spec.sheets, grid: spec.grid, labels: spec.labels }, minTextPx: 0 }));
     try {
       await new Promise((r) => requestAnimationFrame(() => r(null)));
-      const out = renderMapToCanvas(stage, live, readSidecarFromDoc(doc), {
-        pixelRatio: 1,
-        size,
-        transparent: false,
-        regionStuds: spec.region,
-        grid: pictureGrid(live, spec),
-        hudLayer: hudLayerRef.current,
-      });
+      const draw = () =>
+        renderMapToCanvas(stage, live, readSidecarFromDoc(doc), {
+          pixelRatio: 1,
+          size,
+          transparent: false,
+          regionStuds: spec.region,
+          grid: pictureGrid(live, spec),
+          hudLayer: hudLayerRef.current,
+        });
+      const out = opts.ownPictures ? withOwnPictures(draw) : draw();
       return out?.canvas ?? null;
     } finally {
       flushSync(() => useEditorStore.setState(saved));
@@ -5146,7 +5158,8 @@ function Canvas({
     setExportElectric: (on) => setExportElectricCircuit(doc, on),
     region: () => (map ? exportRegionStuds(map, readSidecarFromDoc(doc), moduleNameBoxes(map, readSidecarFromDoc(doc))) : null),
     screenRegion: () => screenRegion(),
-    renderPicture: (spec, size) => renderPicture(spec, size),
+    renderPicture: (spec, size, opts) => renderPicture(spec, size, opts),
+    picturesReady: () => hdPicturesReady(() => partsShown(map?.layers ?? [])),
     sceneSize: () => (map ? exportSceneSize(map, readSidecarFromDoc(doc), moduleNameBoxes(map, readSidecarFromDoc(doc))) : null),
   };
 

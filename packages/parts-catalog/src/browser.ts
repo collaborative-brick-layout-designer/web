@@ -9,6 +9,7 @@ export { createLinker, type Linker, type LinkerResult } from './linker.js';
 export { connectionPoints, linkBricks, makeCatalogLookup, rebuildConnectivity, type BrickLinks, type ConnectionPointsOf, type RebuildConnectivityResult } from './connectivity.js';
 export { footprint, hullStuds, imageOffset, measuredPicture, type Footprint, type FootprintPart } from './footprint.js';
 export { imageSize, type ImageSize } from './imageSize.js';
+export { MAX_PART_ZIP_BYTES, PART_ZIP_BODY_LIMIT } from './zipLimits.js';
 export { effectivePxPerStud, isSizedByGif, spriteExtensionsFor, VANILLA_PX_PER_STUD, xmlForGifSprite } from './spriteScale.js';
 export { connectionHingeAngle, FlexMove, type FlexSnapTarget, type FlexState } from './flexMove.js';
 export type { FourDBrixRemap, FourDBrixType, LDrawRemap, TrackDesignerPort, TrackDesignerRemap } from './types.js';

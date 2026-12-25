@@ -19,7 +19,9 @@ and the tool that makes packs, are in the desktop repository
 - **Checks** (`apps/server/src/hdPacks/`). A zip must hold exactly `pack.json`
   and the pictures it names, flat. At most 100 MB zipped, 128 MB unpacked,
   4,000 pictures, 8 MB and 40 million pixels a picture. Anything else, and
-  nothing is installed. One whose parts no library here has is refused.
+  nothing is installed. An uploaded zip can be 36 MB (a request of 48 MiB,
+  which a proxy must allow too: README, "request body sizes"); from a web
+  address it can be 100 MB. One whose parts no library here has is refused.
 - **Which parts get a picture.** A library's own part, in a folder with the
   pack's `parent` name (or a library installed on its own under that name),
   whose own picture is the very one the HD picture was drawn from (SHA-256)
@@ -45,10 +47,16 @@ packs.
 
 Which packs a person sees is their preference `hdPacks`, a list of ids, off
 to begin with (Settings › HD pictures). It follows the account to their other
-tabs and computers; signed out it is kept in the browser. Settings has no
-such section while the server has no pack.
+tabs and computers; signed out it is kept in the browser. Pages that only
+show a layout (a public link, the catalog, an earlier version) have an "HD
+pictures" button instead, for visitors without an account. Neither is there
+while the server has no pack.
+
+Exports, prints and shared pictures wait for the HD pictures, up to 15
+seconds. Pictures kept on the server for everyone (a module's, a catalog
+card's) always use the parts' own.
 
 `apps/web/src/parts/hdPictures.ts` picks the picture when a part is drawn: at
-the part's own size or smaller a copy made at that size, up to twice that
-another, and the full picture only closer than that. Prints and shared
+up to twice the part's own size one of several smaller copies, made when the
+picture arrives, and the full picture only closer than that. Prints and shared
 pictures go the same way.

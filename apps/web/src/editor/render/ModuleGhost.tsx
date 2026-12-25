@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Group, Image as KonvaImage, Rect } from 'react-konva';
 import { spriteUrlFor, type PartWire } from '../../api';
+import { hdLevelsOf, hdSceneFunc } from '../../parts/hdPictures';
 import type { ModuleBatch } from '../mutations';
 import { lookupPart } from '../snap';
 import { ensureSprite, getSpriteSync } from './spriteCache';
@@ -73,6 +74,7 @@ export function ModuleGhost({ batches, offset, partsByKey }: Props) {
         const scale = 8 / (meta.pxPerStud > 0 ? meta.pxPerStud : 8);
         const w = sprite.naturalWidth * scale;
         const h = sprite.naturalHeight * scale;
+        const hd = hdLevelsOf(meta);
         return (
           <KonvaImage
             key={i}
@@ -84,6 +86,7 @@ export function ModuleGhost({ batches, offset, partsByKey }: Props) {
             offsetX={w / 2}
             offsetY={h / 2}
             rotation={brick.orientation ?? 0}
+            {...(hd ? { sceneFunc: hdSceneFunc(hd) } : {})}
           />
         );
       })}
