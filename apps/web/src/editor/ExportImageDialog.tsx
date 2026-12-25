@@ -159,7 +159,7 @@ export function ExportImageDialog({ layoutTitle, exportImageRef, onClose }: Prop
         flushSync(() => useEditorStore.setState({ showElectricCircuits: electric }));
         await new Promise((r) => requestAnimationFrame(() => r(null)));
       }
-      await handle.picturesReady?.();
+      if (handle.picturesReady) await handle.picturesReady();
       const jpeg = format === 'jpeg';
       const result = handle.render({
         pixelRatio: 1,
@@ -230,7 +230,7 @@ export function ExportImageDialog({ layoutTitle, exportImageRef, onClose }: Prop
       // URL), not a long data: string.
       const pr = printPixelRatio(dpi);
       setProgress({ done: 0, total });
-      await handle.picturesReady?.();
+      if (handle.picturesReady) await handle.picturesReady();
       for (const t of tiling.tiles) {
         if (cancelPrint.current || win.closed) {
           freeUrls();
@@ -274,7 +274,7 @@ export function ExportImageDialog({ layoutTitle, exportImageRef, onClose }: Prop
     setExporting(true);
     setError('');
     try {
-      await handle.picturesReady?.();
+      if (handle.picturesReady) await handle.picturesReady();
       const layout = pdfPageLayout(region);
       const size = {
         width: Math.max(1, Math.round((layout.imageMm.w / 25.4) * PDF_DPI)),

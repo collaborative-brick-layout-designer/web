@@ -189,7 +189,7 @@ const WRITE_RULES: Array<[RegExp, HintKind[]]> = [
   [/^\/api\/admin\/users\b/, ['admin']],
   [/^\/api\/admin\/privacy\b/, ['admin']],
   [/^\/api\/admin\/backups\b/, ['admin']],
-  [/^\/api\/admin\/(global-parts|part-libraries|reload-parts)\b/, ['parts-library']],
+  [/^\/api\/admin\/(global-parts|part-libraries|reload-parts|hd-packs)\b/, ['parts-library']],
   [/^\/api\/admin\/settings\b/, ['settings']],
   [/^\/api\/admin\/imports\b/, ['settings']],
   [/^\/api\/admin\/demo\b/, ['admin', 'settings']],
