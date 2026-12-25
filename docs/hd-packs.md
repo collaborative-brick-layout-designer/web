@@ -57,6 +57,6 @@ seconds. Pictures kept on the server for everyone (a module's, a catalog
 card's) always use the parts' own.
 
 `apps/web/src/parts/hdPictures.ts` picks the picture when a part is drawn: at
-the part's own size or smaller a copy made at that size, up to twice that
-another, and the full picture only closer than that. Prints and shared
+up to twice the part's own size one of several smaller copies, made when the
+picture arrives, and the full picture only closer than that. Prints and shared
 pictures go the same way.

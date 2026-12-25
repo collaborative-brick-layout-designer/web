@@ -86,10 +86,13 @@ describe('drawing', () => {
     images[0]!.onload!();
     await settle();
     const hd = hdLevelsOf(p)!;
-    expect([hd.at8, hd.at16].map((c) => [(c as HTMLCanvasElement).width, (c as HTMLCanvasElement).height])).toEqual([[136, 64], [272, 128]]);
-    expect(levelFor(hd, 0.1)).toBe(hd.at8);
-    expect(levelFor(hd, 1)).toBe(hd.at8);
-    expect(levelFor(hd, 1.5)).toBe(hd.at16);
+    expect(hd.small.map((c) => [(c as HTMLCanvasElement).width, (c as HTMLCanvasElement).height])).toEqual([
+      [272, 128], [136, 64], [68, 32], [34, 16], [17, 8], [9, 4], [4, 2], [2, 1],
+    ]);
+    // Never more than twice the pixels drawn, however far out.
+    for (const [scale, width] of [[2, 272], [1.5, 272], [1, 136], [0.6, 136], [0.5, 68], [0.1, 17], [0.02, 4], [0.0001, 2]] as const) {
+      expect((levelFor(hd, scale) as HTMLCanvasElement).width, `${scale}`).toBe(width);
+    }
     expect(levelFor(hd, 4)).toBe(hd.full);
     // Over exactly the place its own picture has, at any turn and zoom (a print, a shared picture).
     const calls: unknown[][] = [];
@@ -97,7 +100,7 @@ describe('drawing', () => {
     const shape = { width: () => 136, height: () => 64 } as Konva.Shape;
     hdSceneFunc(hd)(at(0.3, 0), shape);
     hdSceneFunc(hd)(at(0, 3), shape);
-    expect(calls).toEqual([[hd.at8, 0, 0, 136, 64], [hd.full, 0, 0, 136, 64]]);
+    expect(calls).toEqual([[hd.small[2], 0, 0, 136, 64], [hd.full, 0, 0, 136, 64]]);
     // Nothing the layout is made with has changed.
     expect(p).toEqual(part());
     expect(measuredPicture(p)).toEqual(size);

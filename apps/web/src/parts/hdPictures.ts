@@ -4,9 +4,11 @@
 // on or off changes nothing in a layout.
 //
 // The map asks for a picture by how big it is drawn: the full one only when
-// it's looked at closely, else a copy at once or twice the size of the
-// part's own picture, made when it arrives. So a big layout zoomed out
-// costs what it did.
+// it's looked at closely, else a smaller copy (twice the part's own size, the
+// same, half, a quarter…), made when it arrives. So a big layout zoomed out
+// costs what it did, and doesn't shimmer: a picture drawn at a fiftieth of
+// its size skips most of its pixels, and studs then make patterns of rings
+// that aren't there.
 
 import { useCallback, useSyncExternalStore } from 'react';
 import type Konva from 'konva';
@@ -25,9 +27,8 @@ export interface HdPack {
 }
 
 export interface HdLevels {
-  /** As big as the part's own picture (8 px a stud), and twice that. */
-  at8: CanvasImageSource;
-  at16: CanvasImageSource;
+  /** Twice as big as the part's own picture (16 px a stud), as big, half as big, and so on. */
+  small: readonly CanvasImageSource[];
   /** 32 px a stud. */
   full: HTMLImageElement;
 }
@@ -201,16 +202,40 @@ function halved(from: CanvasImageSource, w: number, h: number): HTMLCanvasElemen
 }
 
 function levelsOf(full: HTMLImageElement): HdLevels | null {
-  const w = full.naturalWidth / HD_SCALE;
-  const h = full.naturalHeight / HD_SCALE;
-  const at16 = halved(full, w * 2, h * 2);
-  const at8 = at16 && halved(at16, w, h);
-  return at16 && at8 ? { at8, at16, full } : null;
+  const small: HTMLCanvasElement[] = [];
+  let from: CanvasImageSource = full;
+  for (let k = 2 / HD_SCALE; small.length < 2 || Math.max(full.naturalWidth, full.naturalHeight) * k >= 2; k /= 2) {
+    const next = halved(from, full.naturalWidth * k, full.naturalHeight * k);
+    if (!next) return null;
+    small.push(next);
+    from = next;
+  }
+  return { small, full };
 }
 
 /** The level for a picture drawn at `scale` times its part's own size. */
 export function levelFor(hd: HdLevels, scale: number): CanvasImageSource {
-  return scale <= 1.001 ? hd.at8 : scale <= 2.001 ? hd.at16 : hd.full;
+  if (scale > 2.001) return hd.full;
+  // The smallest that still has a pixel for each one drawn (a hair over is still it).
+  let i = 0;
+  while (i + 1 < hd.small.length && scale <= 1.001 / 2 ** i) i++;
+  return hd.small[i]!;
+}
+
+/**
+ * How big a canvas is being drawn: pixels per map unit. Asked once for all
+ * the parts of one draw, which share it (a part's turn doesn't matter):
+ * reading the canvas's transform for each of thousands took as long as
+ * drawing them.
+ */
+let drawing: { ctx: unknown; scale: number } | null = null;
+function scaleOf(c: CanvasRenderingContext2D): number {
+  if (drawing?.ctx !== c) {
+    const m = c.getTransform();
+    if (!drawing) queueMicrotask(() => (drawing = null)); // a draw never waits, so it's over by then
+    drawing = { ctx: c, scale: Math.hypot(m.a, m.b) };
+  }
+  return drawing.scale;
 }
 
 /**
@@ -227,8 +252,7 @@ export function hdSceneFunc(hd: HdLevels): (ctx: Konva.Context, shape: Konva.Sha
       if (own) c.drawImage(own, 0, 0, shape.width(), shape.height());
       return;
     }
-    const m = c.getTransform();
-    c.drawImage(levelFor(hd, Math.hypot(m.a, m.b)), 0, 0, shape.width(), shape.height());
+    c.drawImage(levelFor(hd, scaleOf(c)), 0, 0, shape.width(), shape.height());
   };
 }
 

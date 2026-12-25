@@ -311,7 +311,8 @@ test('memory and drawing on a big layout', async ({ page }) => {
     }
     await cdp.send('HeapProfiler.collectGarbage');
     const { usedSize } = (await cdp.send('Runtime.getHeapUsage')) as { usedSize: number };
-    console.log(`HD ${on ? 'on ' : 'off'}: ready in ${ready} ms, ${out.join(', ')}, JS heap ${(usedSize / 1e6).toFixed(0)} MB`);
+    const mhz = Math.max(...[...readFileSync('/proc/cpuinfo', 'utf-8').matchAll(/MHz\s*:\s*([\d.]+)/g)].map((m) => Number(m[1])));
+    console.log(`${mhz.toFixed(0)} MHz, HD ${on ? 'on ' : 'off'}: ready in ${ready} ms, ${out.join(', ')}, JS heap ${(usedSize / 1e6).toFixed(0)} MB`);
     if (on && process.env.HD_SHOTS) await page.screenshot({ path: `${process.env.HD_SHOTS}/web-real-hd.png` });
     if (!on && process.env.HD_SHOTS) await page.screenshot({ path: `${process.env.HD_SHOTS}/web-real-own.png` });
   }
