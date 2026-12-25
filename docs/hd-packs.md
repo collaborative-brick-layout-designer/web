@@ -19,7 +19,9 @@ and the tool that makes packs, are in the desktop repository
 - **Checks** (`apps/server/src/hdPacks/`). A zip must hold exactly `pack.json`
   and the pictures it names, flat. At most 100 MB zipped, 128 MB unpacked,
   4,000 pictures, 8 MB and 40 million pixels a picture. Anything else, and
-  nothing is installed. One whose parts no library here has is refused.
+  nothing is installed. An uploaded zip can be about 36 MB (a request of 48 MiB,
+  which a proxy must allow too: README, "request body sizes"); from a web
+  address it can be 100 MB. One whose parts no library here has is refused.
 - **Which parts get a picture.** A library's own part, in a folder with the
   pack's `parent` name (or a library installed on its own under that name),
   whose own picture is the very one the HD picture was drawn from (SHA-256)

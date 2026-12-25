@@ -282,6 +282,7 @@ firewall (WAF) needs the same exceptions:
 |---|---|
 | Everything by default | 10 MiB |
 | `PUT /api/layouts/:id/snapshot` and `PUT /api/modules/:id/snapshot` (binary layout and module data, `application/octet-stream`) | 50 MiB |
+| `POST /api/admin/part-libraries` (a zip of parts or HD pictures an admin installs, sent as base64 JSON) | 48 MiB |
 | One WebSocket message on `/ws/layout/:id` | 16 MiB |
 | `PUT /api/catalog/collections/:id/cover` and `PUT /api/catalog/items/:id/cover` (a cover picture of up to 7 MB, sent as base64 JSON) | about 9.4 MiB |
 

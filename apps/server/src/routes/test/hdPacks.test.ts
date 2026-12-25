@@ -131,7 +131,7 @@ describe('HD packs', () => {
     env.partsDir = dir;
     invalidatePartsCache();
     part('parts/Track/2865.8');
-    app = Fastify({ bodyLimit: 30 * 1024 * 1024 });
+    app = Fastify({ bodyLimit: 10 * 1024 * 1024 }); // as index.ts
     await app.register(cookie);
     app.addHook('preHandler', attachUser);
     for (const routes of [passwordRoutes, adminRoutes, partsRoutes, partsManifestRoutes, preferencesRoutes, hdPackRoutes]) await app.register(routes);
@@ -322,6 +322,22 @@ describe('HD packs', () => {
     list = [{ ...entry, size: 10 }];
     await expect(downloadHdPack('hd-track', fake)).rejects.toThrow(/bigger/);
     await expect(downloadHdPack('hd-gone', fake)).rejects.toThrow(/isn’t on the list/);
+  });
+
+  it('takes a big pack from an admin, and doesn’t read one from anybody else', async () => {
+    const big = packZip(info('Track', { '2865.8': RAIL, 'BIG.1': RAIL, 'BIG.2': RAIL }), [
+      ['2865.8.png', png(16, 8)],
+      ['BIG.1.png', bufConcat([png(16, 8), Buffer.alloc(7 * 1024 * 1024)])],
+      ['BIG.2.png', bufConcat([png(16, 8), Buffer.alloc(7 * 1024 * 1024)])],
+    ]);
+    expect((await upload(big)).statusCode).toBe(201);
+    const other = (await loginAs(app, 'someone@example.com')).cookie;
+    const tooBig = Buffer.alloc(49 * 1024 * 1024, 0x20);
+    const send = (headers: Record<string, string>) =>
+      app.inject({ method: 'POST', url: '/api/admin/part-libraries', headers: { 'content-type': 'application/json', ...headers }, payload: tooBig });
+    expect((await send({})).statusCode).toBe(401);
+    expect((await send({ cookie: other })).statusCode).toBe(403);
+    expect((await send({ cookie: admin })).statusCode).toBe(413);
   });
 
   it('only admins may install or remove', async () => {

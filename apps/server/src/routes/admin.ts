@@ -14,7 +14,7 @@ import { mkdir, rm, readdir } from 'node:fs/promises';
 import { join, resolve, extname } from 'node:path';
 import { db, schema } from '../db/index.js';
 import { closeGoneRequests } from '../notifications/notify.js';
-import { requireGlobalAdmin } from '../auth/cookie.js';
+import { attachUser, requireGlobalAdmin } from '../auth/cookie.js';
 import { hdPacks, removeHdPacksWithoutParts } from '../hdPacks/packs.js';
 import { HdPackRefused, looksLikeHdPack, readHdPackZip } from '../hdPacks/zip.js';
 import { installAndLog } from './hdPacks.js';
@@ -86,6 +86,9 @@ function clampOffset(raw: string | undefined): number {
   // Past what SQLite holds (a 64-bit integer) it refused the query with a 500.
   return Number.isFinite(n) && n >= 0 ? Math.min(n, Number.MAX_SAFE_INTEGER) : 0;
 }
+
+/** `POST /api/admin/part-libraries`: README's table of request body sizes says the same. */
+export const PART_ZIP_BODY_LIMIT = 48 * 1024 * 1024;
 
 export async function adminRoutes(app: FastifyInstance): Promise<void> {
   // -----------------------------------------------------------------
@@ -836,7 +839,16 @@ export async function adminRoutes(app: FastifyInstance): Promise<void> {
   // them up. We count XMLs found and store the count in the DB row.
   app.post<{ Body: InstallLibraryBody }>( // codeql[js/missing-rate-limiting]
     '/api/admin/part-libraries',
-    { config: { rateLimit: perPerson(10, '1 minute') } },
+    {
+      // A zip of up to about 36 MB, as base64: a pack of HD pictures passes
+      // the usual 10 MiB. So who asks is checked before the body is read.
+      bodyLimit: PART_ZIP_BODY_LIMIT,
+      onRequest: async (req, reply) => {
+        await attachUser(req, reply);
+        if (!reply.sent) requireGlobalAdmin(req);
+      },
+      config: { rateLimit: perPerson(10, '1 minute') },
+    },
     async (req, reply) => {
     const me = requireGlobalAdmin(req);
     const body = req.body ?? ({} as InstallLibraryBody);
