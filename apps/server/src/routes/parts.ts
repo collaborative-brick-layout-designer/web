@@ -124,7 +124,24 @@ function remapsOf(p: MapRemaps): MapRemaps {
   };
 }
 
-let bundledCache: { etag: string; wire: PartWire[] } | null = null;
+/** A library part's own picture file, for the HD packs (hdPacks/packs.ts). */
+export interface BundledSprite {
+  key: string;
+  /** Absolute path. */
+  file: string;
+  /** Its name without the ending. */
+  stem: string;
+  /** The folders it is in, inside its library. */
+  folders: string[];
+  /** Its library's slug; 'bluebrickparts' for the base one. */
+  slug: string;
+  pxPerStud: number;
+  size?: { w: number; h: number };
+  /** Made by the desktop's Import, not the library's own. */
+  imported: boolean;
+}
+
+let bundledCache: { etag: string; wire: PartWire[]; sprites: BundledSprite[] } | null = null;
 
 const invalidationListeners = new Set<() => void>();
 
@@ -192,7 +209,7 @@ export function uniqueByKey(parts: readonly PartWire[]): PartWire[] {
 }
 
 /** Just enough of a Fastify instance to log scan problems. */
-interface ScanLogger {
+export interface ScanLogger {
   log: { warn: (obj: object, msg?: string) => void; error: (obj: object, msg?: string) => void };
 }
 
@@ -216,12 +233,38 @@ function unreadable(errors: readonly { path: string; message: string }[]): strin
   return errors.slice(0, 20).map((e) => `${e.path}: ${e.message.slice(0, 120)}`);
 }
 
+/** The installed libraries' part pictures, one a part: of two with the same key, the one the catalog lists. */
+export async function bundledSprites(logger: ScanLogger): Promise<BundledSprite[]> {
+  return (await loadBundled(logger)).sprites;
+}
+
+function spriteOf(p: PartMetadata, root: string, slug: string): BundledSprite {
+  const dirs = p.spritePath.split('/');
+  const file = dirs.pop() ?? '';
+  return {
+    key: p.key,
+    file: join(root, p.spritePath),
+    stem: file.replace(/\.[^.]+$/, ''),
+    folders: dirs,
+    slug,
+    pxPerStud: p.pxPerStud,
+    ...(p.spriteSize ? { size: p.spriteSize } : {}),
+    imported: p.imported === true,
+  };
+}
+
 async function loadBundled(
   app: ScanLogger,
-): Promise<{ etag: string; wire: PartWire[] }> {
+): Promise<NonNullable<typeof bundledCache>> {
   if (bundledCache) return bundledCache;
 
   const allWire: PartWire[] = [];
+  const sprites = new Map<string, BundledSprite>();
+  const take = (p: PartMetadata, root: string, slug: string, prefix = '') => {
+    allWire.push(toBundledWire(p, prefix));
+    if (p.spritePath) sprites.set(p.key.toLowerCase(), spriteOf(p, root, slug));
+    else sprites.delete(p.key.toLowerCase());
+  };
 
   // 1. Base library: PARTS_DIR/parts/ (the on-disk submodule path)
   const partsRoot = resolve(env.partsDir, 'parts');
@@ -231,7 +274,7 @@ async function loadBundled(
       if (result.errors.length > 0) {
         app.log.warn({ count: result.errors.length, files: unreadable(result.errors) }, 'base library scan: some XML files unreadable');
       }
-      for (const p of result.catalog.values()) allWire.push(toBundledWire(p));
+      for (const p of result.catalog.values()) take(p, partsRoot, 'bluebrickparts');
     } catch (err) {
       app.log.error({ err }, 'failed to scan base parts library');
     }
@@ -257,7 +300,7 @@ async function loadBundled(
           app.log.warn({ count: result.errors.length, slug, files: unreadable(result.errors) }, 'library scan: some XML files unreadable');
         }
         for (const p of result.catalog.values()) {
-          allWire.push(toBundledWire(p, `libraries/${slug}/`));
+          take(p, libDir, slug, `libraries/${slug}/`);
         }
       } catch (err) {
         app.log.warn({ err, slug }, 'failed to scan library directory');
@@ -266,7 +309,7 @@ async function loadBundled(
   }
 
   const etag = `"${Date.now().toString(36)}-${allWire.length}"`;
-  bundledCache = { etag, wire: allWire };
+  bundledCache = { etag, wire: allWire, sprites: [...sprites.values()] };
   return bundledCache;
 }
 

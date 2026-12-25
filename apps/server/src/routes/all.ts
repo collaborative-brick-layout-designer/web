@@ -41,6 +41,7 @@ import { clubJoinRoutes } from './clubJoin.js';
 import { clubPartnerRoutes } from './clubPartners.js';
 import { partsRoutes } from './parts.js';
 import { partsManifestRoutes } from './partsManifest.js';
+import { hdPackRoutes } from './hdPacks.js';
 import { transferRoutes } from './transfers.js';
 import { wsRoutes } from './ws.js';
 import { eventRoutes } from './events.js';
@@ -100,6 +101,7 @@ export async function registerApiRoutes(app: FastifyInstance): Promise<void> {
   await app.register(trashRoutes);
   await app.register(preferencesRoutes);
   await app.register(partsManifestRoutes);
+  await app.register(hdPackRoutes);
   await app.register(auditRoutes);
   await app.register(adminRoutes);
   await app.register(adminInsightsRoutes);
