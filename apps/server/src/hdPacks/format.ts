@@ -51,7 +51,8 @@ const PACK_ID = /^hd-[a-z0-9][a-z0-9-]{0,60}$/;
 const VERSION = /^\d{1,5}(\.\d{1,5}){1,3}$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 /** ASCII, and a plain file name on any computer. */
-const PICTURE_NAME = /^(?![. ])[^\x00-\x1f/\\:*?"<>|\x7f-￿]{1,120}(?<![. ])$/;
+const PICTURE_NAME = /^(?![. ])[ -~]{1,120}(?<![. ])$/;
+const isPictureName = (name: string): boolean => PICTURE_NAME.test(name) && !/[/\\:*?"<>|]/.test(name);
 
 export const isPackId = (v: unknown): v is string => typeof v === 'string' && PACK_ID.test(v);
 
@@ -72,7 +73,7 @@ export function parseHdPack(json: string): HdPackInfo | null {
   const parent = text(o, 'parent');
   const version = text(o, 'version');
   const minWeb = text(object(o.minAppVersion), 'web');
-  if (!isPackId(id) || !name || !PICTURE_NAME.test(parent) || !VERSION.test(version) || (minWeb && !VERSION.test(minWeb))) return null;
+  if (!isPackId(id) || !name || !isPictureName(parent) || !VERSION.test(version) || (minWeb && !VERSION.test(minWeb))) return null;
   const credits: HdCredit[] = [];
   for (const raw of Array.isArray(o.credits) ? o.credits : []) {
     const c = object(raw);
@@ -91,7 +92,7 @@ export function parseHdPack(json: string): HdPackInfo | null {
     const of = text(p, 'of');
     const numbers = Array.isArray(p.credits) ? p.credits : [];
     // Without a credit it can't be shown the way its license asks.
-    if (!PICTURE_NAME.test(key) || !SHA256.test(of) || numbers.length === 0 || pictures.has(key.toLowerCase())) return null;
+    if (!isPictureName(key) || !SHA256.test(of) || numbers.length === 0 || pictures.has(key.toLowerCase())) return null;
     if (!numbers.every((n): n is number => Number.isInteger(n) && n >= 0 && n < credits.length)) return null;
     pictures.set(key.toLowerCase(), { name: key, of, credits: numbers });
   }
