@@ -147,10 +147,31 @@ when there is one. Without the database, the LDraw model `ldraw.xml` makes of
 it is drawn from the LDraw library; without either, only the server can
 compose it from BlueBrick's sprites, so it goes to the server.
 
-Only LXFML version 5 is read. A model in version 4 (saved by LDD 2 to 4.1:
-its parts are in `<Scene>` groups, with no `<Brick>` or `<Bone>`) gets a
-message saying to open it in a newer LDD and save it again, here and from the
-server's converter.
+LXFML versions 2 to 5 are read (the version of the file format, not LDD's
+own), here and by the server's converter, with the same parts from both:
+
+| Version | From | Where its parts are |
+|---|---|---|
+| 5 | LDD 4.2 and later | `<Bricks>`: a `<Bone>` with a matrix, or with an angle and an axis |
+| 4 | LDD 2 to 4.1 | `<Scene>`/`<Model>`/`<Group>`/`<Part>`: an angle, an axis and a move, within the group's own |
+| 3 | before that | as 4, but some parts under old numbers (below) |
+| 2 | before that | as 4 |
+| 2.1 (`majorVersion`) | early LDD | `<Models>`/`<Model>`/`<Group>`/`<Brick brickID>`, groups in groups, each turned about its pivot |
+
+- In every version, 22 parts that LDD renumbered are read as their new
+  number: LDD's bricks have no shape under the old one.
+- Version 4 with a brick set before 38 or 39: four parts are moved a stud,
+  because their zero point moved.
+- Version 3: a 9V curve becomes two of today's, a point gets the curve and
+  straight that came with it, and a minifigure's torso or legs, a steering
+  wheel and a lever become all their parts. The parts of any other assembly
+  stay where the file has them (LDD itself drops those). No real version 3
+  file was found to check this with, only files written by hand.
+- Left out: a 2 × 2 turntable's two halves in version 3 are placed as they
+  are, not joined (it moves the top by 0.03 units, which can't be seen from
+  above), and a part's later materials and decorations, as in version 5.
+- Groups more than 1000 deep count as damaged. Any other version gets a
+  message that names it.
 
 **LDD's database on the server** (`apps/server/src/imports/lddFiles.ts`): the
 table of contents of the uploaded `Assets.lif` (and the `db.lif` nested in

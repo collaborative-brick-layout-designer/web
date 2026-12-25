@@ -34,16 +34,16 @@ const BUILTIN_TRACK: [string, string, number, number, number, number][] = [
   ['85977', '85977.dat', -6, -5.12, -2, -1.570796],
 ];
 
-type Mat3 = number[];
+export type Mat3 = number[];
 
-function mul(a: Mat3, b: Mat3): Mat3 {
+export function mul(a: Mat3, b: Mat3): Mat3 {
   const r = new Array<number>(9).fill(0);
   for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) r[i * 3 + j]! += a[i * 3 + k]! * b[k * 3 + j]!;
   return r;
 }
 
 /** Right-handed rotation about (x, y, z) by `radians` (Rodrigues), quarter-turn noise snapped. */
-function axisAngle(x: number, y: number, z: number, radians: number): Mat3 {
+export function axisAngle(x: number, y: number, z: number, radians: number): Mat3 {
   const len = Math.sqrt(x * x + y * y + z * z);
   if (len === 0 || radians === 0) return [1, 0, 0, 0, 1, 0, 0, 0, 1];
   x /= len;
