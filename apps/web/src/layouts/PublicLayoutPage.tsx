@@ -39,6 +39,7 @@ import { AnchoredLabels } from '../editor/render/AnchoredLabels';
 import { ModuleOverlay } from '../editor/render/ModuleOverlay';
 import { applyViewSheets, viewRegionStuds } from '../editor/savedViews';
 import { LoadFailed } from '../ui/LoadFailed';
+import { HdPicturesButton } from '../settings/HdPicturesButton';
 
 export function PublicLayoutPage() {
   const params = useParams<{ token: string }>();
@@ -321,6 +322,7 @@ export function LayoutViewer({
         className="absolute z-10 flex items-center gap-1.5"
         style={{ right: 'max(0.75rem, env(safe-area-inset-right))', bottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
       >
+        <HdPicturesButton map={map} className={btn} />
         <button type="button" aria-label="Zoom out" className={btn} onClick={() => zoomAround(1 / 1.25, width / 2, height / 2)}>−</button>
         <button type="button" aria-label="Zoom in" className={btn} onClick={() => zoomAround(1.25, width / 2, height / 2)}>+</button>
         <button type="button" title="Fit everything in view" className={btn} onClick={fit}>Fit</button>

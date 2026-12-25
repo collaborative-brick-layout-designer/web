@@ -15,6 +15,7 @@ import type { VenueLengthUnit as LengthUnit } from '@cld/bbm';
 import { legoColor } from '@cld/model';
 import { LegoColorPicker } from './LegoColorPicker';
 import { HelpButton } from '../help/HelpButton';
+import { useEscape } from '../editor/useEscape';
 import { useHdPacks } from '../parts/HdPicturesFeed';
 import { HdPacksSettings } from './HdPacksSettings';
 import { Switch } from './Switch';
@@ -610,12 +611,9 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     closeRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, []);
+  // (Not while a dialog of its own is open over it: that one closes first.)
+  useEscape(onClose);
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-modal="true" aria-label="Settings" className="relative max-h-full w-full max-w-5xl overflow-y-auto rounded-section bg-bg p-6 text-ink shadow-pop sm:p-10">

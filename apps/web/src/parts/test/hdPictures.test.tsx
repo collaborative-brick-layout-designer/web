@@ -7,6 +7,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import type Konva from 'konva';
+import type { BbmMap } from '@cld/model';
 import type { PartWire } from '../../api';
 import { hdPacksOnlyFrom } from '../../admin/tabs/HdPacksAdmin';
 import { measuredPicture } from '@cld/parts-catalog/browser';
@@ -14,6 +15,7 @@ import { ExportImageDialog, type ExportHandle } from '../../editor/ExportImageDi
 import { makeRegionThumbnail } from '../../editor/moduleThumbnail';
 import { forgetSprite, loadSprite } from '../../editor/render/spriteCache';
 import { HdPacksSettings } from '../../settings/HdPacksSettings';
+import { HdPicturesButton } from '../../settings/HdPicturesButton';
 import { SettingsContent } from '../../settings/SettingsPage';
 import { PrefsContext, type PrefsContextValue } from '../../theme/PrefsProvider';
 import { DEFAULT_PREFERENCES, sanitizePreferences, type Preferences } from '../../theme/theme';
@@ -306,6 +308,25 @@ describe('Settings', () => {
     const text = box.querySelector('[role="dialog"]')!.textContent!;
     for (const s of ['Ann Author', 'License: CC BY 4.0', 'Changes: Drawn from above', 'For: 2865.8', 'LDraw', 'For all the pictures']) expect(text).toContain(s);
     expect(box.querySelector('a[href="https://example.com/ann"]')).not.toBeNull();
+  });
+
+  it('a page that only shows a layout has them behind a button, when they fit its parts', async () => {
+    const map = { layers: [{ type: 'grid' }, { type: 'brick', bricks: [{ partNumber: '2865.8' }, { partNumber: 'X.1' }] }] } as unknown as BbmMap;
+    await show(h(HdPicturesButton, { key: 'town only', map, className: '' }), [TOWN]);
+    expect(box.innerHTML).toBe('');
+    await show(h(HdPicturesButton, { map, className: '' }));
+    await click(box.querySelector('button')!);
+    expect(sw('Show Town HD')).toBeNull();
+    await click(sw('Show Track HD'));
+    expect(prefs.hdPacks).toEqual(['hd-track']);
+    // Escape closes the credits first, then this.
+    await click(box.querySelector<HTMLButtonElement>('[aria-label="Who made Track HD"]')!);
+    const escape = () => act(async () => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true })));
+    expect(box.querySelectorAll('[role="dialog"]')).toHaveLength(2);
+    await escape();
+    expect(box.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    await escape();
+    expect(box.querySelectorAll('[role="dialog"]')).toHaveLength(0);
   });
 
   it('is kept with the preferences, in this browser too', () => {

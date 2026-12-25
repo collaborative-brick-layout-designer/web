@@ -45,8 +45,14 @@ packs.
 
 Which packs a person sees is their preference `hdPacks`, a list of ids, off
 to begin with (Settings › HD pictures). It follows the account to their other
-tabs and computers; signed out it is kept in the browser. Settings has no
-such section while the server has no pack.
+tabs and computers; signed out it is kept in the browser. Pages that only
+show a layout (a public link, the catalog, an earlier version) have an "HD
+pictures" button instead, for visitors without an account. Neither is there
+while the server has no pack.
+
+Exports, prints and shared pictures wait for the HD pictures, up to 15
+seconds. Pictures kept on the server for everyone (a module's, a catalog
+card's) always use the parts' own.
 
 `apps/web/src/parts/hdPictures.ts` picks the picture when a part is drawn: at
 the part's own size or smaller a copy made at that size, up to twice that

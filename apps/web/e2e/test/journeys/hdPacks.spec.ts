@@ -150,7 +150,7 @@ test('an HD pack: installed, turned on by one person, the open map shows it, the
   const visitors = await browser.newContext();
   const visitor = await visitors.newPage();
   await visitor.goto(`/p/${token}`);
-  await partPicturesReady(visitor);
+  await expect(visitor.locator('canvas').first()).toBeVisible({ timeout: 20000 });
   const before = await bbm();
 
   // No pack: no trace of it.
@@ -209,12 +209,16 @@ test('an HD pack: installed, turned on by one person, the open map shows it, the
     expect(await green(visitor)).toBeLessThan(50);
     expect((await bbm()).equals(before)).toBe(true);
 
-    // The visitor's own switch, kept in this browser.
-    await openSettings(visitor);
+    // The visitor's own switch, kept in this browser. (It came with the
+    // pack; a page opened before asks again when it's opened next.)
+    await visitor.reload();
+    await visitor.getByRole('button', { name: 'HD pictures' }).click();
+    await expect(theSwitch(visitor)).toHaveAttribute('aria-checked', 'false');
     await theSwitch(visitor).click();
     await showsHd(visitor);
+    if (process.env.HD_SHOTS) await visitor.screenshot({ path: `${process.env.HD_SHOTS}/web-visitor.png` });
+    await visitor.getByRole('dialog', { name: 'HD pictures' }).getByRole('button', { name: 'Close' }).click();
     await visitor.reload();
-    await partPicturesReady(visitor);
     await showsHd(visitor);
 
     // The admin takes the pack away: the usual pictures, everywhere, at once.
