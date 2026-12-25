@@ -284,6 +284,15 @@ describe('LDD files', () => {
     expect((await readLDD('deep.lxfml', deep(100_000))).error).toBe(DAMAGED);
   });
 
+  it('a broken attribute or character means a damaged file, as on the desktop, not a part left out', async () => {
+    const DAMAGED = "This isn't an LDD model, or the file is damaged.";
+    const file = (more: string) => bytes(scene('4', `<Group><!-- a & b < c -->${part('3001', more)}</Group>`));
+    expect((await readLDD('fine.lxfml', file(`name='Bill &amp; "Ben" &#233; > é'`))).parts).toHaveLength(1);
+    for (const more of ['tx="1" tx="2"', 'tx=1', 'tx', 'tx="1"ty="2"', 'name="a & b"', 'name="<"', 'name="\u0001"', '="1"']) expect((await readLDD('broken.lxfml', file(more))).error, more).toBe(DAMAGED);
+    const cut = file('name="é"').filter((b) => b !== 0xc3); // half a letter: not UTF-8
+    expect((await readLDD('broken.lxfml', cut)).error).toBe(DAMAGED);
+  });
+
   it('reads a .g brick shape and keeps the outlines of its top', () => {
     const g = readLDDGeom(box(1.6, 0.32, 1.6));
     expect(g.ok).toBe(true);
