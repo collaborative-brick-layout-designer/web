@@ -177,6 +177,45 @@ describe('LDD files', () => {
     expect(await placed(LXFML.replaceAll('"77777" materials="1"/>', '"46212" materials="1"><Bone transformation="1,0,0,0,1,0,0,0,1,1,0,0"/></Part>').replaceAll('77777', '46212'))).toContainEqual(['2454.1.dat', 1, 0, 0, '1 0 0']);
   });
 
+  it('version 5: parts whose zero moved since their brick set, in their own frame', async () => {
+    const IDENTITY = '1,0,0,0,1,0,0,0,1,0,0,0';
+    const file = (set: string, ids: string[], at = IDENTITY) =>
+      `<LXFML versionMajor="5" versionMinor="0"><Meta>${set && `<BrickSet version="${set}"/>`}</Meta><Bricks>${ids.map((id) => `<Brick designID="${id}"><Part designID="${id}" materials="1"><Bone transformation="${at}"/></Part></Brick>`).join('')}</Bricks></LXFML>`;
+    const moved = [
+      '32059 0 -0.4',
+      '30249 0 -0.4',
+      '3896 0.96 0',
+      '6088 0.105 0',
+      '6131 0.367 0.097',
+      '30105 -0.11 0',
+      '30114 0.174 0',
+      '30124 0.129 0',
+      '30138 0.204 0',
+      '30167 0.239 0',
+      '30172 0.193 0.05',
+      '30273 0.96 0',
+      '30325 0.263 0',
+      '30408 0.27 0',
+      '40238 0.17 0',
+      '71966 0.128 0',
+      '85945 0.14 0.002',
+      '87556 -0.054 0',
+    ];
+    const ids = moved.map((m) => m.split(' ')[0]!);
+    const yz = async (set: string) => (await placed(file(set, ids))).map((p) => `${String(p[0]).split('.')[0]} ${p[2]} ${p[3]}`);
+    const still = ids.map((id) => `${id} 0 0`);
+    expect(await yz('68')).toEqual(moved);
+    for (const set of ['68.1', '69', '279', '279.0']) expect(await yz(set), set).toEqual([...still.slice(0, 2), ...moved.slice(2)]);
+    for (const set of ['', '0', '279.1', '280', '2670']) expect(await yz(set), set).toEqual(still);
+    // Turned half around: the move turns along. An assembly's part moves too.
+    expect(await placed(file('60', ['32059'], '-1,0,0,0,1,0,0,0,-1,5,0,5'))).toEqual([['32059.1.dat', 5, 0, 5.4, '-1 0 0']]);
+    const pair = '<Part designID="3001" materials="1"><Bone transformation="' + IDENTITY + '"/></Part><Part designID="30124" materials="1"><Bone transformation="' + IDENTITY + '"/></Part>';
+    expect((await placed(`<LXFML versionMajor="5"><Meta><BrickSet version="228"/></Meta><Bricks><Brick designID="1">${pair}</Brick></Bricks></LXFML>`)).map((p) => p[2])).toEqual([0, 0.129]);
+    // These two lean about their own X: +Y (up) goes towards +Z.
+    const lean = await readLDD('lean.lxfml', bytes(file('279', ['6131', '30172'])));
+    expect(lean.parts.map((p) => Math.round((Math.atan2(p.m[7]!, p.m[4]!) * 180) / Math.PI))).toEqual([15, 9]);
+  });
+
   it('version 5: a bone given as an angle and an axis instead of a matrix', async () => {
     const at = (bone: string) => `<Brick designID="3001"><Part designID="3001" materials="21"><Bone refID="0" ${bone}/></Part></Brick>`;
     const xml = `<LXFML versionMajor="5" versionMinor="0"><Bricks>${at('angle="90" ax="0" ay="1" az="0" tx="1" ty="2" tz="3"')}${at('transformation="0,0,-1,0,1,0,1,0,0,1,2,3"')}${at('angle="90" ax="0" ay="0" az="0" tx="4" ty="0" tz="0"')}${at('')}</Bricks></LXFML>`;

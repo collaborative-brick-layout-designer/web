@@ -162,6 +162,9 @@ own), here and by the server's converter, with the same parts from both:
   number: LDD's bricks have no shape under the old one.
 - Version 4 with a brick set before 38 or 39: four parts are moved a stud,
   because their zero point moved.
+- Version 5 with a brick set up to 68 (2 parts) or 279 (16 parts): these are
+  moved, mostly in height, and 6131 and 30172 lean a little, because their
+  zero point moved.
 - Version 3: a 9V curve becomes two of today's, a point gets the curve and
   straight that came with it, and a minifigure's torso or legs, a steering
   wheel and a lever become all their parts. The parts of any other assembly
