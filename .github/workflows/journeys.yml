@@ -32,7 +32,7 @@ concurrency:
 env:
   # The same pinned BlueBrick parts library the desktop repo uses as its
   # submodule (parts/BlueBrickParts), so the specs find real parts.
-  BLUEBRICK_PARTS_SHA: 85b41f50adea006686a3bf70e0727026a8f0971b
+  BLUEBRICK_PARTS_SHA: c2c06b25ea48134f3ec8aeb37f5e4658b87f67db
 
 jobs:
   # On pull requests, and on main after each merge: every spec, in five parts
