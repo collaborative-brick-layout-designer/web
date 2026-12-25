@@ -3,7 +3,8 @@
 // import works.
 //
 //   A model whose submodels only place each other → a message, at once, and
-//   nothing sent to the server → a part that uses itself → drawn once →
+//   nothing sent to the server → a model from an old LEGO Digital Designer →
+//   what to do about it → a part that uses itself → drawn once →
 //   a model with far too much on one spot → drawn with less detail, says
 //   so, and is saved → one that takes long to draw → Cancel ends it.
 
@@ -18,6 +19,11 @@ const ENDLESS =
   at('m0.ldr') +
   Array.from({ length: 28 }, (_, i) => `0 FILE m${i}.ldr\n${at(`m${i + 1}.ldr`)}${at(`m${i + 1}.ldr`)}`).join('') +
   '0 FILE m28.ldr\n0 nothing\n';
+/** LXFML version 4, as LDD 2 to 4.1 saved it (written by hand). */
+const OLD_LDD =
+  '<LXFML versionMajor="4" versionMinor="0" name="Old hut"><Scene><Model><Group>' +
+  '<Part designID="3001" materialID="21" angle="0" ax="0" ay="1" az="0" tx="0" ty="0" tz="0"/>' +
+  '</Group></Model></Scene></LXFML>';
 const PLATE = '4 4 0 0 0 600 0 0 600 0 600 0 0 600\n';
 // Slivers with no width, from corner to corner of a 30 × 30 stud plate: each
 // counts as much as the whole plate, and none takes time to paint. A
@@ -49,6 +55,15 @@ test('damaged and very heavy models: a clear message or a simpler picture, and t
   net.stage('submodels that only place each other');
   await pick('Endless.mpd', ENDLESS);
   await expect(dialog.getByTestId('import-error')).toContainText('Could not read Endless.mpd: The model is too big, or its submodels are nested too deeply.', { timeout: 30_000 });
+  await cancel();
+
+  net.stage('a model from an old LEGO Digital Designer');
+  await pick('Old hut.lxfml', OLD_LDD);
+  await expect(dialog.getByTestId('import-error')).toContainText(
+    "Could not read Old hut.lxfml: This model was saved in an old LEGO Digital Designer format that can't be read here. " +
+      'Open it in a newer LEGO Digital Designer (such as 4.3), save it again, and import that file.',
+    { timeout: 30_000 },
+  );
   await cancel();
 
   net.stage('a part that uses itself');
