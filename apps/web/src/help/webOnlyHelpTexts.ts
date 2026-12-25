@@ -16,6 +16,16 @@ export const WEB_ONLY_HELP_TEXTS = {
     short: 'Brings the things in a backup back into your account as new copies.',
     more: 'You see the list first and tick what to bring back. Nothing you have is changed or replaced: something you still have is left out unless you tick it, and one with the same name as yours comes back as “… (restored)”. Your usage limits count as usual.',
   },
+  'settings.hdPacks': {
+    title: 'HD pictures',
+    short: 'Sharper pictures for the parts on your maps.',
+    more: 'Only how the parts look to you changes: their size, where they connect and the layouts themselves stay the same, and other people see what they picked. Parts somebody made or uploaded keep their own pictures. Signed out, your choice is kept in this browser.',
+  },
+  'admin.hdPacks': {
+    title: 'HD pictures',
+    short: 'Packs of sharper pictures for parts this server already has.',
+    more: 'Each goes with one kind of parts, like Train, and is removed with them. A pack never changes a part or a layout, and it is off until a person turns it on in Settings. Install one with “Install a pack from a zip” under Advanced.',
+  },
   'admin.backups': {
     title: 'Backups',
     short: 'Copies of the whole site you can download, and put back if something goes badly wrong.',

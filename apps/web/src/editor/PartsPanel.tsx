@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, spriteUrlFor, type CustomPartSummary, type PartWire } from '../api';
 import { ensureSetThumbnail, getSetThumbnailSync } from './render/setThumbnail';
 import { indexParts } from './partIndex';
+import { useHdUrl } from '../parts/hdPictures';
 import type { BbmMap } from '@cld/model';
 import { countUsage, effectiveLimit } from './budgetUsage';
 import { useEditorStore } from './editorStore';
@@ -536,7 +537,8 @@ export function PartThumbnail({
   /** Exact size in CSS px (the Parts list's slider); overrides the size in `imgCls`. */
   px?: number;
 }) {
-  const directUrl = spriteUrlFor(part);
+  const hdUrl = useHdUrl(part);
+  const directUrl = hdUrl ?? spriteUrlFor(part);
   const [synthUrl, setSynthUrl] = useState<string | null>(() =>
     !directUrl && part.kind === 'group' ? getSetThumbnailSync(part.key) : null,
   );
@@ -561,7 +563,7 @@ export function PartThumbnail({
     // The full sprite, never a downsized copy. One much smaller than the
     // box (an 8 px/stud BlueBrick GIF shown big) is scaled up in crisp
     // pixels rather than blurred.
-    const natural = part.spriteSize ? Math.max(part.spriteSize.w, part.spriteSize.h) : 0;
+    const natural = part.spriteSize ? Math.max(part.spriteSize.w, part.spriteSize.h) * (hdUrl ? 4 : 1) : 0;
     const crisp = px !== undefined && natural > 0 && natural * 1.5 < px * (globalThis.devicePixelRatio || 1);
     return (
       <img

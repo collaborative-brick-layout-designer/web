@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Image as KonvaImage } from 'react-konva';
 import { spriteUrlFor, type PartWire } from '../../api';
+import { hdSceneFunc, useHdLevels } from '../../parts/hdPictures';
 import { ensureSprite, getSpriteSync } from './spriteCache';
 import { studToPx } from './coords';
 
@@ -36,6 +37,8 @@ export function PlaceGhost({ part, cursorStudX, cursorStudY }: Props) {
     };
   }, [url]);
 
+  const hd = useHdLevels(part);
+
   if (!part) return null;
   const sprite = url ? getSpriteSync(url) : null;
   if (!sprite) return null;
@@ -52,6 +55,7 @@ export function PlaceGhost({ part, cursorStudX, cursorStudY }: Props) {
       height={studToPx(heightStuds)}
       opacity={0.4}
       listening={false}
+      {...(hd ? { sceneFunc: hdSceneFunc(hd) } : {})}
     />
   );
 }

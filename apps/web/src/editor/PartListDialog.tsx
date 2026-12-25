@@ -7,6 +7,7 @@ import { useState } from 'react';
 import type { BbmMap } from '@cld/model';
 import type { PartWire } from '../api';
 import { spriteUrlFor } from '../api';
+import { hdUrlOf } from '../parts/hdPictures';
 import { noticeDownloaded, useEditorStore } from './editorStore';
 import { buildPartList, partListCsv, partListHtml, partListText } from './partList';
 import { ensureSprite } from './render/spriteCache';
@@ -33,7 +34,7 @@ const write = (key: string, v: boolean) => {
 
 /** A part's picture as a PNG data URL, scaled to fit 160 px like desktop. */
 async function pictureOf(part: PartWire | undefined): Promise<string | null> {
-  const url = part ? spriteUrlFor(part) : '';
+  const url = part ? (hdUrlOf(part) ?? spriteUrlFor(part)) : '';
   if (!url) return null;
   try {
     const img = await ensureSprite(url, { count: false });

@@ -15,8 +15,12 @@ import type { VenueLengthUnit as LengthUnit } from '@cld/bbm';
 import { legoColor } from '@cld/model';
 import { LegoColorPicker } from './LegoColorPicker';
 import { HelpButton } from '../help/HelpButton';
+import { useHdPacks } from '../parts/HdPicturesFeed';
+import { HdPacksSettings } from './HdPacksSettings';
+import { Switch } from './Switch';
 import type { SnapMode } from '../editor/gridSnap';
 import type { HelpKey } from '../help/helpTexts';
+import type { WebOnlyHelpKey } from '../help/webOnlyHelpTexts';
 import { isMobileDevice, useInstallState } from '../pwa/install';
 import { useHashScroll } from '../ui/useHashScroll';
 import { isPhoneScreen, useTours } from '../tours/TourProvider';
@@ -66,30 +70,7 @@ function ThemePreview({ id }: { id: ThemeChoice }) {
   );
 }
 
-function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
-  // The button is the tap target (44 px tall on touch screens); the track
-  // inside keeps its pill shape at any button height.
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      onClick={() => onChange(!checked)}
-      className="group inline-flex shrink-0 items-center justify-center rounded-full"
-    >
-      <span
-        aria-hidden
-        data-testid="switch-track"
-        className={`relative block h-8 w-14 rounded-full transition-colors group-focus-visible:outline-2 group-focus-visible:outline-offset-2 group-focus-visible:outline-accent ${checked ? 'bg-accent' : 'bg-border'}`}
-      >
-        <span className={`absolute top-1 h-6 w-6 rounded-full bg-white shadow transition-[left] ${checked ? 'left-7' : 'left-1'}`} />
-      </span>
-    </button>
-  );
-}
-
-function Section({ id, title, help, children }: { id: string; title: string; help?: HelpKey; children: React.ReactNode }) {
+function Section({ id, title, help, children }: { id: string; title: string; help?: HelpKey | WebOnlyHelpKey; children: React.ReactNode }) {
   return (
     <section id={id} aria-labelledby={`${id}-title`} className="flex scroll-mt-6 flex-col gap-4 rounded-section border border-line bg-panel p-6">
       <div className="flex items-center gap-2">
@@ -194,6 +175,7 @@ export function SettingsContent({ onClose }: { onClose?: () => void }) {
   const host = window.location.host;
   // Installing is for phones and tablets; computers use the site as it is.
   const mobile = useMemo(() => isMobileDevice(), []);
+  const hdPacks = useHdPacks().data?.packs ?? [];
 
   return (
     <div className="flex flex-col gap-8 md:flex-row">
@@ -205,6 +187,11 @@ export function SettingsContent({ onClose }: { onClose?: () => void }) {
         <a href="#editing" className="rounded-control px-3 py-2.5 font-semibold text-muted hover:bg-soft">
           Editing
         </a>
+        {hdPacks.length > 0 && (
+          <a href="#hd-pictures" className="rounded-control px-3 py-2.5 font-semibold text-muted hover:bg-soft">
+            HD pictures
+          </a>
+        )}
         <a href="#help" className="rounded-control px-3 py-2.5 font-semibold text-muted hover:bg-soft">
           Help and tours
         </a>
@@ -347,6 +334,12 @@ export function SettingsContent({ onClose }: { onClose?: () => void }) {
             <SnapTraceRow />
           </div>
         </Section>
+
+        {hdPacks.length > 0 && (
+          <Section id="hd-pictures" title="HD pictures" help="settings.hdPacks">
+            <HdPacksSettings packs={hdPacks} />
+          </Section>
+        )}
 
         <Section id="help" title="Help and tours">
           <div className="flex items-center justify-between gap-6">

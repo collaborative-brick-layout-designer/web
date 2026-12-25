@@ -15,6 +15,7 @@ import { api, spriteUrlFor } from '../api';
 import { useEditorStore } from './editorStore';
 import { findHits, hitsSelection, replaceHits, unknownReplacements, type FindHit, type FindScope } from './findReplace';
 import { indexParts } from './partIndex';
+import { useHdUrl } from '../parts/hdPictures';
 import { askConfirm } from '../ui/ConfirmDialog';
 
 interface Props {
@@ -290,7 +291,8 @@ export function FindDialog({ map, doc, readOnly = false, onClose }: Props) {
 
 /** A small picture of the part in the results, or nothing when the library doesn't have it. */
 function PartPicture({ part }: { part: import('../api').PartWire | undefined }) {
-  const url = part ? spriteUrlFor(part) : '';
+  const hdUrl = useHdUrl(part);
+  const url = part ? (hdUrl ?? spriteUrlFor(part)) : '';
   if (!url) return <span aria-hidden className="inline-block size-6 shrink-0 text-center text-danger">✕</span>;
   return <img src={url} alt="" loading="lazy" className="size-6 shrink-0 object-contain" />;
 }

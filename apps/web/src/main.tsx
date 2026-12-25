@@ -8,6 +8,7 @@ import { UnsubscribePage } from './notifications/UnsubscribePage';
 import { PushBridge } from './notifications/PushDevices';
 import { RefusedCopies } from './editor/RefusedCopies';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { HdPicturesFeed } from './parts/HdPicturesFeed';
 import { PARTS_SECTION } from './parts/CustomPartsSection';
 import { TourProvider } from './tours/TourProvider';
 import { App } from './App';
@@ -95,6 +96,7 @@ createRoot(root).render(
     <QueryClientProvider client={queryClient}>
       <LiveUpdates />
       <PrefsProvider>
+      <HdPicturesFeed />
       <BrowserRouter>
         <FileOpener />
         <SiteVersionBar />

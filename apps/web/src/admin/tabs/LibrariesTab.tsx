@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, toBase64, type PartLibrary, type RemotePackage } from '../../api';
 import { confirmDelete, toastDeleted, toastFailed } from '../../ui/ConfirmDialog';
+import { HdPacksAdmin, hdPacksOnlyFrom, useAdminHdPacks } from './HdPacksAdmin';
 import { Loading, Td, Th } from './shared';
 
 const KNOWN_SOURCES = [
@@ -24,6 +25,8 @@ function invalidatePartQueries(qc: ReturnType<typeof useQueryClient>) {
   qc.invalidateQueries({ queryKey: ['parts-catalog'] });
   qc.invalidateQueries({ queryKey: ['custom-parts'] });
   qc.invalidateQueries({ queryKey: ['org-part-libraries'] });
+  qc.invalidateQueries({ queryKey: ['hd-packs'] });
+  qc.invalidateQueries({ queryKey: ['admin-hd-packs'] });
 }
 
 /** "Get the parts library": downloads BlueBrickParts from GitHub onto the server. */
@@ -240,29 +243,34 @@ export function PartLibrariesTab() {
   const [manualMode, setManualMode] = useState<'url' | 'upload'>('url');
   const [manualInstalling, setManualInstalling] = useState(false);
   const [manualErr, setManualErr] = useState('');
+  const [manualDone, setManualDone] = useState('');
+  const hdPacks = useAdminHdPacks().data;
   // The folder name follows the pack name until someone edits it.
   const [slugTouched, setSlugTouched] = useState(false);
 
   async function handleManualInstall(e: React.FormEvent) {
     e.preventDefault();
     setManualErr('');
+    setManualDone('');
     const name = manualForm.name.trim();
     const slug = manualForm.slug.trim();
     if (!name || !slug) { setManualErr('Give the pack a name.'); return; }
     setManualInstalling(true);
     try {
+      let installed;
       if (manualMode === 'url') {
         if (!manualForm.sourceUrl.trim()) { setManualErr('Paste the zip’s web address.'); return; }
-        await api.admin.installPartLibrary({ name, slug, sourceUrl: manualForm.sourceUrl.trim(), defaultEnabled: manualForm.defaultEnabled });
+        installed = await api.admin.installPartLibrary({ name, slug, sourceUrl: manualForm.sourceUrl.trim(), defaultEnabled: manualForm.defaultEnabled });
       } else {
         const zipFile = zipRef.current?.files?.[0];
         if (!zipFile) { setManualErr('Pick a zip file.'); return; }
         const zipBase64 = toBase64(new Uint8Array(await zipFile.arrayBuffer()));
-        await api.admin.installPartLibrary({ name, slug, zipBase64, defaultEnabled: manualForm.defaultEnabled });
+        installed = await api.admin.installPartLibrary({ name, slug, zipBase64, defaultEnabled: manualForm.defaultEnabled });
       }
       setManualForm({ name: '', slug: '', sourceUrl: '', defaultEnabled: false });
       setSlugTouched(false);
       if (zipRef.current) zipRef.current.value = '';
+      if ('hdPack' in installed) setManualDone(`${installed.hdPack.name} is ${installed.hdPack.updated ? 'updated' : 'installed'}. Everyone can turn it on in Settings › HD pictures.`);
       invalidateLibraries();
     } catch (err: unknown) {
       setManualErr(err instanceof Error ? err.message : 'Install failed');
@@ -555,6 +563,7 @@ export function PartLibrariesTab() {
                 </label>
               </div>
               {manualErr && <p className="text-xs text-danger">{manualErr}</p>}
+              {manualDone && <p role="status" className="text-xs text-emerald-400">{manualDone}</p>}
               <button
                 type="submit"
                 disabled={manualInstalling}
@@ -566,6 +575,8 @@ export function PartLibrariesTab() {
           </div>
         </div>
       </details>
+
+      <HdPacksAdmin />
 
       {/* ── Installed list ── */}
       <section>
@@ -651,8 +662,9 @@ export function PartLibrariesTab() {
                         {!lib.locked && (
                           <button
                             onClick={async () => {
+                              const hd = hdPacksOnlyFrom(lib.slug, hdPacks);
                               const ok = await confirmDelete(lib.name, {
-                                removes: 'The library and its parts folder are removed from the server’s disk.',
+                                removes: `The library and its parts folder are removed from the server’s disk.${hd.length ? ` Its HD pictures (${hd.join(', ')}) go with it.` : ''}`,
                                 keeps: 'Layouts that use its parts show placeholders in their place.',
                                 typeName: true,
                               });

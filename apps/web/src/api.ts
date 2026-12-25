@@ -1,4 +1,5 @@
 import { forgetDemoVisitor } from './demo/demoVisitor';
+import type { HdPack } from './parts/hdPictures';
 import { sendThroughRestart } from './serverRestart';
 import type { FourDBrixRemap, LDrawRemap, TrackDesignerRemap } from '@cld/parts-catalog/browser';
 import type { ClubRole } from './orgs/clubRoles';
@@ -815,6 +816,10 @@ export const api = {
   },
 
   parts: {
+    /** The HD packs this server has, and which parts they have pictures for (parts/hdPictures.ts). */
+    hdPacks: () => get<{ packs: HdPack[] }>('/api/parts/hd-packs'),
+    /** One pack's credits. */
+    hdPack: (id: string) => get<HdPackDetails>(`/api/parts/hd-packs/${encodeURIComponent(id)}`),
     /**
      * The catalog. The browser always asks the server again (a cheap 304
      * when nothing changed, by its ETag), so a part or set added or renamed
@@ -1458,7 +1463,10 @@ export const api = {
       sourceUrl?: string;
       zipBase64?: string;
       defaultEnabled?: boolean;
-    }) => post<{ id: string; slug: string; partCount: number }>('/api/admin/part-libraries', body),
+    }) => post<{ id: string; slug: string; partCount: number } | { hdPack: { id: string; name: string; updated: boolean } }>('/api/admin/part-libraries', body),
+    hdPacks: () => get<AdminHdPacks>('/api/admin/hd-packs'),
+    installHdPack: (id: string) => post<{ id: string; name: string }>(`/api/admin/hd-packs/${encodeURIComponent(id)}/install`),
+    deleteHdPack: (id: string) => del(`/api/admin/hd-packs/${encodeURIComponent(id)}`),
     patchPartLibrary: (id: string, body: { name?: string; defaultEnabled?: boolean; locked?: boolean }) =>
       patch<{ ok: true }>(`/api/admin/part-libraries/${id}`, body),
     updatePartLibrary: (id: string) =>
@@ -2726,6 +2734,34 @@ export interface RemotePackage {
   version: string;
   fileName: string;
   sourceUrl: string;
+}
+
+export interface HdPackDetails {
+  id: string;
+  name: string;
+  parent: string;
+  version: string;
+  pictures: number;
+  credits: { author: string; license: string; source?: string; changes?: string; parts: string[] }[];
+}
+
+/** Admin › Parts library › HD pictures. */
+export interface AdminHdPacks {
+  installed: {
+    id: string;
+    name: string;
+    parent: string;
+    version: string;
+    pictures: number;
+    /** How many of them fit a part here. */
+    used: number;
+    /** Slugs of the libraries that have its parts. */
+    libraries: string[];
+    /** It needs a newer server. */
+    tooNew: boolean;
+  }[];
+  offers: { id: string; name: string; parent: string; version: string; pictures: number; size: number; tooNew: boolean; hasParts: boolean }[];
+  listFailed: boolean;
 }
 
 export interface PartLibrary {
