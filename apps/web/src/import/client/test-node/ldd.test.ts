@@ -111,27 +111,186 @@ describe('LDD files', () => {
     expect(bad.error).toBe("This isn't an LDD model, or the file is damaged.");
   });
 
-  it('says to save a model from an old LDD again, and calls only such a model old', async () => {
-    // LXFML version 4, written by hand: the parts are in the Scene's groups.
-    const old = (parts: string) =>
-      `<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
-<LXFML versionMajor="4" versionMinor="0" name="Old hut">
-  <Meta><Application name="LEGO Digital Designer" versionMajor="3" versionMinor="0"/></Meta>
-  <Scene cameraRefID="0"><Model><Group refID="0" angle="0" ax="0" ay="1" az="0" tx="0" ty="0" tz="0">${parts}</Group></Model></Scene>
+  // The old formats, written by hand. The desktop's LDDReaderTest reads the
+  // same files and expects the same parts.
+  const bytes = (xml: string) => new TextEncoder().encode(xml);
+  const scene = (version: string, body: string, brickSet = '') =>
+    `<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
+<LXFML versionMajor="${version}" versionMinor="0" name="Old hut">
+  <Meta><Application name="LEGO Digital Designer" versionMajor="3" versionMinor="0"/>${brickSet && `<BrickSet version="${brickSet}"/>`}</Meta>
+  <Scene cameraRefID="0"><Model>${body}</Model></Scene>
 </LXFML>`;
-    const PART = '<Part refID="0" designID="3001" materialID="21" angle="0" ax="0" ay="1" az="0" tx="0" ty="0" tz="0"/>';
-    const bytes = (xml: string) => new TextEncoder().encode(xml);
-    const message =
-      "This model was saved in an old LEGO Digital Designer format that can't be read here. " +
-      'Open it in a newer LEGO Digital Designer (such as 4.3), save it again, and import that file.';
+  const part = (designID: string, more = '') => `<Part refID="0" designID="${designID}" materialID="21" ${more}/>`;
+  /** Each part's file and place in LDD units, rounded, and where its own +X points. */
+  const placed = async (xml: string, name = 'old.lxfml') => {
+    const r = await readLDD(name, bytes(xml));
+    expect(r.error).toBe('');
+    const n = (v: number) => Math.round(v * 1000) / 1000 + 0;
+    return r.parts.map((p) => [p.filename, n(p.x / 25), n(p.y / 25), n(p.z / 25), [p.m[0]!, p.m[3]!, p.m[6]!].map(n).join(' ')]);
+  };
+
+  it('reads version 4: a part turned about its axis and moved, in its group', async () => {
+    const xml = scene(
+      '4',
+      `<Group refID="0" angle="90" ax="0" ay="1" az="0" tx="10" ty="0" tz="0">
+        <Part refID="0" designID="3001" materialID="23" angle="0" ax="0" ay="1" az="0" tx="1" ty="2" tz="3"><SubMaterial surfaceID="1" materialID="24"/><Decoration surfaceID="1" decorationID="55660"/></Part>
+        <Part refID="1" designID="3022" materialID="21" angle="90" ax="0" ay="1" az="0" tx="0" ty="0" tz="0"/>
+        <Joint type="hinge"><GroupRef groupRef="0"/></Joint>
+      </Group>
+      <Group refID="1"><Part refID="2" designID="3814" materialID="1" assemblyRefID="0" assemblyID="76382"/><Part refID="3" designID="3818" materialID="1" assemblyRefID="0" assemblyID="76382" angle="180" ax="0" ay="0" az="2" tx="-0.22"/></Group>`,
+    );
+    const want = [
+      ['3001.23.dat', 13, 2, -1, '0 0 -1'],
+      ['3022.21.dat', 10, 0, 0, '-1 0 0'],
+      ['3814.1.dat', 0, 0, 0, '1 0 0'],
+      ['3818.1.dat', -0.22, 0, 0, '-1 0 0'],
+    ];
+    expect(await placed(xml)).toEqual(want);
+    const lxf = await readLDD('old.lxf', makeIo([{ name: 'LXFML', text: xml }], { password: null }));
+    expect([lxf.title, lxf.parts.length]).toEqual(['Old hut', 4]);
+    // The same model as version 5 has it.
+    const five = await placed(`<LXFML versionMajor="5" versionMinor="0"><Bricks>
+      <Brick designID="3001"><Part designID="3001" materials="23,24"><Bone transformation="0,0,-1,0,1,0,1,0,0,13,2,-1"/></Part></Brick>
+      <Brick designID="3022"><Part designID="3022" materials="21"><Bone transformation="-1,0,0,0,1,0,0,0,-1,10,0,0"/></Part></Brick>
+      <Brick designID="76382"><Part designID="3814" materials="1"><Bone transformation="1,0,0,0,1,0,0,0,1,0,0,0"/></Part><Part designID="3818" materials="1"><Bone transformation="-1,0,0,0,-1,0,0,0,1,-0.22,0,0"/></Part></Brick>
+    </Bricks></LXFML>`);
+    expect(five).toEqual(want);
+  });
+
+  it('version 4: a flexible part once, and parts whose zero moved with the brick set', async () => {
+    const flex = [0, 1, 2].map((i) => part('76279', `flexRefID="5" controlPoint="${i}" tx="${i}"`)).join('');
+    expect(await placed(scene('4', `<Group>${flex}</Group>`))).toEqual([['76279.21.dat', 0, 0, 0, '1 0 0']]);
+    const moved = `<Group>${part('30499', 'angle="180" ax="0" ay="1" az="0" tx="4"')}${part('2460')}${part('3788')}</Group>`;
+    const xs = async (set: string) => (await placed(scene('4', moved, set))).map((p) => p[1]);
+    expect(await xs('37')).toEqual([4.8, -0.8, -0.8]);
+    expect(await xs('38.2')).toEqual([4, -0.8, -0.8]);
+    expect(await xs('38.11.2')).toEqual([4, 0, -0.8]);
+    expect(await xs('39')).toEqual([4, 0, 0]);
+    expect(await xs('')).toEqual([4, 0, 0]);
+  });
+
+  it('knows a renumbered part by its new number, in every version', async () => {
+    expect(await placed(scene('4', `<Group>${part('88513')}${part('constructor')}</Group>`))).toEqual([
+      ['53451.21.dat', 0, 0, 0, '1 0 0'],
+      ['constructor.21.dat', 0, 0, 0, '1 0 0'],
+    ]);
+    expect(await placed(LXFML.replaceAll('"77777" materials="1"/>', '"46212" materials="1"><Bone transformation="1,0,0,0,1,0,0,0,1,1,0,0"/></Part>').replaceAll('77777', '46212'))).toContainEqual(['2454.1.dat', 1, 0, 0, '1 0 0']);
+  });
+
+  it('version 5: a bone given as an angle and an axis instead of a matrix', async () => {
+    const at = (bone: string) => `<Brick designID="3001"><Part designID="3001" materials="21"><Bone refID="0" ${bone}/></Part></Brick>`;
+    const xml = `<LXFML versionMajor="5" versionMinor="0"><Bricks>${at('angle="90" ax="0" ay="1" az="0" tx="1" ty="2" tz="3"')}${at('transformation="0,0,-1,0,1,0,1,0,0,1,2,3"')}${at('angle="90" ax="0" ay="0" az="0" tx="4" ty="0" tz="0"')}${at('')}</Bricks></LXFML>`;
+    const got = await placed(xml);
+    expect(got).toEqual([
+      ['3001.21.dat', 1, 2, 3, '0 0 -1'],
+      ['3001.21.dat', 1, 2, 3, '0 0 -1'], // the same place, as a matrix
+      ['3001.21.dat', 4, 0, 0, '1 0 0'], // no axis: no turn
+    ]);
+  });
+
+  it('reads version 3: today’s numbers, the track that came with a curve or a point, whole figures', async () => {
+    const got = await placed(
+      scene(
+        '3',
+        `<Group>${part('3001')}${part('2865', 'tx="100"')}${part('2867')}${part('75541', 'tz="100"')}${part('75542', 'tz="200"')}
+        <Part refID="1" designID="3819" materialID="1" assemblyID="76382" assemblyRefID="0" tx="50"/><Part refID="2" designID="3814" materialID="1" assemblyID="76382" assemblyRefID="0"/></Group>`,
+      ),
+    );
+    expect(got).toEqual([
+      ['3001.21.dat', 0, 0, 0, '1 0 0'],
+      ['74746.21.dat', 100, 0, 0, '1 0 0'],
+      ['74747.21.dat', 0, 0, 0, '1 0 0'],
+      ['74747.21.dat', 2.802, 0, -13.287, '0.924 0 0.383'],
+      ['75541.21.dat', 0, 0, 100, '1 0 0'],
+      ['74747.21.dat', 18.4, 0, 62.4, '-1 0 0'],
+      ['74746.21.dat', 0, 0, 74.4, '1 0 0'],
+      ['75542.21.dat', 0, 0, 200, '1 0 0'],
+      ['74747.21.dat', -10.304, 0, 174.948, '0.924 0 -0.383'],
+      ['74746.21.dat', 0, 0, 174.4, '1 0 0'],
+      ['3814.1.dat', 50, 0, 0, '1 0 0'],
+      ['3818.1.dat', 49.78, 0.91, 0, '0.983 -0.182 0'],
+      ['3819.1.dat', 51.02, 0.91, 0, '0.983 0.182 0'],
+      ['3820.199.dat', 49.522, 0.67, 0.683, '0.985 -0.174 0'],
+      ['3820.199.dat', 51.278, 0.67, 0.683, '0.985 0.174 0'],
+    ]);
+  });
+
+  it('version 3: the parts of an assembly LDD can’t convert stay where the file has them, and none goes missing unsaid', async () => {
+    const inAssembly = (designID: string, ref: number, id: number, tx: number) => `<Part refID="1" designID="${designID}" materialID="21" assemblyID="${id}" assemblyRefID="${ref}" tx="${tx}"/>`;
+    const xml = scene(
+      '3',
+      `<Group tx="1">${inAssembly('3022', 0, 73983, 2)}${inAssembly('99999', 0, 73983, 3)}
+      ${inAssembly('3829', 1, 73081, 4)}${inAssembly('3828', 1, 73081, 5)}${inAssembly('3001', 1, 73081, 6)}${inAssembly('3829', 2, 73081, 7)}</Group>`,
+    );
+    expect(await placed(xml)).toEqual([
+      ['3829.21.dat', 6, 0, 0, '1 0 0'], // 3828 stood for the whole steering wheel ...
+      ['3828.26.dat', 6.4, 1.216, -0.23, '1 0 0'],
+      ['3022.21.dat', 3, 0, 0, '1 0 0'],
+      ['99999.21.dat', 4, 0, 0, '1 0 0'],
+      ['3001.21.dat', 7, 0, 0, '1 0 0'], // ... but not for a part it doesn't have
+      ['3829.21.dat', 8, 0, 0, '1 0 0'], // another assembly, without a 3828
+    ]);
+    // A shape nobody knows is named, like any other.
+    const shapes = Object.fromEntries(['3022', '3828', '3829', '3001'].map((id) => [id, box(1.6, 0.32, 1.6)]));
+    const made = await prepareModel('old.lxfml', bytes(xml), { source: null, ldd: source(shapes), parts });
+    expect(made.warnings).toEqual(['LDD has no shape for 1 brick(s), so they’re left out: 99999.']);
+    expect(made.stats).toEqual({ ldrawResolved: 0, lddRendered: 5, unresolved: 1 });
+  });
+
+  it('version 3: the two halves of an old curve meet, as two of today’s do', async () => {
+    const l = new LddMapping().toLDraw(await readLDD('old.lxfml', bytes(scene('3', `<Group>${part('2867')}</Group>`))));
+    expect(l.parts.map((p) => p.filename)).toEqual(['74747.dat', '74747.dat']);
+    // Both lie on the 40-stud circle of the 9V curve, 22.5 degrees apart.
+    const [a, b] = l.parts;
+    expect(Math.hypot(a!.x - b!.x, a!.z - b!.z) / 20).toBeCloseTo(80 * Math.sin(Math.PI / 16), 1);
+    expect(a!.y).toBeCloseTo(b!.y);
+  });
+
+  it('reads version 2, and version 2.1 with its groups in groups, turned about their pivots', async () => {
+    expect(await placed(scene('2', `<Group tx="1">${part('2867', 'tz="2"')}</Group>`))).toEqual([['2867.21.dat', 1, 0, 2, '1 0 0']]);
+    const xml = `<LXFML majorVersion="2" minorVersion="1"><Models><Model angle="0" ax="0" ay="0" az="1" x="100" y="0" z="0">
+      <Brick brickID="3001" materialID="23" angle="180" ax="0" ay="1" az="0" x="1" y="2" z="3"><SubBrick surfaceID="0" materialID="24"/></Brick>
+      <Group angle="90" ax="0" ay="1" az="0" x="10" y="0" z="0" rotPivW="1" rotPivX="1" rotPivY="0" rotPivZ="0">
+        <Group angle="90" ax="0" ay="1" az="0" x="0" y="5" z="0"><Brick brickID="3022" angle="0" x="1" y="0" z="0"><SubBrick surfaceID="1" materialID="5"/><SubBrick surfaceID="0" materialID="26"/></Brick></Group>
+        <Brick brickID="3022" materialID="1" x="1" y="0" z="0"/>
+      </Group>
+    </Model></Models></LXFML>`;
+    expect(await placed(xml)).toEqual([
+      ['3001.23.dat', 101, 2, 3, '-1 0 0'],
+      ['3022.26.dat', 110, 5, 1, '-1 0 0'],
+      ['3022.1.dat', 111, 0, 0, '0 0 -1'], // on the pivot: it only turns
+    ]);
+  });
+
+  it('says which version it can’t read, and only then', async () => {
+    const message = (v: number) =>
+      `This model is in version ${v} of LEGO Digital Designer's format, which can't be read here (versions 2 to 5 can). ` +
+      'If LEGO Digital Designer 4.3 opens it, save it again there and import that file.';
     const opts = { source: null, ldd: source({}), parts };
-    const lxf = makeIo([{ name: 'LXFML', text: old(PART) }], { password: null });
-    expect((await prepareModel('old.lxfml', bytes(old(PART)), opts)).error).toBe(`Could not read old.lxfml: ${message}`);
-    expect((await prepareModel('old.lxf', lxf, opts)).error).toBe(`Could not read old.lxf: ${message}`);
-    // Nothing in it: empty, whatever its version. Cut off: damaged. Today's bricks: read.
-    expect((await prepareModel('empty.lxfml', bytes(old('')), opts)).error).toBe('The model is empty.');
-    expect((await readLDD('cut.lxfml', bytes(old(PART).slice(0, -20)))).error).toBe("This isn't an LDD model, or the file is damaged.");
-    expect((await readLDD('bricks.lxfml', bytes(LXFML.replace('versionMajor="5"', 'versionMajor="4"')))).parts).toHaveLength(4);
+    const group = `<Group>${part('3001')}</Group>`;
+    for (const v of [1, 6]) expect((await prepareModel('odd.lxfml', bytes(scene(String(v), group)), opts)).error).toBe(`Could not read odd.lxfml: ${message(v)}`);
+    // Nothing in it: empty, whatever its version. Bricks as today's: read.
+    for (const v of ['1', '4']) expect((await prepareModel('empty.lxfml', bytes(scene(v, '<Group/>')), opts)).error).toBe('The model is empty.');
+    for (const v of ['1', '4', '6']) expect((await readLDD('bricks.lxfml', bytes(LXFML.replace('versionMajor="5"', `versionMajor="${v}"`)))).parts).toHaveLength(4);
+  });
+
+  it('damaged old files: an answer for every cut, every odd number and groups without end', async () => {
+    const DAMAGED = "This isn't an LDD model, or the file is damaged.";
+    const xml = scene('4', `<Group tx="1">${part('3001', 'angle="90" tx="2"')}</Group>`, '114');
+    for (let n = 0; n < xml.length; n++) expect((await readLDD('cut.lxfml', bytes(xml.slice(0, n)))).error).toBe(DAMAGED);
+    expect(await placed(scene('4', `<Group tx="nan">${part('3001', 'angle="1e999" ax="x" tx="inf" ty="-1e999" tz="2"')}</Group>`))).toEqual([['3001.21.dat', 0, 0, 2, '1 0 0']]);
+    const deep = (n: number) => bytes(scene('4', '<Group tx="1">'.repeat(n) + part('3001') + '</Group>'.repeat(n)));
+    expect((await readLDD('deep.lxfml', deep(100))).parts[0]!.x).toBeCloseTo(2500);
+    expect((await readLDD('deep.lxfml', deep(100_000))).error).toBe(DAMAGED);
+  });
+
+  it('a broken attribute or character means a damaged file, as on the desktop, not a part left out', async () => {
+    const DAMAGED = "This isn't an LDD model, or the file is damaged.";
+    const file = (more: string) => bytes(scene('4', `<Group><!-- a & b < c -->${part('3001', more)}</Group>`));
+    expect((await readLDD('fine.lxfml', file(`name='Bill &amp; "Ben" &#233; > é'`))).parts).toHaveLength(1);
+    for (const more of ['tx="1" tx="2"', 'tx=1', 'tx', 'tx="1"ty="2"', 'name="a & b"', 'name="<"', 'name="\u0001"', '="1"']) expect((await readLDD('broken.lxfml', file(more))).error, more).toBe(DAMAGED);
+    const cut = file('name="é"').filter((b) => b !== 0xc3); // half a letter: not UTF-8
+    expect((await readLDD('broken.lxfml', cut)).error).toBe(DAMAGED);
   });
 
   it('reads a .g brick shape and keeps the outlines of its top', () => {

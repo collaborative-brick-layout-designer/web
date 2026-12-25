@@ -2,7 +2,9 @@
 // ldraw.xml, Materials.xml): the elements in document order with their
 // attributes, as the desktop's QXmlStreamReader loops read them. Web
 // Workers have no DOMParser. Comments, processing instructions, CDATA and
-// the doctype are skipped; text is ignored. Unbalanced tags are an error.
+// the doctype are skipped; text is ignored. Unbalanced tags are an error, and
+// so are a malformed or repeated attribute and a character XML doesn't
+// allow: such a file is damaged, and would lose parts without a word.
 
 export interface XmlTag {
   name: string;
@@ -28,7 +30,11 @@ function decode(s: string): string {
   });
 }
 
-const ATTR = /([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+const ATTR = /\s+([\p{L}_:][\p{L}\p{M}\p{N}_:.·-]*)\s*=\s*(?:"([^"<]*)"|'([^'<]*)')/uy;
+/** Characters a document can't have; U+FFFD is what bytes that aren't UTF-8 decode to. */
+// eslint-disable-next-line no-control-regex
+const BAD_CHARACTER = /[\0-\x08\x0b\x0c\x0e-\x1f\ufffd\uffff]/;
+const BARE_AMPERSAND = /&(?!#x[0-9a-fA-F]+;|#\d+;|amp;|lt;|gt;|quot;|apos;)/;
 
 export function scanXml(text: string): XmlScan {
   const tags: XmlTag[] = [];
@@ -36,6 +42,7 @@ export function scanXml(text: string): XmlScan {
   let i = 0;
   const n = text.length;
   const fail = (why: string): XmlScan => ({ tags, error: why });
+  if (BAD_CHARACTER.test(text)) return fail('a character that XML does not allow');
   while (i < n) {
     const lt = text.indexOf('<', i);
     if (lt < 0) break;
@@ -88,7 +95,16 @@ export function scanXml(text: string): XmlScan {
     if (!m) return fail('bad tag');
     const name = m[1]!;
     const attrs = new Map<string, string>();
-    for (const a of inner.slice(name.length).matchAll(ATTR)) attrs.set(a[1]!, decode(a[2] ?? a[3] ?? ''));
+    ATTR.lastIndex = name.length;
+    let end = name.length;
+    for (let a = ATTR.exec(inner); a; a = ATTR.exec(inner)) {
+      if (attrs.has(a[1]!)) return fail(`${a[1]} twice in <${name}>`);
+      const value = a[2] ?? a[3] ?? '';
+      if (BARE_AMPERSAND.test(value)) return fail(`a bare & in <${name}>`);
+      attrs.set(a[1]!, decode(value));
+      end = ATTR.lastIndex;
+    }
+    if (inner.slice(end).trim()) return fail(`a bad attribute in <${name}>`);
     tags.push({ name, kind: selfClosed ? 'empty' : 'start', attrs });
     if (!selfClosed) stack.push(name);
   }

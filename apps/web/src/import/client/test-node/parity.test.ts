@@ -265,16 +265,21 @@ describe.skipIf(!CONVERTER || !existsSync(CONVERTER) || !existsSync(PARTS))('Stu
 
 // LDD models (opt-in: LDD's brick database is proprietary).
 //   BLD_LDD_ROOT  a folder holding LDD's Assets.lif and its ldraw.xml (or BLD_LDD_LDRAW_XML)
+//   BLD_PARITY_LDD_MODELS  one more folder of .lxf / .lxfml models (optional)
 // Each fixture is read three ways, as the converter can: from LDD's own
 // shapes (with and without the LDraw library, for where track snaps), and,
 // without the brick database, as the LDraw model ldraw.xml makes of it.
 const LDD_ROOT = process.env.BLD_LDD_ROOT ?? '';
+const moreLdd = () => {
+  const dir = process.env.BLD_PARITY_LDD_MODELS ?? '';
+  return dir ? readdirSync(dir).filter((f) => /\.lxf(ml)?$/i.test(f)).map((f) => join(dir, f)) : [];
+};
 const LDD_XML = process.env.BLD_LDD_LDRAW_XML ?? (LDD_ROOT ? join(LDD_ROOT, 'ldraw.xml') : '');
 describe.skipIf(!CONVERTER || !LDD_ROOT || !existsSync(join(LDD_ROOT, 'Assets.lif')) || !existsSync(PARTS))('LDD models in the browser match the converter', () => {
   const work = mkdtempSync(join(tmpdir(), 'cbld-ldd-parity-'));
   const lxf = join(work, 'LDD bricks.lxf');
   writeFileSync(lxf, makeIo([{ name: 'IMAGE100.PNG', bytes: new Uint8Array([1, 2, 3]) }, { name: 'LXFML', text: readFileSync(join(FIXTURES, 'ldd-bricks.lxfml'), 'utf8') }], { password: null }));
-  const files = [...readdirSync(FIXTURES).filter((f) => f.endsWith('.lxfml')).map((f) => join(FIXTURES, f)), lxf];
+  const files = [...readdirSync(FIXTURES).filter((f) => f.endsWith('.lxfml')).map((f) => join(FIXTURES, f)), lxf, ...moreLdd()];
   const ways: { name: string; assets: boolean; ldraw: boolean }[] = [
     { name: 'LDD’s shapes', assets: true, ldraw: false },
     { name: 'LDD’s shapes and the LDraw library', assets: true, ldraw: true },
