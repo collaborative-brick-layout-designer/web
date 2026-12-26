@@ -174,7 +174,8 @@ async function runStep(job: Job): Promise<void> {
       outDir: out,
       libraries: { parts: [env.partsDir], ...(await converterLibraries()) },
       limits: { maxInputBytes: limits.maxUploadMb * 1024 * 1024, maxEntries: 5000, maxUncompressedBytes: 768 * 1024 * 1024, maxRatio: 100 },
-      ...(job.step === 'convert' ? { options: job.options ?? {} } : {}),
+      // With the previews of the outlines and shading (importers before 2.1.27 don't know them and leave them out).
+      options: job.step === 'convert' ? (job.options ?? {}) : { looks: true },
     };
     const reqPath = join(job.dir, 'request.json');
     await writeFile(reqPath, JSON.stringify(request));

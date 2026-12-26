@@ -27,6 +27,7 @@ const w = vi.hoisted(() => ({
   analyse: vi.fn(),
   makePart: vi.fn(),
   makeLayout: vi.fn(),
+  look: vi.fn(),
   cancel: vi.fn(),
   progress: null as null | ((p: { phase: string; done?: number; total?: number }) => void),
 }));
@@ -39,6 +40,7 @@ vi.mock('../browserImport', async (importOriginal) => {
     analyse = w.analyse;
     makePart = w.makePart;
     makeLayout = w.makeLayout;
+    look = w.look;
     cancel = w.cancel;
   }
   // jsdom has neither workers nor off-screen canvases: only the status counts here.
@@ -100,7 +102,7 @@ function setup(name = 'loop.ldr') {
 }
 
 beforeEach(() => {
-  for (const f of [m.upload, m.job, m.status, m.client, m.cancel, w.analyse, w.makePart, w.makeLayout, w.cancel]) f.mockReset();
+  for (const f of [m.upload, m.job, m.status, m.client, m.cancel, w.analyse, w.makePart, w.makeLayout, w.look, w.cancel]) f.mockReset();
   m.status.mockResolvedValue(status());
   m.upload.mockResolvedValue(serverJob({}));
   m.job.mockResolvedValue(serverJob({ state: 'ready', analysis }));
@@ -116,6 +118,37 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('ImportDialog in the browser', () => {
+  it('has the worker draw stronger stud outlines and shading when they’re ticked, each once, and makes the part with them', async () => {
+    localStorage.clear();
+    w.analyse.mockResolvedValue({ ...analysis, part: { ...analysis.part!, looks: { whyNone: '', whyNoShading: '' } } });
+    let drawn: (url: string) => void = () => {};
+    w.look.mockImplementation(() => new Promise((r) => (drawn = r)));
+    setup();
+    await screen.findByTestId('import-preview');
+    const picture = () => screen.getByTestId('import-picture').querySelector('image')?.getAttribute('href');
+    await waitFor(() => expect(picture()).toBe('blob:preview'));
+    expect(w.look).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText('Shading for height'));
+    await waitFor(() => expect(w.look).toHaveBeenCalledWith({ studOutlines: false, heightShading: true }));
+    expect(screen.getByTestId('import-look').textContent).toContain('Drawing the picture…');
+    act(() => drawn('blob:shaded'));
+    await waitFor(() => expect(picture()).toBe('blob:shaded'));
+    fireEvent.click(screen.getByLabelText('Shading for height'));
+    expect(picture()).toBe('blob:preview');
+    fireEvent.click(screen.getByLabelText('Shading for height'));
+    expect(picture()).toBe('blob:shaded');
+    expect(w.look).toHaveBeenCalledTimes(1);
+    // The next one takes a moment: the last picture stays until it's there.
+    fireEvent.click(screen.getByLabelText('Stronger stud outlines'));
+    await waitFor(() => expect(w.look).toHaveBeenCalledTimes(2));
+    expect(picture()).toBe('blob:shaded');
+    fireEvent.click(screen.getByLabelText('Stronger stud outlines'));
+    w.makePart.mockReturnValue(new Promise(() => {}));
+    fireEvent.click(screen.getByTestId('import-make'));
+    await waitFor(() => expect(w.makePart).toHaveBeenCalledWith(expect.objectContaining({ look: { studOutlines: false, heightShading: true } })));
+    localStorage.clear();
+  });
+
   it('reads and draws an LDraw file here, with real progress, and never uploads it', async () => {
     let finish: (a: ImportAnalysis) => void = () => {};
     w.analyse.mockImplementation(() => new Promise((r) => (finish = r)));
