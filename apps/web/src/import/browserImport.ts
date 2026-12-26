@@ -8,6 +8,7 @@
 import type { PartWire } from '../api';
 import type { ConvertChoices } from './client/convert';
 import type { FromWorker, LibraryVersions, ToWorker } from './client/protocol';
+import type { ImportLook } from './look';
 import type { ImportAnalysis, ImportStatus } from './importApi';
 
 export type BrowserProgress = { phase: 'reading' | 'fetching' | 'drawing'; done?: number; total?: number };
@@ -45,7 +46,9 @@ export type MadeLayout = Extract<FromWorker, { type: 'made-layout' }>;
 export class BrowserImport {
   private worker: Worker | null;
   private waiting: { resolve: (m: FromWorker) => void; reject: (e: Error) => void } | null = null;
-  private preview: string | null = null;
+  private previews: string[] = [];
+  /** Questions go one at a time: the next waits for the answer to the last. */
+  private last: Promise<unknown> | null = null;
   private broken: Error | null = null;
 
   constructor(
@@ -86,10 +89,13 @@ export class BrowserImport {
   private ask(msg: ToWorker): Promise<FromWorker> {
     if (!this.worker) return Promise.reject(new Error('cancelled'));
     if (this.broken) return Promise.reject(this.broken);
-    return new Promise((resolve, reject) => {
+    if (this.waiting && this.last) return this.last.then(() => this.ask(msg), () => this.ask(msg));
+    const answer = new Promise<FromWorker>((resolve, reject) => {
       this.waiting = { resolve, reject };
       this.worker!.postMessage(msg);
     });
+    this.last = answer;
+    return answer;
   }
 
   /** The analysis as the server's job has it, its preview a blob: URL (freed on cancel). */
@@ -97,8 +103,22 @@ export class BrowserImport {
     const m = await this.ask({ type: 'analyse', file, libraries, parts });
     if (m.type !== 'analysed') throw new FallBack('Unexpected answer from the import worker.');
     const a = m.analysis;
-    if (a.part) this.preview = URL.createObjectURL(a.part.preview);
-    return { ...a, part: a.part ? { ...a.part, preview: this.preview! } : null };
+    return { ...a, part: a.part ? { ...a.part, preview: this.urlOf(a.part.preview) } : null };
+  }
+
+  /** The preview with that look, a blob: URL too. */
+  async look(look: ImportLook): Promise<string> {
+    const m = await this.ask({ type: 'look', look });
+    if (m.type !== 'looks') throw new FallBack('Unexpected answer from the import worker.');
+    return this.urlOf(m.preview);
+  }
+
+  private urlOf(picture: Blob): string {
+    const url = URL.createObjectURL(picture);
+    // Stopped meanwhile: nobody will look at it.
+    if (this.worker) this.previews.push(url);
+    else URL.revokeObjectURL(url);
+    return url;
   }
 
   async makePart(choices: ConvertChoices): Promise<MadePart> {
@@ -118,8 +138,8 @@ export class BrowserImport {
     this.worker?.terminate();
     this.worker = null;
     this.fail(new Error('cancelled'));
-    if (this.preview) URL.revokeObjectURL(this.preview);
-    this.preview = null;
+    for (const url of this.previews) URL.revokeObjectURL(url);
+    this.previews = [];
   }
 }
 

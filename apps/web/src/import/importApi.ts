@@ -28,6 +28,15 @@ export interface ImportStats {
   unresolved: number;
 }
 
+export interface ImportLooks {
+  studs?: string;
+  shading?: string;
+  both?: string;
+  /** Why it can have neither, or no shading; '' when it can. The desktop's words. */
+  whyNone: string;
+  whyNoShading: string;
+}
+
 export interface ImportAnalysis {
   format: 'ldraw' | 'studio' | 'ldd';
   kindLabel: string;
@@ -47,6 +56,12 @@ export interface ImportAnalysis {
     stats: ImportStats;
     warnings: string[];
     preview: string;
+    /**
+     * Whether its picture can have stronger stud outlines and shading, with
+     * the previews that show them (from the server; the browser draws them
+     * when asked). Absent: this server's importer is older and has neither.
+     */
+    looks?: ImportLooks | null;
     /** Where its trucks and couplers seem to be (the browser's import only; Trains › Import a model…). */
     stock?: StockGuess | null;
   } | null;
@@ -110,6 +125,8 @@ export interface ConvertChoices {
   align: '' | 'bottom' | 'box';
   nudge: [number, number];
   drop: number[];
+  studOutlines?: boolean;
+  heightShading?: boolean;
   name: string;
   designer: string;
   designerUrl: string;

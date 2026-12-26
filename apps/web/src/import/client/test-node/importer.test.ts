@@ -241,7 +241,7 @@ describe('the part', () => {
   });
 
   it('writes no ImportSource details that aren’t there', () => {
-    const xml = partXml({ author: '', displayName: '', sourceFile: 'a.ldr', format: 'ldraw', sourceModified: null, date: 'd', pxPerStud: 8, quarterTurns: 0, align: '', nudge: { x: 0, y: 0 }, droppedConnections: [], designer: '', designerUrl: '', connections: [], pickShape: [], snapMargin: { left: 1, top: 0, right: 0, bottom: 0 } });
+    const xml = partXml({ author: '', displayName: '', sourceFile: 'a.ldr', format: 'ldraw', sourceModified: null, date: 'd', pxPerStud: 8, quarterTurns: 0, align: '', nudge: { x: 0, y: 0 }, look: { studOutlines: false, heightShading: false }, droppedConnections: [], designer: '', designerUrl: '', connections: [], pickShape: [], snapMargin: { left: 1, top: 0, right: 0, bottom: 0 } });
     expect(xml).toContain('<Author>Collaborative Brick Layout Designer import</Author>');
     expect(xml).toContain('<en>a</en>');
     expect(xml).not.toContain('PixelsPerStud');

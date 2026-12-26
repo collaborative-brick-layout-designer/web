@@ -86,6 +86,16 @@ export const WEB_ONLY_HELP_TEXTS = {
     short: 'Add many custom parts at once from one zip, such as a Brick Track Designer export.',
     more: 'Each .xml file with a .gif or .png picture of the same name becomes one of your parts, and a .set.xml file becomes a set. Upload a re-exported zip again and the parts and sets you already have under the same numbers are updated, not copied. Your browser unpacks the zip, and the site checks every part the same way as a single upload.',
   },
+  'import.studOutlines': {
+    title: 'Stronger stud outlines',
+    short: 'Draws a clear ring around every stud you can see from above.',
+    more: 'Good for baseplates and roofs: the studs still show when you zoom out. Only the picture changes, not the part’s size or where it connects. Your choice is remembered for the next import.',
+  },
+  'import.heightShading': {
+    title: 'Shading for height',
+    short: 'Shows from above what is high and what is low.',
+    more: 'Slopes get darker, a drop gets a soft shadow at its foot, and higher places are a little lighter; a flat model stays as it is. Only the picture changes, not the part’s size or where it connects. Your choice is remembered for the next import.',
+  },
   'import.asPart': {
     title: 'A custom part from a model',
     short: 'Turn an LDraw, BrickLink Studio or LDD model into one custom part, read by the desktop app’s own importer.',

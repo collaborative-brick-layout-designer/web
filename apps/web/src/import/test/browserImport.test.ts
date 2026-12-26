@@ -34,6 +34,25 @@ describe('BrowserImport', () => {
     expect(await say({ fallback: false })).not.toBeInstanceOf(FallBack);
   });
 
+  it('draws one look at a time, in the order asked, and frees the pictures when it closes', async () => {
+    const make = vi.spyOn(URL, 'createObjectURL').mockImplementation(() => `blob:${make.mock.calls.length}`);
+    const free = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    const { fake, b } = start();
+    const first = b.look({ studOutlines: true, heightShading: false });
+    const second = b.look({ studOutlines: true, heightShading: true });
+    expect(fake.postMessage).toHaveBeenCalledTimes(1);
+    fake.onmessage({ data: { type: 'looks', preview: new Blob(['1']) } });
+    expect(await first).toBe('blob:1');
+    await vi.waitFor(() => expect(fake.postMessage).toHaveBeenCalledTimes(2));
+    expect(fake.postMessage.mock.calls[1]![0]).toEqual({ type: 'look', look: { studOutlines: true, heightShading: true } });
+    fake.onmessage({ data: { type: 'looks', preview: new Blob(['2']) } });
+    expect(await second).toBe('blob:2');
+    b.cancel();
+    expect(free.mock.calls.flat()).toEqual(['blob:1', 'blob:2']);
+    make.mockRestore();
+    free.mockRestore();
+  });
+
   it('Cancel ends the worker at once, whatever it was doing', async () => {
     const { fake, b, analyse } = start();
     const asked = analyse();
