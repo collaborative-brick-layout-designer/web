@@ -61,6 +61,11 @@ else {
       part: { widthStuds: 8, heightStuds: 2, pxPerStud: 8, contentStuds: { x: 0, y: 0, width: 8, height: 2 }, baseOnGrid: true,
         snapMargin: { left: 0, top: 0, right: 0, bottom: 0 }, connections: [{ type: '1', x: -4, y: 0, angle: 180 }, { type: '1', x: 4, y: 0, angle: 0 }],
         stats: { ldrawResolved: 2, lddRendered: 0, unresolved: 1 }, warnings: ['1 part(s) aren’t in your LDraw library'], sprite: 'preview.png' } });
+    // An importer from 2.1.27 on: the previews with outlines and shading, when asked.
+    if (base.includes('looks') && req.options.looks) {
+      fs.writeFileSync(p.join(req.outDir, 'preview-studs.png'), Buffer.from('89504e470d0a1a0a0001', 'hex'));
+      out.part.looks = { studs: 'preview-studs.png', whyNone: '', whyNoShading: 'Too big.' };
+    }
     if (ldr) out.layout = { sheets: 4, bricks: 300, warnings: [], partlyRead: false };
   } else if (req.options.mode === 'parts') {
     fs.copyFileSync(${JSON.stringify(BBM)}, p.join(req.outDir, 'layout.bbm'));
@@ -71,7 +76,8 @@ else {
     fs.writeFileSync(p.join(req.outDir, 'part', key + '.xml'), '<part><Author>Sam</Author><Description><en>' + (req.options.name || 'Two straights') + '</en></Description><ImportSource><SourcePath>' + req.input + '</SourcePath></ImportSource></part>');
     fs.writeFileSync(p.join(req.outDir, 'part', key + '.gif'), Buffer.from('474946383961010001000000002c00000000010001000002', 'hex'));
     Object.assign(out, { mode: 'part', partKey: key, displayName: req.options.name || 'Two straights', xml: 'part/' + key + '.xml', sprite: 'part/' + key + '.gif',
-      spriteMime: 'image/gif', widthStuds: 8, heightStuds: 2, connections: 2 - (req.options.drop || []).length, stats: { ldrawResolved: 2, lddRendered: 0, unresolved: 1 }, warnings: [] });
+      spriteMime: 'image/gif', widthStuds: 8, heightStuds: 2, connections: 2 - (req.options.drop || []).length, stats: { ldrawResolved: 2, lddRendered: 0, unresolved: 1 },
+      warnings: ['studOutlines', 'heightShading'].filter((k) => req.options[k] === true) });
   }
   fs.writeFileSync(p.join(p.dirname(req.outDir), 'seen.json'), JSON.stringify(out));
   console.log(JSON.stringify(out));
@@ -217,6 +223,26 @@ describe('model import', () => {
     const bricks = (sheet.get('bricks') as Y.Array<Y.Map<unknown>>).toArray();
     expect(bricks.map((b) => b.get('partNumber'))).toEqual([`custom:${part!.id}`]);
     expect(existsSync(join(jobsDir(), id))).toBe(false);
+  });
+
+  it('passes on the stronger stud outlines and the shading, with a preview of each the importer can draw', async () => {
+    const id = (await upload(LDR, 'looks.ldr')).json().id as string;
+    const ready = await settle(id, ['ready', 'failed']);
+    const studs = `/api/imports/${id}/preview.png?look=studs`;
+    expect(ready.analysis.part.looks).toEqual({ studs, whyNone: '', whyNoShading: 'Too big.' });
+    const get = (url: string) => app.inject({ method: 'GET', url, headers: { cookie: c } });
+    expect((await get(studs)).rawPayload.toString('hex')).toBe('89504e470d0a1a0a0001');
+    expect((await get(`/api/imports/${id}/preview.png?look=shading`)).statusCode).toBe(404);
+    expect((await get(`/api/imports/${id}/preview.png?look=../../request`)).statusCode).toBe(404);
+    const conv = await app.inject({ method: 'POST', url: `/api/imports/${id}/convert`, headers: { cookie: c }, payload: { mode: 'part', studOutlines: true, heightShading: 'yes', name: 'Hill', target: { kind: 'library' } } });
+    expect(conv.statusCode).toBe(202);
+    expect((await settle(id, ['done', 'failed'])).result.warnings).toEqual(['studOutlines']);
+  });
+
+  it('an older importer has neither, and the page is told so', async () => {
+    const id = (await upload(LDR, 'loop.ldr')).json().id as string;
+    const ready = await settle(id, ['ready', 'failed']);
+    expect(ready.analysis.part.looks).toBeNull();
   });
 
   it('a second import of the same name keeps both, as the desktop does', async () => {

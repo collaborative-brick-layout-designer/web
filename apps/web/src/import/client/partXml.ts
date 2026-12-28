@@ -3,6 +3,7 @@
 // auto-formatting (two spaces): Author, Description, PixelsPerStud,
 // ImportedFrom, Designer, ImportSource, ConnexionList, PickShape, SnapMargin.
 
+import type { ImportLook } from '../look';
 import type { ImportedConnection } from './connections';
 import type { Margins } from './rasterize';
 
@@ -20,6 +21,7 @@ export interface PartXmlInput {
   quarterTurns: number;
   align: '' | 'bottom' | 'box';
   nudge: { x: number; y: number };
+  look: ImportLook;
   droppedConnections: { x: number; y: number }[];
   designer: string;
   designerUrl: string;
@@ -81,6 +83,8 @@ export function partXml(p: PartXmlInput): string {
   if (p.quarterTurns % 4) el(4, 'QuarterTurns', String(((p.quarterTurns % 4) + 4) % 4));
   if (p.align) el(4, 'Align', p.align);
   if (p.nudge.x !== 0 || p.nudge.y !== 0) out.push(`    <Nudge x="${fixed(p.nudge.x, 4)}" y="${fixed(p.nudge.y, 4)}"/>`);
+  if (p.look.studOutlines) out.push('    <StudOutlines/>');
+  if (p.look.heightShading) out.push('    <HeightShading/>');
   for (const d of p.droppedConnections) out.push(`    <DroppedConnection x="${fixed(d.x, 4)}" y="${fixed(d.y, 4)}"/>`);
   out.push('  </ImportSource>');
   if (p.connections.length) {

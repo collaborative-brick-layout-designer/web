@@ -289,11 +289,15 @@ test('memory and drawing on a big layout', async ({ page }) => {
     const out: string[] = [];
     for (const zoom of ['fit', 100, 200, 400] as const) {
       const ms = await page.evaluate(async (z) => {
-        const K = (window as unknown as { Konva: { stages: { scale(s?: object): { x: number }; position(p: object): void; width(): number; height(): number; getLayers(): { draw(): void }[]; batchDraw(): void }[] } }).Konva;
+        const K = (window as unknown as { Konva: { stages: { scale(s?: object): { x: number }; position(p?: object): { x: number; y: number }; find(f: (n: { name(): string }) => boolean): { x(): number; y(): number }[]; width(): number; height(): number; getLayers(): { draw(): void }[]; batchDraw(): void }[] } }).Konva;
         const stage = K.stages.reduce((a, b) => (a.width() * a.height() > b.width() * b.height() ? a : b));
         const was = stage.scale().x;
         const s = z === 'fit' ? was : z / 100;
         stage.scale({ x: s, y: s });
+        // Up close: on a table full of track, not on an empty place.
+        const at = stage.position();
+        const part = stage.find((n: { name(): string }) => /^brick-/.test(n.name()))[600]!;
+        if (z !== 'fit') stage.position({ x: stage.width() / 2 - part.x() * s, y: stage.height() / 2 - part.y() * s });
         const times: number[] = [];
         for (let i = 0; i < 6; i++) {
           const t = performance.now();
@@ -304,6 +308,7 @@ test('memory and drawing on a big layout', async ({ page }) => {
           await new Promise((r) => requestAnimationFrame(r));
         }
         stage.scale({ x: was, y: was });
+        stage.position(at);
         stage.batchDraw();
         return Math.min(...times.slice(1));
       }, zoom);

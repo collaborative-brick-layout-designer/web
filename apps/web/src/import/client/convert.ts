@@ -2,10 +2,11 @@
 // convertPart (src/app/importserver/ImportServer.cpp): turn, line up, drop
 // the unchecked connection points, then the part's XML and picture.
 
+import { NO_LOOK, type ImportLook } from '../look';
 import { alignPart, finishPreview, rotatePart, webLink } from './align';
 import { partXml } from './partXml';
 import { traceOutlineStuds } from './pickShape';
-import { importedPartKey, suggestedImportName, type PreparedPart } from './prepare';
+import { importedPartKey, setLook, suggestedImportName, type PreparedPart } from './prepare';
 import type { Image } from './rasterize';
 
 export interface ConvertChoices {
@@ -13,6 +14,8 @@ export interface ConvertChoices {
   align: '' | 'bottom' | 'box';
   nudge: [number, number];
   drop: number[];
+  /** How the picture is drawn; absent: as it always was. */
+  look?: ImportLook;
   name: string;
   designer: string;
   designerUrl: string;
@@ -44,7 +47,7 @@ export function convertPart(
 ): MadePart {
   if (!prepared.sprite) throw new Error(prepared.error || 'Nothing could be imported from this file.');
   const clamp = (v: number) => Math.max(-64, Math.min(64, Number.isFinite(v) ? v : 0));
-  const turned = rotatePart(prepared, ((choices.quarterTurns % 4) + 4) % 4);
+  const turned = rotatePart(setLook(prepared, choices.look ?? NO_LOOK), ((choices.quarterTurns % 4) + 4) % 4);
   const shown = alignPart(turned, choices.align, { x: clamp(choices.nudge[0]), y: clamp(choices.nudge[1]) });
   const result = finishPreview(shown, new Set(choices.drop));
   const designer = choices.designer.trim();
@@ -64,6 +67,7 @@ export function convertPart(
     quarterTurns: result.quarterTurns,
     align: result.align,
     nudge: result.nudgeStuds,
+    look: result.look,
     // As they were before the alignment moved them (Re-import drops them first).
     droppedConnections: result.droppedConnections.map((p) => ({ x: p.x - result.alignShift.x, y: p.y - result.alignShift.y })),
     designer,

@@ -5,7 +5,8 @@
 //   GET    /api/imports/status            can this site import, and what it has
 //   POST   /api/imports                   multipart `file`: upload, start the preview
 //   GET    /api/imports/:id               the job: where it is, the preview, the result
-//   GET    /api/imports/:id/preview.png   the preview's picture
+//   GET    /api/imports/:id/preview.png   the preview's picture; ?look=studs|shading|both:
+//                                         with stronger stud outlines, shading for height
 //   POST   /api/imports/:id/convert       the preview's choices and where it goes:
 //                                         target { kind: "new" | "layout" (+ clientPlaces) | "library" }
 //   DELETE /api/imports/:id               cancel, and delete its files
@@ -115,6 +116,20 @@ async function availability(): Promise<{ available: boolean; reason: string | nu
 /** A model over the site's limit. */
 const tooLarge = (maxMb: number) => `This model is bigger than this site takes (${maxMb} MB at most). The desktop app can import it.`;
 
+const s = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
+
+/** The previews with stronger stud outlines and shading for height, by their names in the importer's answer. */
+const LOOKS = ['studs', 'shading', 'both'] as const;
+
+/** Null: the importer is older and has neither (the page then doesn't offer them). */
+function looksView(id: string, v: unknown): Record<string, string> | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  const out: Record<string, string> = { whyNone: s(o.whyNone, 500), whyNoShading: s(o.whyNoShading, 500) };
+  for (const look of LOOKS) if (typeof o[look] === 'string') out[look] = `/api/imports/${id}/preview.png?look=${look}`;
+  return out;
+}
+
 /** What the person sees of a job. Paths on the server never leave it. */
 function jobView(job: Job) {
   const a = job.analysis;
@@ -147,6 +162,7 @@ function jobView(job: Job) {
                 stats: part.stats,
                 warnings: part.warnings,
                 preview: `/api/imports/${job.id}/preview.png`,
+                looks: looksView(job.id, part.looks),
               }
             : null,
           layout: a.layout ?? null,
@@ -168,14 +184,14 @@ interface ConvertBody {
   align?: unknown;
   nudge?: unknown;
   drop?: unknown;
+  studOutlines?: unknown;
+  heightShading?: unknown;
   name?: unknown;
   designer?: unknown;
   designerUrl?: unknown;
   category?: unknown;
   target?: unknown;
 }
-
-const s = (v: unknown, max: number) => (typeof v === 'string' ? v.slice(0, max) : '');
 
 function readTarget(v: unknown): ImportTarget | null {
   if (!v || typeof v !== 'object') return null;
@@ -367,12 +383,14 @@ export async function importRoutes(app: FastifyInstance): Promise<void> {
     return jobView(job);
   });
 
-  app.get<{ Params: { id: string } }>('/api/imports/:id/preview.png', { config: { rateLimit: perPerson(120, '1 minute') } }, async (req, reply) => {
+  app.get<{ Params: { id: string }; Querystring: { look?: unknown } }>('/api/imports/:id/preview.png', { config: { rateLimit: perPerson(120, '1 minute') } }, async (req, reply) => {
     const user = requireUser(req);
     const job = await ownJob(req, user.id);
     if (!job || job.state !== 'ready' || !job.analysis?.part) return reply.code(404).send({ error: 'not_found' });
+    const look = LOOKS.find((l) => l === req.query.look);
+    if (req.query.look !== undefined && !look) return reply.code(404).send({ error: 'not_found' });
     try {
-      const png = await readFile(join(job.dir, 'out', 'preview.png'));
+      const png = await readFile(join(job.dir, 'out', look ? `preview-${look}.png` : 'preview.png'));
       return reply.header('content-type', 'image/png').header('cache-control', 'private, no-store').send(png);
     } catch {
       return reply.code(404).send({ error: 'not_found' });
@@ -405,6 +423,8 @@ export async function importRoutes(app: FastifyInstance): Promise<void> {
       align,
       nudge,
       drop,
+      studOutlines: body.studOutlines === true,
+      heightShading: body.heightShading === true,
       name: s(body.name, 200),
       designer: s(body.designer, 200),
       designerUrl: s(body.designerUrl, 500),
