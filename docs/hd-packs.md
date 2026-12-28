@@ -31,6 +31,15 @@ and the tool that makes packs, are in the desktop repository
   question names it. People's choice stays with their account and counts again
   if the pack comes back.
 
+- **The list.** Admin › Parts library also offers the packs of
+  `<HD_PACKS_URL>/hd-packs.json`, by default the newest release of the
+  project's [hd-packs](https://github.com/collaborative-brick-layout-designer/hd-packs)
+  repository. GitHub answers with redirects to another host; `safeFetch`
+  follows up to 5, https only, and checks each host's address. The list may
+  take 10 seconds and 4 MB. When it doesn't come, the page says so with "Try
+  again", and the packs installed keep working. `HD_PACKS_URL=` (nothing)
+  turns looking off.
+
 | Route | |
 |---|---|
 | `GET /api/parts/hd-packs` | The packs, and which parts have a picture. Anyone |

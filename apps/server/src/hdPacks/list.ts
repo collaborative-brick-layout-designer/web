@@ -1,13 +1,21 @@
 // The list of HD packs to download: <address>/hd-packs.json, written by the
-// tool that makes them (scripts/hd-parts in the desktop repo).
+// tool that makes them (scripts/hd-parts in the desktop repo). The address is
+// the newest release of the project's hd-packs repository on GitHub, which
+// answers every file with redirects to another host: safeFetch follows them
+// and checks each.
 
 import { createHash } from 'node:crypto';
+import { env } from '../env.js';
 import { safeFetch } from '../utils/safeFetch.js';
 import { HD_LIMITS, isPackId } from './format.js';
 import { HdPackRefused, readHdPackZip, type HdPackFiles } from './zip.js';
 
-/** Where the list is. Empty until packs are published; nothing about downloading shows then. */
-let address = '';
+/** Where the list is (HD_PACKS_URL). Empty: nothing about downloading shows. */
+let address = env.hdPacksUrl;
+
+/** Admin › Parts library waits for the list, so an address that doesn't answer mustn't hold it up long. */
+const LIST_TIMEOUT_MS = 10_000;
+const PACK_TIMEOUT_MS = 120_000;
 
 export const hdPacksAddress = (): string => address;
 /** Tests point it at a server of their own. */
@@ -29,10 +37,10 @@ interface ListedPack extends HdPackOffer {
   sha256: string;
 }
 
-type Fetch = (url: string, init: { signal: AbortSignal }) => Promise<Response>;
+type Fetch = (url: string, init: { signal: AbortSignal; maxBytes: number }) => Promise<Response>;
 
-async function bytes(url: string, max: number, fetchImpl: Fetch): Promise<Buffer> {
-  const res = await fetchImpl(url, { signal: AbortSignal.timeout(120_000) });
+async function bytes(url: string, max: number, timeoutMs: number, fetchImpl: Fetch): Promise<Buffer> {
+  const res = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs), maxBytes: max });
   if (!res.ok || !res.body) throw new HdPackRefused(`The download didn’t work (${res.status}).`);
   const chunks: Uint8Array[] = [];
   let got = 0;
@@ -56,7 +64,7 @@ export async function listedHdPacks(fetchImpl: Fetch = safeFetch as Fetch): Prom
   const base = address.endsWith('/') ? address : `${address}/`;
   let list: unknown;
   try {
-    list = JSON.parse((await bytes(new URL('hd-packs.json', base).href, HD_LIMITS.maxPackJsonBytes, fetchImpl)).toString('utf8'));
+    list = JSON.parse((await bytes(new URL('hd-packs.json', base).href, HD_LIMITS.maxPackJsonBytes, LIST_TIMEOUT_MS, fetchImpl)).toString('utf8'));
   } catch (err) {
     if (err instanceof SyntaxError) throw new HdPackRefused('The list of HD pictures can’t be read.');
     throw err;
@@ -90,7 +98,7 @@ export async function listedHdPacks(fetchImpl: Fetch = safeFetch as Fetch): Prom
 export async function downloadHdPack(id: string, fetchImpl: Fetch = safeFetch as Fetch): Promise<HdPackFiles> {
   const listed = (await listedHdPacks(fetchImpl)).find((p) => p.id === id);
   if (!listed) throw new HdPackRefused('That pack isn’t on the list any more.');
-  const zip = await bytes(listed.url, Math.min(listed.size, HD_LIMITS.maxZipBytes), fetchImpl);
+  const zip = await bytes(listed.url, Math.min(listed.size, HD_LIMITS.maxZipBytes), PACK_TIMEOUT_MS, fetchImpl);
   if (createHash('sha256').update(zip).digest('hex') !== listed.sha256) throw new HdPackRefused('The download is damaged, so nothing was installed. Please try again.');
   const pack = readHdPackZip(zip);
   if (pack.info.id !== listed.id || pack.info.version !== listed.version || pack.info.parent !== listed.parent) {

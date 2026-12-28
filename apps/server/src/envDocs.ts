@@ -23,6 +23,7 @@ export const ENV_VARS: readonly EnvVarDoc[] = [
   { name: 'HTTP_PORT', default: '`3000`', inApp: '', notes: 'The port the server listens on (`PORT` also works). With `docker-compose.yml` it is the port on your computer instead: the container listens on 3000.' },
   { name: 'DB_PATH', default: '`./data/cbld.sqlite`', inApp: '', notes: 'The SQLite database. `/data/cbld.sqlite` in Docker.' },
   { name: 'PARTS_DIR', default: '`./data/parts`', inApp: '', notes: 'Where part libraries and uploaded parts live. `/parts` in Docker.' },
+  { name: 'HD_PACKS_URL', default: 'the project’s releases on GitHub', inApp: '', notes: 'Where Admin › Parts library looks for HD pictures to install: the https address that `hd-packs.json` and the zips are under. Set it to nothing (`HD_PACKS_URL=`) on a server without internet, and it doesn’t look; zips can still be uploaded.' },
   { name: 'COOKIE_SECURE', default: '`true` when `NODE_ENV=production`', inApp: '', notes: 'Send sign-in cookies over HTTPS only. Turn on behind TLS.' },
   { name: 'TRUST_PROXY', default: '`false`', inApp: '', notes: 'Behind a reverse proxy: the proxy IPs / CIDRs (`127.0.0.1`, `172.16.0.0/12,127.0.0.1`), so client IPs come from `X-Forwarded-For` (the right-most address that isn’t a listed proxy). `true` trusts every hop and lets clients pick their address; the server warns about it. Leave `false` when exposed directly.' },
   { name: 'NODE_ENV', default: '`development`', inApp: '', notes: '`production` in the Docker image.' },

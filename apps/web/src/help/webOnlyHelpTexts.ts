@@ -24,7 +24,7 @@ export const WEB_ONLY_HELP_TEXTS = {
   'admin.hdPacks': {
     title: 'HD pictures',
     short: 'Packs of sharper pictures for parts this server already has.',
-    more: 'Each goes with one kind of parts, like Train, and is removed with them. A pack never changes a part or a layout, and it is off until a person turns it on in Settings. Install one with “Install a pack from a zip” under Advanced.',
+    more: 'Each goes with one kind of parts, like Train, and is removed with them. A pack never changes a part or a layout, and it is off until a person turns it on in Settings. Press Install next to one, or use “Install a pack from a zip” under Advanced for a file you have.',
   },
   'admin.backups': {
     title: 'Backups',

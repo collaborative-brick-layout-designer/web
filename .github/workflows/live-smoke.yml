@@ -53,6 +53,7 @@ jobs:
       ENABLE_PASSWORD_AUTH: 'true'
       COOKIE_SECURE: 'false'
       PUBLIC_URL: http://localhost:5173
+      HD_PACKS_URL: '' # no test depends on GitHub
       LIMIT_NEW_ACCOUNT_CLUBS: '1000'
       LIMIT_CLUBS_PER_USER: '1000'
       PLAYWRIGHT_HTML_OPEN: never

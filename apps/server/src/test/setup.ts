@@ -11,6 +11,8 @@ process.env.NODE_ENV = 'test';
 process.env.COOKIE_SECURE = 'false';
 process.env.PUBLIC_URL = 'http://localhost:3000';
 process.env.ENABLE_PASSWORD_AUTH = 'true';
+// No test asks the real list of HD packs; hdPacks.test.ts sets its own.
+process.env.HD_PACKS_URL = '';
 // Test accounts are always minutes old; without this, the "one club in
 // an account's first week" rule would stop every suite that makes two
 // clubs. limits.test.ts turns it back on where it tests that rule.

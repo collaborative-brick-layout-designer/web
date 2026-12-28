@@ -508,6 +508,7 @@ when they fall behind.
 | `HTTP_PORT` | `3000` | — | The port the server listens on (`PORT` also works). With `docker-compose.yml` it is the port on your computer instead: the container listens on 3000. |
 | `DB_PATH` | `./data/cbld.sqlite` | — | The SQLite database. `/data/cbld.sqlite` in Docker. |
 | `PARTS_DIR` | `./data/parts` | — | Where part libraries and uploaded parts live. `/parts` in Docker. |
+| `HD_PACKS_URL` | the project’s releases on GitHub | — | Where Admin › Parts library looks for HD pictures to install: the https address that `hd-packs.json` and the zips are under. Set it to nothing (`HD_PACKS_URL=`) on a server without internet, and it doesn’t look; zips can still be uploaded. |
 | `COOKIE_SECURE` | `true` when `NODE_ENV=production` | — | Send sign-in cookies over HTTPS only. Turn on behind TLS. |
 | `TRUST_PROXY` | `false` | — | Behind a reverse proxy: the proxy IPs / CIDRs (`127.0.0.1`, `172.16.0.0/12,127.0.0.1`), so client IPs come from `X-Forwarded-For` (the right-most address that isn’t a listed proxy). `true` trusts every hop and lets clients pick their address; the server warns about it. Leave `false` when exposed directly. |
 | `NODE_ENV` | `development` | — | `production` in the Docker image. |
