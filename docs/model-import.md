@@ -20,8 +20,8 @@ on its own). Bodies are JSON unless marked multipart.
 | `GET /api/imports/status` | | `{ available, reason, message, extensions, maxUploadBytes, perHour, libraries: { ldraw, ldd, lddMapping, studio } }` |
 | `POST /api/imports` | **multipart**, one part `file` (the model, filename with its extension), no other fields | 202 job; 415 `unsupported_type`; 413 `file_too_large`; 429 `import_rate_limited` (Retry-After) or `too_many_open_imports`; 409 `import_unavailable` (import off here, with `reason` and `message`); 415 `not_multipart`; 403 for the demo account |
 | `GET /api/imports/:id` | | the job: `{ id, fileName, state, step, position, error, analysis, result }` |
-| `GET /api/imports/:id/preview.png` | | the preview picture (PNG), while the job is `ready` |
-| `POST /api/imports/:id/convert` | `{ mode: "part"\|"parts", quarterTurns, align: ""\|"bottom"\|"box", nudge: [x, y], drop: [indices], name, designer, designerUrl, category, target }` with `target` `{ kind: "new", title?, orgSlug? }`, `{ kind: "layout", layoutId, sheetId?, at?: { x, y }, clientPlaces?: true }` or `{ kind: "library", orgSlug? }` (mode `"part"` only) | 202 job; 400 `invalid_target`; 403 / 404 as Upload part for a club the person can't add parts to |
+| `GET /api/imports/:id/preview.png` | | the preview picture (PNG), while the job is `ready`; `?look=studs`, `shading` or `both`: with the outlines and shading, 404 when there is none |
+| `POST /api/imports/:id/convert` | `{ mode: "part"\|"parts", quarterTurns, align: ""\|"bottom"\|"box", nudge: [x, y], drop: [indices], studOutlines?, heightShading?, name, designer, designerUrl, category, target }` with `target` `{ kind: "new", title?, orgSlug? }`, `{ kind: "layout", layoutId, sheetId?, at?: { x, y }, clientPlaces?: true }` or `{ kind: "library", orgSlug? }` (mode `"part"` only) | 202 job; 400 `invalid_target`; 403 / 404 as Upload part for a club the person can't add parts to |
 | `DELETE /api/imports/:id` | | 204: cancelled, its files deleted |
 | `POST /api/imports/client` | JSON (up to 96 MB): what the browser's importer made. Mode `"part"`: `{ partKey, displayName, xmlBase64, spriteBase64 (PNG), widthStuds, heightStuds, category, connections?, stats?, warnings?, target }`; mode `"parts"`: `{ bbm (the .bbm's text), title?, sheets?, stats?, warnings?, target }` | 200 with the same `result` a job ends with; 400 `invalid_mode` / `invalid_target` / `missing_files` / `invalid_size`; 422 `damaged_layout`; the part's own checks as Upload part; 409 `import_unavailable` when import is off; 403 for the demo account |
 | `GET /api/import-library` | | `{ enabled, ldraw: version \| null, studio: version \| null }` |
@@ -94,6 +94,39 @@ scaled; the stud grid, the part's middle and the connection points are drawn
 in screen pixels, so they stay sharp. The view is held in the picture's own
 studs, so a nudge keeps the zoom and slides the grid under the model. The
 arrow keys over the picture nudge it, as the desktop's do.
+
+### Stronger stud outlines and shading for height
+
+Two check boxes in the dialog, as in the desktop's import preview; both off
+to begin with, and the last choice is kept in this browser
+(`import/look.ts`). They change only the colors of the picture, never its
+size, its see-through parts, the connection points or the `<PickShape>`:
+**Stronger stud outlines** draws a ring around every stud that can be seen
+from above, **Shading for height** makes slopes darker, puts a soft shadow at
+the foot of a drop and makes higher places a little lighter. With both off
+the part is the same to the byte as before there were any.
+
+- **In the browser** (`client/look.ts`, `studOutlines.ts`, `relief.ts`,
+  `labColor.ts`: ports of the desktop's `src/import/look/`) the worker keeps
+  the model's mesh after the first drawing, so ticking a box only redraws the
+  picture (message `look`).
+- **On the server** the analysis asks the converter for the pictures of each
+  choice (`options.looks`), and the job has them in `analysis.part.looks`:
+  `studs`, `shading`, `both` (`preview.png?look=…`), and `whyNone` /
+  `whyNoShading` when this model can't have them. Converters up to 2.1.26
+  ignore the option and answer without `looks`; `looks` is then `null` and
+  the dialog doesn't offer the two (a line says so to somebody whose
+  remembered choice is on). No version is checked anywhere.
+- A model put together from BlueBrick's sprites can have neither, and one
+  bigger than 200 × 200 studs no shading (it would take gigabytes); the boxes
+  are grayed out and a line says why.
+- The part's XML says it in `<ImportSource>` (`<StudOutlines/>`,
+  `<HeightShading/>`, only when on), as the desktop writes it for its
+  Re-import. The server strips that block from every part it stores.
+
+Tests: `client/test-node/look.test.ts` (against pictures the desktop's
+importer made, in `fixtures/look/`), `parity.test.ts` with a converter that
+has them, and the journey `e2e/test/journeys/importLook.spec.ts`.
 
 ## As an engine or car
 
@@ -291,7 +324,9 @@ least 0.995, and where both show, colors differ by at most 2/255 on average;
 the `<PickShape>` has as many rings covering the same area within 2% (Qt
 simplifies the outline its own way). On the fixtures and the library's
 models the pictures came out identical but for a level or two on a few
-pixels, and 4 of 5 outlines point for point.
+pixels, and 4 of 5 outlines point for point. The stronger stud outlines and
+the shading are compared with the same tolerance: Qt smooths a ring's edge a
+little differently.
 Studio files are compared the same way: the fixtures packed as Studio packs
 them (ZipCrypto), and one with its own custom part on the tiny library.
 LDD models (`BLD_LDD_ROOT`: a folder with LDD's `Assets.lif` and `ldraw.xml`)

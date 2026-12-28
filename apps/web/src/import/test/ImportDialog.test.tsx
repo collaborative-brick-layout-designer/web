@@ -244,6 +244,73 @@ describe('ImportDialog', () => {
     });
   });
 
+  describe('stronger stud outlines and shading for height', () => {
+    const url = (look: string) => `/api/imports/j1/preview.png?look=${look}`;
+    const withLooks = (over = {}) => ({ ...analysis, part: { ...analysis.part, looks: { studs: url('studs'), shading: url('shading'), both: url('both'), whyNone: '', whyNoShading: '', ...over } } });
+    const outlines = () => screen.getByLabelText('Stronger stud outlines') as HTMLInputElement;
+    const shading = () => screen.getByLabelText('Shading for height') as HTMLInputElement;
+    const picture = () => screen.getByTestId('import-picture').querySelector('image')?.getAttribute('href');
+    beforeEach(() => localStorage.clear());
+
+    it('show in the preview as they’re ticked, go with the part, and are remembered', async () => {
+      m.job.mockResolvedValue(job({ state: 'ready', analysis: withLooks() }));
+      setup();
+      await screen.findByTestId('import-preview');
+      expect([outlines().checked, shading().checked]).toEqual([false, false]);
+      await waitFor(() => expect(picture()).toBe('/api/imports/j1/preview.png'));
+      fireEvent.click(outlines());
+      expect(picture()).toBe(url('studs'));
+      fireEvent.click(shading());
+      expect(picture()).toBe(url('both'));
+      fireEvent.click(outlines());
+      expect(picture()).toBe(url('shading'));
+      fireEvent.click(screen.getByTestId('import-make'));
+      await waitFor(() => expect(m.convert).toHaveBeenCalled());
+      expect(m.convert.mock.calls[0]![1]).toMatchObject({ heightShading: true });
+      expect(m.convert.mock.calls[0]![1]).not.toHaveProperty('studOutlines');
+      cleanup();
+      setup();
+      await screen.findByTestId('import-preview');
+      expect([outlines().checked, shading().checked]).toEqual([false, true]);
+    });
+
+    it('aren’t offered with an older importer on the server, and somebody who always uses them is told', async () => {
+      setup();
+      await screen.findByTestId('import-preview');
+      expect(screen.queryByLabelText('Shading for height')).toBeNull();
+      expect(screen.queryByTestId('import-look-note')).toBeNull();
+      cleanup();
+      localStorage.setItem('cld.import.look', '{"studOutlines":true}');
+      setup();
+      await screen.findByTestId('import-preview');
+      expect(screen.queryByLabelText('Stronger stud outlines')).toBeNull();
+      expect(screen.getByTestId('import-look-note').textContent).toContain('aren’t used for this file');
+      fireEvent.click(screen.getByTestId('import-make'));
+      await waitFor(() => expect(m.convert).toHaveBeenCalled());
+      expect(m.convert.mock.calls[0]![1]).not.toHaveProperty('studOutlines');
+      expect(JSON.parse(localStorage.getItem('cld.import.look')!)).toEqual({ studOutlines: true });
+    });
+
+    it('say why a model can’t have them', async () => {
+      localStorage.setItem('cld.import.look', '{"studOutlines":true,"heightShading":true}');
+      m.job.mockResolvedValue(job({ state: 'ready', analysis: withLooks({ shading: undefined, both: undefined, whyNoShading: 'No shading for this model: it’s bigger than 200 × 200 studs.' }) }));
+      setup();
+      await screen.findByTestId('import-preview');
+      expect([outlines().checked, shading().checked, shading().disabled]).toEqual([true, false, true]);
+      await waitFor(() => expect(picture()).toBe(url('studs')));
+      expect(screen.getByTestId('import-look-note').textContent).toContain('200 × 200');
+      cleanup();
+      m.job.mockResolvedValue(job({ state: 'ready', analysis: withLooks({ studs: undefined, whyNone: 'With an LDraw library, set in Settings › Bringing in models, it can have both.', whyNoShading: 'x' }) }));
+      setup();
+      await screen.findByTestId('import-preview');
+      expect([outlines().disabled, shading().disabled, outlines().checked]).toEqual([true, true, false]);
+      expect(screen.getByTestId('import-look-note').textContent).toContain('this site’s libraries (Admin › Model import)');
+      fireEvent.click(screen.getByTestId('import-make'));
+      await waitFor(() => expect(m.convert).toHaveBeenCalled());
+      expect(JSON.parse(localStorage.getItem('cld.import.look')!)).toEqual({ studOutlines: true, heightShading: true });
+    });
+  });
+
   it('the preview zooms and pans, and the grid slides under the model as it’s nudged', async () => {
     setup();
     const pic = await screen.findByTestId('import-picture');

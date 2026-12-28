@@ -33,8 +33,9 @@ import { defaultSaveTo, readOwnerFilter, type OwnerFilter } from '../owners/owne
 import { SaveToPicker } from '../owners/OwnerControls';
 import { useTours } from '../tours/TourProvider';
 import { DESKTOP_URL } from '../projectLinks';
-import { importApi, importErrorText, uploadModel, type ConvertChoices, type ImportJob, type ImportResult, type ImportTarget, type ToPlace } from './importApi';
+import { importApi, importErrorText, uploadModel, type ConvertChoices, type ImportJob, type ImportLooks, type ImportResult, type ImportTarget, type ToPlace } from './importApi';
 import { base64Of, BrowserImport, canImportInBrowser, FallBack, libraryVersions, utf8Base64, type BrowserProgress } from './browserImport';
+import { lookPicture, NO_LOOK, rememberedLook, rememberLook, type ImportLook } from './look';
 import { partToPlace } from './placeImport';
 import { aligned, connectionTypeName, rotated, type Align } from './previewMath';
 import { PreviewCanvas } from './PreviewCanvas';
@@ -134,6 +135,10 @@ export function ImportDialog({ file, into, isAdmin = false, onClose, onDone, onS
   const [nudge, setNudge] = useState({ x: 0, y: 0 });
   const [step, setStep] = useState(0.25);
   const [dropped, setDropped] = useState<Set<number>>(new Set());
+  // Stronger stud outlines and shading for height: as chosen, and the previews drawn so far.
+  const [wantedLook, setWantedLook] = useState<ImportLook>(rememberedLook);
+  const [drawnLooks, setDrawnLooks] = useState<Partial<Record<'studs' | 'shading' | 'both', string>>>({});
+  const [lastDrawn, setLastDrawn] = useState<'studs' | 'shading' | 'both' | null>(null);
   const [name, setName] = useState('');
   const [category, setCategory] = useState(stockMode ? 'Rolling stock' : 'Imported');
   // Purpose 'stock': the car as it will be made, and what the guess came from.
@@ -374,9 +379,41 @@ export function ImportDialog({ file, into, isAdmin = false, onClose, onDone, onS
   const part = analysis?.part ?? null;
   const frame = useMemo(() => (part ? aligned(rotated(part, turns), align, nudge) : null), [part, turns, align, nudge]);
 
+  // What this model can have of it (a server's older importer has neither).
+  const looks = part?.looks ?? null;
+  const look: ImportLook =
+    looks && !looks.whyNone ? { studOutlines: wantedLook.studOutlines, heightShading: wantedLook.heightShading && !looks.whyNoShading } : NO_LOOK;
+  const picture = lookPicture(look);
+  const lookUrl = picture ? (looks?.[picture] ?? drawnLooks[picture]) : undefined;
+  const drawingLook = !!picture && !lookUrl;
+  // The browser draws it when it's first ticked; the server's importer has drawn them all.
+  useEffect(() => {
+    const b = browser.current;
+    if (!picture || lookUrl || route !== 'browser' || !b) return;
+    let live = true;
+    b.look({ studOutlines: picture !== 'shading', heightShading: picture !== 'studs' })
+      .then((url) => {
+        if (!live) return;
+        setDrawnLooks((d) => ({ ...d, [picture]: url }));
+        setLastDrawn(picture);
+      })
+      .catch((e: Error) => {
+        if (!live || e.message === 'cancelled') return;
+        setWantedLook(NO_LOOK);
+        setMakeError('Your browser couldn’t draw the picture that way, perhaps for lack of memory.');
+      });
+    return () => {
+      live = false;
+    };
+  }, [picture, lookUrl, route]);
+  // While the next one is drawn, the last stays: it doesn't jump back to the plain picture.
+  const preview = part ? (lookUrl ?? (drawingLook && lastDrawn ? drawnLooks[lastDrawn] : undefined) ?? part.preview) : '';
+
   async function make() {
     if (!job) return;
     setMakeError(null);
+    // A box this model can't use stays as it was chosen.
+    if (looks && mode === 'part') rememberLook(wantedLook);
     const target: ImportTarget = partOnly
       ? { kind: 'library', ...(saveTo ? { orgSlug: saveTo } : {}) }
       : into && where === 'here'
@@ -393,6 +430,8 @@ export function ImportDialog({ file, into, isAdmin = false, onClose, onDone, onS
       align,
       nudge: [nudge.x, nudge.y],
       drop: [...dropped],
+      ...(look.studOutlines ? { studOutlines: true } : {}),
+      ...(look.heightShading ? { heightShading: true } : {}),
       name: name.trim(),
       designer: designer.trim(),
       designerUrl: designerUrl.trim(),
@@ -425,6 +464,7 @@ export function ImportDialog({ file, into, isAdmin = false, onClose, onDone, onS
           align: choices.align,
           nudge: choices.nudge,
           drop: choices.drop,
+          ...(picture ? { look } : {}),
           name: choices.name,
           designer: choices.designer,
           designerUrl: choices.designerUrl,
@@ -575,7 +615,7 @@ export function ImportDialog({ file, into, isAdmin = false, onClose, onDone, onS
               <div className="flex min-h-0 flex-col gap-2">
                 {stockMode && part && frame && setup ? (
                   <StockSetup
-                    src={part.preview}
+                    src={preview}
                     turns={turns}
                     widthStuds={frame.widthStuds}
                     heightStuds={frame.heightStuds}
@@ -587,7 +627,7 @@ export function ImportDialog({ file, into, isAdmin = false, onClose, onDone, onS
                 ) : mode === 'part' && part && frame ? (
                   <>
                     <PreviewCanvas
-                      src={part.preview}
+                      src={preview}
                       frame={frame}
                       turns={turns}
                       pxPerStud={part.pxPerStud}
@@ -718,6 +758,7 @@ export function ImportDialog({ file, into, isAdmin = false, onClose, onDone, onS
                 )}
                 {mode === 'part' && part && frame && (
                   <>
+                    <LookFields looks={looks} look={look} wanted={wantedLook} drawing={drawingLook} onChange={setWantedLook} />
                     {!stockMode && (
                     <div>
                       <p className="flex items-center gap-1 font-semibold">
@@ -886,6 +927,56 @@ export function ImportDialog({ file, into, isAdmin = false, onClose, onDone, onS
           )}
         </footer>
       </div>
+    </div>
+  );
+}
+
+/** How the picture is drawn (the desktop's ImportLookBox). */
+function LookFields({
+  looks,
+  look,
+  wanted,
+  drawing,
+  onChange,
+}: {
+  looks: ImportLooks | null;
+  look: ImportLook;
+  wanted: ImportLook;
+  drawing: boolean;
+  onChange: (l: ImportLook) => void;
+}) {
+  // An older importer on the server: nothing to offer, but somebody who always has it on is told.
+  if (!looks)
+    return wanted.studOutlines || wanted.heightShading ? (
+      <p className="text-muted" data-testid="import-look-note">
+        Stronger stud outlines and shading for height aren’t used for this file: the server read it, and its importer doesn’t have them yet.
+      </p>
+    ) : null;
+  const why = looks.whyNone || looks.whyNoShading;
+  return (
+    <div className="space-y-1" data-testid="import-look">
+      <div className="flex items-center gap-1">
+        <label className="flex items-center gap-2" title="Draw a clear ring around every stud, so studs still show when you zoom out">
+          <input type="checkbox" checked={look.studOutlines} disabled={!!looks.whyNone} onChange={(e) => onChange({ ...wanted, studOutlines: e.target.checked })} />
+          Stronger stud outlines
+        </label>
+        <HelpButton helpKey="import.studOutlines" />
+      </div>
+      <div className="flex items-center gap-1">
+        <label className="flex items-center gap-2" title="Darker slopes, soft shadows at drops, and a little lighter where the model is higher">
+          <input type="checkbox" checked={look.heightShading} disabled={!!why} onChange={(e) => onChange({ ...wanted, heightShading: e.target.checked })} />
+          Shading for height
+        </label>
+        <HelpButton helpKey="import.heightShading" />
+      </div>
+      {why && (
+        <p className="text-muted" data-testid="import-look-note">
+          {siteWords(why)}
+        </p>
+      )}
+      <p role="status" className="text-muted">
+        {drawing ? 'Drawing the picture…' : ''}
+      </p>
     </div>
   );
 }

@@ -30,7 +30,7 @@ import { MapLibrary } from '@cld/parts-catalog/browser';
 import { readBbm } from '@cld/bbm';
 import { convertPart, type ConvertChoices } from '../convert';
 import { isLayoutFile, layoutBbm, readLayout } from '../layout';
-import { importedPartKey, prepareLDraw, suggestedImportName } from '../prepare';
+import { importedPartKey, prepareLDraw, setLook, suggestedImportName } from '../prepare';
 import { toRgba } from '../rasterize';
 import { prepareModel } from '../prepareModel';
 import { makeIo, type IoEntry } from './makeIo';
@@ -207,6 +207,45 @@ describe.skipIf(!CONVERTER || !existsSync(CONVERTER) || !existsSync(PARTS))('bro
     expect(cmp.iou).toBeGreaterThanOrEqual(IOU_MIN);
     expect(cmp.meanRgb).toBeLessThanOrEqual(MEAN_RGB_MAX);
   }, 120_000);
+});
+
+// Stronger stud outlines and shading for height, where the converter has them (2.1.27 on).
+describe.skipIf(!CONVERTER || !existsSync(CONVERTER) || !existsSync(PARTS))('the outlines and shading match the converter', () => {
+  const HILL = '0 Hill\n1 7 0 0 0 1 0 0 0 1 0 0 0 1 hill.dat\n1 4 -60 -4 60 1 0 0 0 1 0 0 0 1 box2.dat\n';
+  const work = mkdtempSync(join(tmpdir(), 'cbld-look-parity-'));
+  writeFileSync(join(work, 'Hill.ldr'), HILL);
+  const cases = [{ model: join(work, 'Hill.ldr'), lib: MINI }, ...(enabled ? models().map((model) => ({ model, lib: LIB })) : [])];
+  for (const { model, lib } of cases) {
+    it(`on ${model.split('/').pop()}`, async (ctx) => {
+      const name = model.split('/').pop()!;
+      const run = runConverter(CONVERTER, { command: 'analyse', libraries: { parts: [PARTS], ldraw: lib }, options: { looks: true } }, model);
+      const part = (run.json as Json).part;
+      if (!part) return;
+      if (!part.looks) return ctx.skip();
+      const parts = new MapLibrary((await scanCatalog(PARTS)).catalog);
+      const got = await prepareLDraw(name, readFileSync(model, 'utf8'), { source: new FolderLibrary(lib), parts });
+      for (const [key, look] of [
+        ['studs', { studOutlines: true, heightShading: false }],
+        ['shading', { studOutlines: false, heightShading: true }],
+        ['both', { studOutlines: true, heightShading: true }],
+      ] as const) {
+        const png = readPng(run.files.get(part.looks[key])!);
+        const on = setLook(got, look).sprite!;
+        // The converter halves a big picture for its preview.
+        if (png.width !== on.width) continue;
+        const cmp = compareImages({ width: on.width, height: on.height, rgba: toRgba(on) }, png);
+        if (process.env.BLD_PARITY_LOG) console.log(name, key, JSON.stringify(cmp));
+        expect(cmp.iou, key).toBeGreaterThanOrEqual(IOU_MIN);
+        expect(cmp.meanRgb, key).toBeLessThanOrEqual(MEAN_RGB_MAX);
+      }
+      if (lib !== MINI) return;
+      const choices = { quarterTurns: 1, align: 'box' as const, nudge: [0.25, 0] as [number, number], drop: [], name: 'Hill', designer: '', designerUrl: '', author: 'U' };
+      const conv = runConverter(CONVERTER, { command: 'convert', libraries: { parts: [PARTS], ldraw: lib }, options: { mode: 'part', ...choices, studOutlines: true, heightShading: true } }, model);
+      const made = convertPart(got, { ...choices, look: { studOutlines: true, heightShading: true } }, { name, lastModified: Math.floor(statSync(model).mtimeMs), format: 'ldraw' });
+      const strip = (x: string) => x.replace(/ date="[^"]*"/, '').replace(/ *<SourcePath>[^<]*<\/SourcePath>\n/, '').replace(/<PickShape>[\s\S]*<\/PickShape>\n/, '');
+      expect(strip(made.xml)).toBe(strip(conv.files.get(String(conv.json.xml))!.toString('utf8')));
+    }, 180_000);
+  }
 });
 
 // Studio .io files: the fixtures packed as Studio 2.1 packs them (ZipCrypto,

@@ -12,6 +12,8 @@ import { LDrawFiles, type FetchProgress, type LibrarySource } from './library';
 import { MeshLoader } from './meshLoader';
 import { Palette } from './palette';
 import type { Mesh } from './geom';
+import { NO_LOOK, type ImportLook } from '../look';
+import { canShadeHeights, withLook } from './look';
 import { IMPORT_RASTER, rasterizeMeshTopDown, type Image, type Margins, type RasterizeResult, type Rect } from './rasterize';
 import { stockGuessFor } from './stockGuess';
 
@@ -38,6 +40,10 @@ export interface PreparedPart {
   align: '' | 'bottom' | 'box';
   nudgeStuds: { x: number; y: number };
   alignShift: { x: number; y: number };
+  /** The outlines and shading its picture has (setLook). */
+  look: ImportLook;
+  /** What the picture was drawn from, to draw it again with another look. */
+  lookSource: { mesh: Mesh; plain: Image; canvas: Rect } | null;
   stats: ImportStats;
   warnings: string[];
   error: string;
@@ -63,6 +69,8 @@ export function emptyPart(source: string, kindLabel: string): PreparedPart {
     align: '',
     nudgeStuds: { x: 0, y: 0 },
     alignShift: { x: 0, y: 0 },
+    look: NO_LOOK,
+    lookSource: null,
     stats: { ldrawResolved: 0, lddRendered: 0, unresolved: 0 },
     warnings: [],
     error: '',
@@ -177,7 +185,8 @@ export function drawMesh(out: PreparedPart, mesh: Mesh, big: TooBig | null): Ras
 }
 
 /** The desktop's fillFromRaster, and whether the picture came out coarser. */
-export function fillFromRaster(out: PreparedPart, rast: RasterizeResult): void {
+export function fillFromRaster(out: PreparedPart, rast: RasterizeResult, mesh: Mesh): void {
+  out.lookSource = rast.image ? { mesh, plain: rast.image, canvas: rast.spriteStuds } : null;
   out.sprite = rast.image;
   out.widthStuds = Math.round(rast.spriteStuds.width);
   out.heightStuds = Math.round(rast.spriteStuds.height);
@@ -185,6 +194,14 @@ export function fillFromRaster(out: PreparedPart, rast: RasterizeResult): void {
   out.contentStuds = { ...rast.meshBoundsXZ, x: rast.meshBoundsXZ.x - rast.spriteStuds.x, y: rast.meshBoundsXZ.y - rast.spriteStuds.y };
   out.baseOnGrid = rast.baseOnGrid;
   if (rast.coarser) out.warnings.push(LESS_DETAIL);
+}
+
+/** The desktop's setImportLook, for a part as prepared (not turned or lined up yet). */
+export function setLook(part: PreparedPart, look: ImportLook): PreparedPart {
+  const from = part.lookSource;
+  if (!from) return part;
+  const can = { studOutlines: look.studOutlines, heightShading: look.heightShading && canShadeHeights(from.plain) };
+  return { ...part, look: can, sprite: withLook(from.plain, from.mesh, from.canvas, can) };
 }
 
 /** fromLDrawGeometry: the model drawn from the LDraw library, with its free connection points. */
@@ -221,7 +238,7 @@ export async function prepareLDraw(fileName: string, text: string, opts: Prepare
     out.error ||= 'This site’s LDraw library has no geometry for any part in this model.';
     return out;
   }
-  fillFromRaster(out, rast);
+  fillFromRaster(out, rast, baked.mesh);
   out.stockGuess = stockGuessFor(read, rast.meshBoundsXZ, rast.spriteStuds);
   // Snap points: the model placed as BlueBrick parts (earlier part numbers
   // from the library's "~Moved to" stubs), relative to the picture's centre.

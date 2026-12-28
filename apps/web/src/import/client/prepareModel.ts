@@ -87,7 +87,7 @@ async function prepareLdd(fileName: string, bytes: Uint8Array, opts: ModelOption
       out.error ||= 'LDD’s brick database on this site has no geometry for this model.';
       return out;
     }
-    fillFromRaster(out, rast);
+    fillFromRaster(out, rast, baked.mesh);
     // Snap points need LDraw part numbers: through ldraw.xml (its built-in
     // track even without one). LDD's mesh frame and the LDraw model's top
     // view line up. With an LDraw library, each part's real centre is checked.

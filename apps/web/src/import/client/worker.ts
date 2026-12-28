@@ -7,7 +7,8 @@ import { MapLibrary } from '@cld/parts-catalog/browser';
 import { catalogFromParts } from '../../editor/catalogFromParts';
 import { convertPart } from './convert';
 import { isLayoutFile, layoutBbm, readLayout, type LayoutSummary } from './layout';
-import { importedPartKey, suggestedImportName, type PreparedPart } from './prepare';
+import { canShadeHeights, NO_SHADING } from './look';
+import { importedPartKey, setLook, suggestedImportName, type PreparedPart } from './prepare';
 import { formatOf, prepareModel } from './prepareModel';
 import { RemoteLdd } from './lddSource';
 import { TooBigHere } from './limits';
@@ -91,6 +92,7 @@ async function analyse(msg: Extract<ToWorker, { type: 'analyse' }>) {
             stats: p.stats,
             warnings: p.warnings,
             stock: p.stockGuess,
+            looks: { whyNone: '', whyNoShading: canShadeHeights(p.sprite!) ? '' : NO_SHADING },
             preview: await pngOf(p.sprite!),
           }
         : null,
@@ -98,6 +100,12 @@ async function analyse(msg: Extract<ToWorker, { type: 'analyse' }>) {
       layoutError,
     },
   });
+}
+
+async function look(msg: Extract<ToWorker, { type: 'look' }>) {
+  const drawn = prepared && setLook(prepared, msg.look);
+  if (!drawn?.sprite) throw new Error('Nothing could be imported from this file.');
+  send({ type: 'looks', preview: await pngOf(drawn.sprite) });
 }
 
 async function convert(msg: Extract<ToWorker, { type: 'convert' }>) {
@@ -113,7 +121,7 @@ async function convert(msg: Extract<ToWorker, { type: 'convert' }>) {
 
 scope.onmessage = (e: MessageEvent<ToWorker>) => {
   const msg = e.data;
-  (msg.type === 'analyse' ? analyse(msg) : convert(msg)).catch((err: unknown) => {
+  (msg.type === 'analyse' ? analyse(msg) : msg.type === 'look' ? look(msg) : convert(msg)).catch((err: unknown) => {
     // A model's own problem is in the analysis; anything thrown (memory, a
     // missing browser feature, the network, a model only the server can
     // compose, one too big for this browser) the server may manage.
