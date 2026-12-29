@@ -21,6 +21,7 @@ export const hdPacksAddress = (): string => address;
 /** Tests point it at a server of their own. */
 export function setHdPacksAddress(url: string): void {
   address = url;
+  forgetHdPackList();
 }
 
 export interface HdPackOffer {
@@ -94,8 +95,32 @@ export async function listedHdPacks(fetchImpl: Fetch = safeFetch as Fetch): Prom
   return out;
 }
 
+/** How long Admin › Parts library shows the same list before it asks again. */
+const LIST_KEPT_MS = 10 * 60_000;
+let kept: { at: number; packs: Promise<ListedPack[]> } | null = null;
+
+export function forgetHdPackList(): void {
+  kept = null;
+}
+
+/**
+ * The list as Admin › Parts library shows it: kept for a while, and shared by
+ * everyone who asks while it is on its way. A failure isn't kept. Installing
+ * always asks again (downloadHdPack), so it never goes by an old list.
+ */
+export function shownHdPacks(fetchImpl?: Fetch): Promise<ListedPack[]> {
+  if (kept && Date.now() - kept.at < LIST_KEPT_MS) return kept.packs;
+  const mine = { at: Date.now(), packs: listedHdPacks(fetchImpl) };
+  kept = mine;
+  mine.packs.catch(() => {
+    if (kept === mine) kept = null;
+  });
+  return mine.packs;
+}
+
 /** Downloads one pack of the list and checks it is the one the list promised. */
 export async function downloadHdPack(id: string, fetchImpl: Fetch = safeFetch as Fetch): Promise<HdPackFiles> {
+  forgetHdPackList(); // the page shows what this finds, not an older list
   const listed = (await listedHdPacks(fetchImpl)).find((p) => p.id === id);
   if (!listed) throw new HdPackRefused('That pack isn’t on the list any more.');
   const zip = await bytes(listed.url, Math.min(listed.size, HD_LIMITS.maxZipBytes), PACK_TIMEOUT_MS, fetchImpl);

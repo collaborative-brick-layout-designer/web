@@ -14,12 +14,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { attachUser } from '../../auth/cookie.js';
 import { env } from '../../env.js';
 import { downloadHdPack, listedHdPacks, setHdPacksAddress } from '../../hdPacks/list.js';
+import { hdPacks } from '../../hdPacks/packs.js';
+import { warmHdPacks } from '../../hdPacks/warm.js';
 import { readHdPackZip } from '../../hdPacks/zip.js';
 import { bufConcat, db, loginAs, resetDb, schema } from '../../test/helpers.js';
 import { adminRoutes } from '../admin.js';
 import { passwordRoutes } from '../auth/password.js';
 import { hdPackRoutes } from '../hdPacks.js';
-import { invalidatePartsCache, partsRoutes } from '../parts.js';
+import { bundledSprites, invalidatePartsCache, partsRoutes } from '../parts.js';
 import { partsManifestRoutes } from '../partsManifest.js';
 import { registerPartFiles } from '../partsFiles.js';
 import { preferencesRoutes } from '../preferences.js';
@@ -101,6 +103,8 @@ function info(parent: string, of: Record<string, Buffer>, version = '1.0', more:
   };
 }
 const packZip = (i: object, files: [string, Buffer][]) => zip([['pack.json', Buffer.from(JSON.stringify(i))], ...files]);
+const LIST = () =>
+  JSON.stringify({ format: 1, packs: [{ id: 'hd-track', name: 'Track HD', parent: 'Track', version: '1.0', pictures: 1, file: 'hd-track-1.0.zip', size: 10, sha256: '0'.repeat(64) }] });
 const TRACK = (version = '1.0', more: object = {}) => packZip(info('Track', { '2865.8': RAIL }, version, more), [['2865.8.png', png(16, 8)]]);
 
 interface Pack { id: string; hash: string; version: string; pictures: Record<string, string> }
@@ -367,6 +371,76 @@ describe('HD packs', () => {
     expect((await send({})).statusCode).toBe(401);
     expect((await send({ cookie: other })).statusCode).toBe(403);
     expect((await send({ cookie: admin })).statusCode).toBe(413);
+  });
+
+  it('reads the list and the packs at start, so the first request doesn’t fetch', async () => {
+    expect((await upload(TRACK())).statusCode).toBe(201);
+    setHdPacksAddress('https://packs.example/hd');
+    let asked = 0;
+    await warmHdPacks(app, async () => {
+      asked++;
+      return new Response(LIST());
+    });
+    const read = await hdPacks(app);
+    expect(read.map((p) => p.info.id)).toEqual(['hd-track']);
+    // safeFetch would fail on this address: the answer is the warmed one.
+    const res = await call('GET', '/api/admin/hd-packs');
+    expect(res.json()).toMatchObject({ listFailed: false, offers: [{ id: 'hd-track', hasParts: true }] });
+    expect(await hdPacks(app)).toBe(read);
+    expect(asked).toBe(1);
+  });
+
+  it('shares the work with a request that comes while it is warming', async () => {
+    expect((await upload(TRACK())).statusCode).toBe(201);
+    invalidatePartsCache();
+    setHdPacksAddress('https://packs.example/hd');
+    let asked = 0;
+    let answer = () => {};
+    const held = new Promise<void>((done) => (answer = done));
+    const warming = warmHdPacks(app, async () => {
+      asked++;
+      await held;
+      return new Response(LIST());
+    });
+    // Asked before anything is read: the same scan and the same packs, not a second reading.
+    const [sprites, again, read, readAgain] = [bundledSprites(app), bundledSprites(app), hdPacks(app), hdPacks(app)];
+    expect(await sprites).toBe(await again);
+    expect(await read).toBe(await readAgain);
+    const request = call('GET', '/api/admin/hd-packs');
+    answer();
+    expect((await request).json()).toMatchObject({ listFailed: false, offers: [{ id: 'hd-track' }] });
+    await warming;
+    expect(await bundledSprites(app)).toBe(await sprites);
+    expect(asked).toBe(1);
+  });
+
+  it('doesn’t keep what was read before the parts were reloaded', async () => {
+    const before = bundledSprites(app);
+    invalidatePartsCache();
+    part('parts/Track/new.1');
+    const after = await bundledSprites(app);
+    await before;
+    expect(after.map((s) => s.stem)).toContain('new.1');
+    expect(await bundledSprites(app)).toBe(after);
+  });
+
+  it('only logs a line when the list doesn’t come at start, and asks again later', async () => {
+    setHdPacksAddress('https://127.0.0.1/hd'); // safeFetch refuses it at once
+    const info = vi.fn();
+    const warn = vi.fn();
+    await expect(warmHdPacks({ log: { info, warn, error: vi.fn() } })).resolves.toBeUndefined();
+    expect(info).toHaveBeenCalledTimes(1);
+    expect(warn).not.toHaveBeenCalled();
+    expect((await call('GET', '/api/admin/hd-packs')).json()).toMatchObject({ listFailed: true, offers: [] });
+    // Not kept: a list that comes later is shown.
+    await warmHdPacks(app, async () => new Response(LIST()));
+    expect((await call('GET', '/api/admin/hd-packs')).json()).toMatchObject({ listFailed: false, offers: [{ id: 'hd-track' }] });
+  });
+
+  it('asks nothing at start with no address', async () => {
+    const fetchList = vi.fn();
+    await warmHdPacks(app, fetchList);
+    expect(fetchList).not.toHaveBeenCalled();
   });
 
   it('only admins may install or remove', async () => {

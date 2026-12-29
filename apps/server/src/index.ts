@@ -10,6 +10,7 @@ import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import fastifyMultipart from '@fastify/multipart';
 import { clearJobsAtStart } from './imports/jobs.js';
+import { warmHdPacks } from './hdPacks/warm.js';
 import { migrate } from 'drizzle-orm/better-sqlite3/migrator';
 import { db, schema, sqlite } from './db/index.js';
 import { env, trustProxyWarning } from './env.js';
@@ -258,6 +259,8 @@ async function main() {
   const releaseLock = holdServerLock(env.dbPath);
   app.addHook('onClose', async () => releaseLock());
   await app.listen({ port: env.port, host: '0.0.0.0' });
+  // In the background: nothing waits for it, stopping included.
+  void warmHdPacks(app);
 }
 
 main().catch((err) => {
