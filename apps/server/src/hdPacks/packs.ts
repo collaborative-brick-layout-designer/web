@@ -12,6 +12,7 @@ import { env } from '../env.js';
 import { bundledSprites, onPartsCacheInvalidated, type BundledSprite, type ScanLogger } from '../routes/parts.js';
 import { appVersion } from '../routes/version.js';
 import { compareVersions, HD_LIMITS, HD_SCALE, hdSizeAllowed, isPackId, parseHdPack, type HdPackInfo } from './format.js';
+import { forgetHdPackList } from './list.js';
 import { HdPackRefused, type HdPackFiles } from './zip.js';
 
 export interface InstalledHdPack {
@@ -32,6 +33,7 @@ let cache: Promise<InstalledHdPack[]> | null = null;
 /** Forget what was read; the next question reads the folders again. */
 export function invalidateHdPacks(): void {
   cache = null;
+  forgetHdPackList();
 }
 onPartsCacheInvalidated(invalidateHdPacks);
 

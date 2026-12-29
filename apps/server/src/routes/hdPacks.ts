@@ -19,7 +19,7 @@ import type { FastifyInstance } from 'fastify';
 import { writeAuditEvent } from '../audit/writeAuditEvent.js';
 import { requireGlobalAdmin } from '../auth/cookie.js';
 import { serverCanUse, hdPacks, installHdPack, librariesWith, removeHdPack, type InstalledHdPack } from '../hdPacks/packs.js';
-import { downloadHdPack, hdPacksAddress, listedHdPacks } from '../hdPacks/list.js';
+import { downloadHdPack, hdPacksAddress, shownHdPacks } from '../hdPacks/list.js';
 import { HdPackRefused, type HdPackFiles } from '../hdPacks/zip.js';
 import { perPerson } from '../utils/rateLimits.js';
 
@@ -115,7 +115,7 @@ export async function hdPackRoutes(app: FastifyInstance): Promise<void> {
     if (!hdPacksAddress()) return { installed, offers: [], listFailed: false };
     try {
       const offers = [];
-      for (const { url: _url, sha256: _sha, minWeb, ...o } of await listedHdPacks()) {
+      for (const { url: _url, sha256: _sha, minWeb, ...o } of await shownHdPacks()) {
         offers.push({ ...o, tooNew: !serverCanUse(minWeb), hasParts: (await librariesWith(o.parent, app)).length > 0 });
       }
       return { installed, offers, listFailed: false };

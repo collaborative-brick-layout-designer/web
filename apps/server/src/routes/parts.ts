@@ -141,7 +141,14 @@ export interface BundledSprite {
   imported: boolean;
 }
 
-let bundledCache: { etag: string; wire: PartWire[]; sprites: BundledSprite[] } | null = null;
+interface Bundled {
+  etag: string;
+  wire: PartWire[];
+  sprites: BundledSprite[];
+}
+let bundledCache: Bundled | null = null;
+/** The scan under way, shared by everyone who asks meanwhile. */
+let bundledScan: Promise<Bundled> | null = null;
 
 const invalidationListeners = new Set<() => void>();
 
@@ -153,6 +160,7 @@ export function onPartsCacheInvalidated(listener: () => void): void {
 /** Drop the in-process catalog cache so the next request triggers a rescan. */
 export function invalidatePartsCache(): void {
   bundledCache = null;
+  bundledScan = null;
   for (const l of invalidationListeners) l();
 }
 
@@ -253,11 +261,28 @@ function spriteOf(p: PartMetadata, root: string, slug: string): BundledSprite {
   };
 }
 
-async function loadBundled(
-  app: ScanLogger,
-): Promise<NonNullable<typeof bundledCache>> {
-  if (bundledCache) return bundledCache;
+function loadBundled(app: ScanLogger): Promise<Bundled> {
+  if (bundledCache) return Promise.resolve(bundledCache);
+  if (bundledScan) return bundledScan;
+  const mine = scanBundled(app).then(
+    (read) => {
+      // Not kept when the cache was dropped while this was reading.
+      if (bundledScan === mine) {
+        bundledCache = read;
+        bundledScan = null;
+      }
+      return read;
+    },
+    (err: unknown) => {
+      if (bundledScan === mine) bundledScan = null;
+      throw err;
+    },
+  );
+  bundledScan = mine;
+  return mine;
+}
 
+async function scanBundled(app: ScanLogger): Promise<Bundled> {
   const allWire: PartWire[] = [];
   const sprites = new Map<string, BundledSprite>();
   const take = (p: PartMetadata, root: string, slug: string, prefix = '') => {
@@ -309,8 +334,7 @@ async function loadBundled(
   }
 
   const etag = `"${Date.now().toString(36)}-${allWire.length}"`;
-  bundledCache = { etag, wire: allWire, sprites: [...sprites.values()] };
-  return bundledCache;
+  return { etag, wire: allWire, sprites: [...sprites.values()] };
 }
 
 /** Custom-part columns needed for the catalog — no xml/sprite blobs. */
